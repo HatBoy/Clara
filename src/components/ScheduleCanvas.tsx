@@ -1008,6 +1008,9 @@ function ScheduleCanvas({
     event: ScheduledTask,
   ) => {
     if (e.button !== 0) return; // 仅主键
+    // 上一次拖拽三问未决就开新拖拽：旧气泡作废（drag 预览被下方 setDrag 覆盖或随
+    // 放弃回原位）——否则悬空气泡的 onPick 会把旧拖拽结果提交到新语境
+    if (scopeAsk) setScopeAsk(null);
     const origEnd = event.end ?? event.start + 1;
     // 周/月视图：卡片父级即天列/月格，记录尺寸与源索引供跨天（水平）/跨格（水平+垂直）换算（日视图无此上下文）；
     // 周视图全天条的父级是 .week-allday-cell——同按周列口径供 dayShift（真机批：周全天可拖，与月视图对齐）
@@ -1208,7 +1211,6 @@ function ScheduleCanvas({
     if (!base) return;
     const current = drag;
     dragBaseRef.current = null;
-    setDrag(null);
     // 纯点击（真实 pointerup 且总位移 <4px；pointercancel 触摸打断不算）→ 打开详情浮层。
     // 位移阈值远小于 15 分钟吸附粒度（20px/刻度），点击必然无写回，直接返回；
     // rect 在 DOM 更新前同步读取，卡片仍在一格未动的原位
@@ -1218,6 +1220,7 @@ function ScheduleCanvas({
         e.clientY - base.pointerY0,
       );
       if (moved < 4) {
+        setDrag(null);
         openDetail(
           current.eventId,
           current.sourceOffset,
@@ -1235,43 +1238,50 @@ function ScheduleCanvas({
       (base.mode === "move"
         ? current.start !== src.start || current.dayShift !== 0
         : current.end !== (src.end ?? src.start + 1));
-    if (current && src && changed) {
-      const { mode, start, end, dayShift, sourceOffset } = current;
-      const newEnd = mode === "move" && src.end === undefined ? undefined : end;
-      // 重复系列拖拽/拉伸 → 范围三问（2026-11-12 拖拽三问批，Google/Apple/Outlook
-      // 共识）：绝不静默改全系列——暂存拖拽结果，落点弹「仅此/及后续/所有」气泡，
-      // 选范围后分流提交（all = 重锚定；this/following = 例外实体化/系列拆分，
-      // 后端 _materialize_exception/_split_series 支持时间字段覆盖）。非重复任务
-      // 照旧直发
-      if (src.recurrence) {
-        setScopeAsk({
-          x: e.clientX + 12,
-          y: e.clientY + 12,
-          move: {
-            id: src.id,
-            fromOffset: sourceOffset,
-            // this/following 目标日：跨天 = 实例日+位移；纯调时刻 = 被拖实例日
-            newOffset: dayShift !== 0 ? sourceOffset + dayShift : sourceOffset,
-            // all 分支基准日：跨天 = 重锚到新日；纯调时刻/拉伸 = 保主行原基准
-            //（weekly 非基准实例误写实例日会丢早期实例）
-            allOffset:
-              dayShift !== 0 ? sourceOffset + dayShift : src.dateOffset,
-            start,
-            end: newEnd,
-          },
-        });
-        return;
-      }
-      // 跨天拖动 = 实例日 + 位移重锚定系列起点；纯调时间（dayShift 0）保原基准——
-      // weekly 在非基准实例调时间若误写实例日，基准日后移会丢早期实例；
-      // 非重复任务 sourceOffset === dateOffset，两分支等价旧公式零回归
-      onScheduleChange(
-        src.id,
-        dayShift !== 0 ? sourceOffset + dayShift : src.dateOffset,
-        start,
-        newEnd,
-      );
+    // 未变化松手（拖了但未过吸附粒度）/源任务已删：拖动态结束回原位
+    if (!(current && src && changed)) {
+      setDrag(null);
+      return;
     }
+    const { mode, start, end, dayShift, sourceOffset } = current;
+    const newEnd = mode === "move" && src.end === undefined ? undefined : end;
+    // 重复系列拖拽/拉伸 → 范围三问（2026-11-12 拖拽三问批，Google/Apple/Outlook
+    // 共识）：绝不静默改全系列——暂存拖拽结果，落点弹「仅此/及后续/所有」气泡，
+    // 选范围后分流提交（all = 重锚定；this/following = 例外实体化/系列拆分，
+    // 后端 _materialize_exception/_split_series 支持时间字段覆盖）。非重复任务
+    // 照旧直发。
+    // 三问预览态（2026-12-07 体验修复）：drag 保留不清——卡片停在拖放落点（新
+    // 时刻/新列），选范围后 applyScopePick 清 drag 由数据流接管到位；取消
+    // （气泡取消钮/点外/Esc）清 drag 回原位。旧实现松手即 setDrag(null)，卡片
+    // 先跳回原位、选完范围才再跳到目标位——拖拽视觉断裂
+    if (src.recurrence) {
+      setScopeAsk({
+        x: e.clientX + 12,
+        y: e.clientY + 12,
+        move: {
+          id: src.id,
+          fromOffset: sourceOffset,
+          // this/following 目标日：跨天 = 实例日+位移；纯调时刻 = 被拖实例日
+          newOffset: dayShift !== 0 ? sourceOffset + dayShift : sourceOffset,
+          // all 分支基准日：跨天 = 重锚到新日；纯调时刻/拉伸 = 保主行原基准
+          //（weekly 非基准实例误写实例日会丢早期实例）
+          allOffset: dayShift !== 0 ? sourceOffset + dayShift : src.dateOffset,
+          start,
+          end: newEnd,
+        },
+      });
+      return;
+    }
+    // 跨天拖动 = 实例日 + 位移重锚定系列起点；纯调时间（dayShift 0）保原基准——
+    // weekly 在非基准实例调时间若误写实例日，基准日后移会丢早期实例；
+    // 非重复任务 sourceOffset === dateOffset，两分支等价旧公式零回归
+    setDrag(null);
+    onScheduleChange(
+      src.id,
+      dayShift !== 0 ? sourceOffset + dayShift : src.dateOffset,
+      start,
+      newEnd,
+    );
   };
 
   // 三问气泡选范围后的统一分流（拖拽/拉伸/agenda drop/浮层时间行共用）：
@@ -1288,6 +1298,7 @@ function ScheduleCanvas({
     },
   ) => {
     setScopeAsk(null);
+    setDrag(null); // 三问预览态退出（2026-12-07）：选择后由乐观写回接管卡片位置；浮层改期/耗时路径 drag 本为 null 无副作用
     onScheduleChange(
       move.id,
       pick === "all" ? (move.allOffset ?? move.newOffset) : move.newOffset,
@@ -2198,9 +2209,12 @@ function ScheduleCanvas({
   }, [detail, noteDraft, titleDraft, editingTitle, pendingEdit]);
 
   // 切视图/翻页即关浮层（视图语境已变，浮层失去视觉锚点）——force 强制关，未决编辑一并
-  // 丢弃（浮层无法在已变的语境里保持打开）；挂载首跑 detail 为 null，closeDetail 内部 no-op
+  // 丢弃（浮层无法在已变的语境里保持打开）；拖拽三问气泡与预览态同语义收起（预览的
+  // dayShift/列偏移在新视图语境失效）；挂载首跑 detail 为 null，closeDetail 内部 no-op
   useEffect(() => {
     closeDetail(true, true);
+    setScopeAsk(null);
+    setDrag(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewMode, viewedDate]);
 
@@ -3214,7 +3228,11 @@ function ScheduleCanvas({
           y={scopeAsk.y}
           title="修改应用于？"
           onPick={(m) => applyScopePick(m, scopeAsk.move)}
-          onCancel={() => setScopeAsk(null)}
+          onCancel={() => {
+            // 取消（取消钮/点外/Esc）：三问预览态一并退出，卡片回原位
+            setScopeAsk(null);
+            setDrag(null);
+          }}
         />
       )}
     </section>
