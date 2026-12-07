@@ -226,7 +226,11 @@ function writeReports(runs, meta) {
   } else if (unstable.length === 0) {
     lines.push("全部指标双跑一致（计数 ≤±10-20%、耗时 ≤±35% 容差内）——**口径可信**。", "");
   } else {
-    const onlyLongTask = unstable.every((u) => u.includes("长任务"));
+    // 临界任务数(40-50ms) 与长任务三项同属 50ms 阈值附近的耗时类抖动（票 02 登记的
+    // 预期形态）——判定须一并归入耗时类，否则全 ✓ 的计数类表格会被误报成「口径问题」
+    const onlyLongTask = unstable.every(
+      (u) => u.includes("长任务") || u.includes("临界任务"),
+    );
     if (onlyLongTask) {
       lines.push(
         `超容差 ${unstable.length} 项全部为长任务耗时类；**计数类指标（提交/组件/宿主/Paint/Layout）双跑完全一致——口径可信**。`,

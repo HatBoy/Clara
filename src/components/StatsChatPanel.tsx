@@ -213,7 +213,7 @@ function StatsChatPanel({
       if (rafId !== null) {
         // 中止/异常退出时 pending 增量直落：部分回答保留到最后累积（rAF 若还在
         // 等待中，此刻补落立即生效）；正常收尾 reply 已转正，此处零动作
-        cancelAnimationFrame(rafId);
+        cancelFlush();
         updateLast(acc);
       }
       setIsStreaming(false);
