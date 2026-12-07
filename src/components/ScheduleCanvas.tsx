@@ -2877,15 +2877,34 @@ function ScheduleCanvas({
                       <button
                         type="button"
                         className={`schedule-detail-repeat-option${active ? " on" : ""}`}
-                        onClick={() =>
+                        onClick={() => {
+                          // 「不重复」（2026-12-07 修复）：重复系列不能 all 直发抹规则——
+                          // 主行会退回创建基准日（多在过去），被点实例随规则一起消失
+                          //（用户视角「日程没了」）。改走 following 拆分：老系列 UNTIL
+                          // 截断（被点日前的历史实例保留）+ 新行无规则单次落被点实例日
+                          //（后端 _split_series 以 patch 覆盖继承规则），即「此日程及
+                          // 后续不再重复，保留眼前这条」；mode=this 被 422 闸拦（例外
+                          // 行不支持改规则），单次退出系列语义由拖拽/删除三问承担
+                          if (opt.value === "none") {
+                            if (!detailTask.recurrence) return; // 零变更守卫（口径同优先级圆点）
+                            onUpdateTask(
+                              detailTask.id,
+                              { recurrence: undefined },
+                              {
+                                mode: "following",
+                                date: dateKeyOfOffset(detail.offset),
+                              },
+                            );
+                            return;
+                          }
                           onUpdateTask(detailTask.id, {
                             recurrence: setRecurrenceFreq(
                               detailTask.recurrence,
                               opt.value,
                               detailTask.dateOffset,
                             ),
-                          })
-                        }
+                          });
+                        }}
                       >
                         <i className="schedule-detail-repeat-dot" />
                         {opt.label}

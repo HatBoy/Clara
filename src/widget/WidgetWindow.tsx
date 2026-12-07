@@ -1535,15 +1535,31 @@ function WidgetWindow() {
                           <button
                             type="button"
                             className={`schedule-detail-repeat-option${active ? " on" : ""}`}
-                            onClick={() =>
+                            onClick={() => {
+                              // 「不重复」（2026-12-07 修复，口径同主窗浮层）：重复系列
+                              // 走 following 拆分保住被点实例（widget 恒今天 → 实例日
+                              // dateKeyOfOffset(0)），all 直发抹规则会让主行退回创建
+                              // 基准日、今日实例随规则消失
+                              if (opt.value === "none") {
+                                if (!detailTask.recurrence) return; // 零变更守卫
+                                handleUpdateTask(
+                                  detailTask.id,
+                                  { recurrence: undefined },
+                                  {
+                                    mode: "following",
+                                    date: dateKeyOfOffset(0),
+                                  },
+                                );
+                                return;
+                              }
                               handleUpdateTask(detailTask.id, {
                                 recurrence: setRecurrenceFreq(
                                   detailTask.recurrence,
                                   opt.value,
                                   detailTask.dateOffset,
                                 ),
-                              })
-                            }
+                              });
+                            }}
                           >
                             <i className="schedule-detail-repeat-dot" />
                             {opt.label}

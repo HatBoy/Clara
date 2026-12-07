@@ -742,6 +742,33 @@ def test_patch_following_splits_series(client: TestClient, seeded_db):
         assert db.get(Task, new["id"]).parent_id is None
 
 
+def test_patch_following_none_rule_stops_series(client: TestClient, seeded_db):
+    # 「不重复」（2026-12-07 修复语义）：浮层重复面板对已排期系列点「不重复」改走
+    # following + recurrence_rule=None——老系列 UNTIL 截断（被点日前历史实例保留）+
+    # 新行无规则单次落被点实例日钟点（被点实例不消失，用户视角「改不重复日程没了」
+    # 的修复锚点）；替代旧 all 直发抹规则（主行退回创建基准日、被点实例随规则消失）
+    series = _first_by_title(client.get("/api/tasks").json(), "英语课")
+    d = _next_weekday(datetime.now(), 1)
+    date = d.date().isoformat()
+    resp = client.patch(f"/api/tasks/{series['id']}",
+                        params={"mode": "following", "date": date},
+                        json={"recurrence_rule": None})
+    assert resp.status_code == 200, resp.text
+    new = resp.json()
+    assert new["id"] != series["id"]
+    assert new["recurrence_rule"] is None  # 新行退化为单次
+    assert new["start_time"] == f"{date}T{series['start_time'][11:16]}:00"  # 落被点实例日钟点
+    old = client.get(f"/api/tasks/{series['id']}").json()
+    assert old["recurrence_rule"].endswith(
+        "UNTIL=" + (d - timedelta(days=1)).strftime("%Y%m%d") + "T235959")
+    # 被点日窗口：新单次行在窗（老系列基准日在过去，不进该窗）
+    window = client.get("/api/tasks", params={
+        "start": f"{date}T00:00:00",
+        "end": (d + timedelta(days=1)).date().isoformat() + "T00:00:00",
+    }).json()
+    assert new["id"] in [t["id"] for t in window]
+
+
 def test_delete_this_soft_deletes_materialized_exception(client: TestClient, seeded_db):
     # 已实体化的实例再"仅删本次" → 软删该实体行（软删后即墓碑形态，不建第二颗
     # 墓碑）；主系列 cancelled_dates 仍含该日、窗口查询不再返回该例外
