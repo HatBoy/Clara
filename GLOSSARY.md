@@ -57,3 +57,13 @@
   candidate_slots(k=1) 薄包装（无 anchor/allowed 维度严格等价，对拍用例锁定）；
   finder 的十约束组装在 `agents/scheduler/finder.pick_candidate`（原内嵌闭包
   提升的具名函数）。
+
+## 前端
+
+- **展示层冻结线（presentation freeze line）**：UI 统一美化与性能优化工程
+  （2026-12-07 起）的验收标尺——「数据与行为的可观察结果不变，展示层自由」。
+  冻结面：组件 props 契约、state 形状与放置、hooks 调用与顺序、事件处理器
+  语义、API 调用与数据处理、SSE 消费逻辑、taskStore 数据层。自由面：
+  className 与样式、DOM 结构、CSS 文件组织、动画、纯展示组件的拆分/合并
+  （被拆方对外 props 契约不变）。灰区（条件渲染重组、受控表单结构改动、
+  语义标签替换）须逐例过审后方可动。
