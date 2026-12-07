@@ -9,9 +9,10 @@
  */
 /* global document, performance, window */
 
+import { APP_URL } from "./env.mjs";
 import { startTracing } from "./trace.mjs";
 
-const APP = "http://localhost:1420";
+const APP = APP_URL;
 // 侧栏导航次序固定：日程/收件箱/数据源/统计报告——收件箱徽标 = 第 2 项的徽标
 // （纯 CSS：浏览器端 querySelector 用不了 Playwright 的 :has-text 引擎语法）
 const INBOX_BADGE = ".sidebar-nav .sidebar-nav-item:nth-child(2) .sidebar-badge";
@@ -84,6 +85,8 @@ export async function scenarioViewSwitch(page) {
   await page.waitForTimeout(1000);
 
   const trace = await startTracing(page);
+  // 两轮切换（同视图两份独立测量）；窗口标签带轮次后缀——trace 侧 mark 与 React
+  // 侧窗口都按 label 寻址，两轮复用同名会让前轮 Chrome 切片被后轮覆盖
   const seq = [
     ["周", "week", 1200],
     ["月", "month", 1500],
@@ -92,8 +95,10 @@ export async function scenarioViewSwitch(page) {
     ["月", "month", 1500],
     ["日", "day", 900],
   ];
-  for (const [label, id, settle] of seq) {
-    await page.evaluate((wid) => window.__claraPerf.startWindow(`s2-${wid}`), id);
+  for (let i = 0; i < seq.length; i++) {
+    const [label, id, settle] = seq[i];
+    const round = i < 3 ? 1 : 2;
+    await page.evaluate((wid) => window.__claraPerf.startWindow(wid), `s2-${id}-r${round}`);
     await page.click(`button.schedule-segment:text-is("${label}")`);
     await page.waitForTimeout(settle);
     await page.evaluate(() => window.__claraPerf.endWindow());

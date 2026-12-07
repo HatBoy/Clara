@@ -22,17 +22,14 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { APP_URL, BACKEND_PORT, BACKEND_URL, VITE_PORT } from "./perf/env.mjs";
 import { runAllScenarios } from "./perf/scenarios.mjs";
-import { seedBackend } from "./perf/seed.mjs";
+import { SEED_SPEC, seedBackend } from "./perf/seed.mjs";
 import { parseTrace } from "./perf/trace.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, "..");
-const BACKEND_URL = "http://127.0.0.1:8000";
-const APP_URL = "http://localhost:1420";
 const OUT_DIR = path.join(REPO, ".scratch", "ui-convergence", "perf");
-const BACKEND_PORT = 8000;
-const VITE_PORT = 1420;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -311,7 +308,7 @@ async function main() {
       node: process.version,
       chromium: chromiumVersion,
       cpu: os.cpus()[0]?.model,
-      seed: { scheduled: 51 * 5, inbox: 15, projects: 2 },
+      seed: SEED_SPEC.summary(),
     };
     writeReports(runs, meta);
     console.log(`\n基线已写入 ${path.join(OUT_DIR, "baseline.md")}（+ baseline.json）`);

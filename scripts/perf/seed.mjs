@@ -11,6 +11,20 @@
  */
 /* global fetch, setTimeout */
 
+/** 种子规格单源（报告 meta 与循环边界都从这里推导，改口径只动这一处）。 */
+export const SEED_SPEC = {
+  daysFrom: -6,
+  daysTo: 45, // 不含今天（恒空，防测量中提醒触发）
+  perDay: 5,
+  inboxFree: 10, // 无项目待办（收件箱徽标基线，亦作页面就绪信号）
+  inboxProject: 5,
+  projects: 2,
+  summary() {
+    const days = this.daysTo - this.daysFrom; // 含界天数 - 今天
+    return { scheduled: days * this.perDay, inbox: this.inboxFree + this.inboxProject, projects: this.projects };
+  },
+};
+
 const pad = (n) => String(n).padStart(2, "0");
 
 const naiveLocal = (d) =>
@@ -75,7 +89,7 @@ export async function seedBackend(baseUrl) {
 
   const today = new Date();
   const jobs = [];
-  for (let off = -6; off <= 45; off++) {
+  for (let off = SEED_SPEC.daysFrom; off <= SEED_SPEC.daysTo; off++) {
     if (off === 0) continue; // 今天恒空（防测量中提醒触发）
     const day = new Date(today.getFullYear(), today.getMonth(), today.getDate() + off);
     SLOTS.forEach((slot, i) => {
@@ -96,19 +110,20 @@ export async function seedBackend(baseUrl) {
       );
     });
   }
-  for (let i = 1; i <= 10; i++) {
+  for (let i = 1; i <= SEED_SPEC.inboxFree; i++) {
     jobs.push(() => postJson(baseUrl, "/api/tasks", { title: `基线待办 ${i}`, priority: [1, 2, 2, 3][i % 4] }));
   }
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= SEED_SPEC.inboxProject; i++) {
     jobs.push(() =>
       postJson(baseUrl, "/api/tasks", { title: `基线项目待办 ${i}`, priority: 2, project_id: projects[i % 2].id }),
     );
   }
   await runPool(jobs, 8);
 
+  const wantInbox = SEED_SPEC.inboxFree + SEED_SPEC.inboxProject;
   const unscheduled = await getJson(baseUrl, "/api/tasks?unscheduled=true");
-  if (unscheduled.length !== 15) {
-    throw new Error(`种子自检失败：未排期待办 ${unscheduled.length} 条，期望 15`);
+  if (unscheduled.length !== wantInbox) {
+    throw new Error(`种子自检失败：未排期待办 ${unscheduled.length} 条，期望 ${wantInbox}`);
   }
-  return { scheduled: 51 * 5, inbox: 15, projects: 2 };
+  return SEED_SPEC.summary();
 }
