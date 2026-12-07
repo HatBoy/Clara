@@ -1,4 +1,12 @@
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -214,6 +222,31 @@ export function renderHourMarks(hours: number[], startHour: number) {
   ));
 }
 
+// "现在"红线三件套（日/周视图共用：label + 线 + 圆点，跨事件区全宽）。
+// 票 04 解耦：分钟级时钟自持于此——60s tick 只重渲染本组件三节点，画布不再
+// 整体重渲染；显隐由父级日精度判定（isToday / weekContainsToday，跨午夜由
+// todayAnchor 锚点触发重渲染）；memo 后画布其余重渲染（拖拽/数据提交）也不波及
+const NowLine = memo(function NowLine({ startHour }: { startHour: number }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 60_000);
+    return () => clearInterval(id);
+  }, []);
+  // 当前时刻 → y 坐标与 HH:MM 文本（时间轴区间外为负/越界值，自然被滚动区剪裁）
+  const nowTop =
+    (now.getHours() + now.getMinutes() / 60 - startHour) * HOUR_HEIGHT;
+  const nowLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  return (
+    <>
+      <span className="timeline-now-label" style={{ top: nowTop - 15 }}>
+        {nowLabel}
+      </span>
+      <div className="timeline-now-line" style={{ top: nowTop }} />
+      <div className="timeline-now-dot" style={{ top: nowTop - 3.4 }} />
+    </>
+  );
+});
+
 // 星期与 ISO 周工具（查看日期是组件 state，文本在组件内派生）
 // —— 虚拟块判定（2026-11-17 批 2）：会议缓冲 ——
 const MEETING_TITLE_RE = /会议|评审|汇报|路演|面试|答辩|复盘|review|1:1/i;
@@ -282,6 +315,49 @@ function lunarDayMeta(date: Date): { label: string; mark: "" | "休" | "班" } {
 // projects / onUpdateTask / onDeleteTask：详情浮层的项目行取色与字段编辑/删除写回（回调同为 App 持有）；
 // onVisibleRangeChange：视图实际覆盖的日期范围（绝对日序号）变化时上报，App 据此按需扩展历史任务窗口
 // ghosts：AI 排期草案的幽灵方块（阶段二；仅日视图渲染查看日命中项，参与泳道分列防与真实卡重叠）
+
+// offset 日的实例收集（票 04 上提模块级，纯函数）：普通任务原样引用；重复任务
+// 在匹配日生成实例副本（id 保持系列 id，dateOffset 覆写为实例日——drag/浮层对
+// 同系列多实例的定位都依赖它）
+function collectOn(src: ScheduledTask[], offset: number): ScheduledTask[] {
+  const out: ScheduledTask[] = [];
+  for (const e of src) {
+    if (!occursOn(e, offset)) continue;
+    out.push(e.dateOffset === offset ? e : { ...e, dateOffset: offset });
+  }
+  return out;
+}
+
+// 全天/跨天条在 offset 日的覆盖判定（票 04 上提模块级，纯函数）：系列实例
+// （occursOn 命中）+ 跨天单次条中段日（occurrencesOn 只在起始日命中，中间日
+// 由此补齐；副本 dateOffset 覆写为实例日——浮层定位与拖拽锚定同口径）
+function collectAllDayOn(
+  src: ScheduledTask[],
+  offset: number,
+): ScheduledTask[] {
+  const out: ScheduledTask[] = [];
+  for (const e of src) {
+    if (!e.allDay) continue;
+    if (
+      e.recurrence
+        ? occursOn(e, offset)
+        : e.dateOffset <= offset && offset < e.dateOffset + allDaySpan(e)
+    ) {
+      out.push(e.dateOffset === offset ? e : { ...e, dateOffset: offset });
+    }
+  }
+  return out;
+}
+
+// 虚拟块形状（会议前后缓冲，2026-11-17 批 2；票 04 上提模块级供 useCallback 标注）
+type VirtualBlock = {
+  key: string;
+  kind: "pre" | "post";
+  start: number;
+  end: number;
+  title: string;
+};
+
 function ScheduleCanvas({
   // 外层 style 注入（2026-11 统计页全宽改造）：统计页隐藏画布走 display:none
   //（照 CopilotPanel 常驻先例，保视图态与跳转订阅），undefined 时走 CSS 原样式
@@ -378,40 +454,61 @@ function ScheduleCanvas({
   useEffect(() => {
     setViewMode(settings.defaultView);
   }, [settings.defaultView]);
-  // 当前时刻（驱动"现在"红线，分钟精度，每分钟自更新）
-  const [now, setNow] = useState(() => new Date());
+  // 「今天」日界锚点（票 04 红线解耦）：分钟级时钟已移入 NowLine 组件自持，
+  // 画布不再每分钟整体重渲染——本锚点仅在跨午夜时换新引用（同日 tick 返回
+  // 原引用，React 直接 bailout），驱动今天高亮/已过降淡基准/红线显隐随日界更新
+  const [todayAnchor, setTodayAnchor] = useState(() => new Date());
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // —— 时间轴参数（设置驱动，小时小数口径）——
   const START = settings.dayStart;
   const END = settings.dayEnd;
   const WORK_HOURS = settings.workHours;
-  // 区间内整数钟点列（30 分钟粒度区间自动对齐：8.5–22.5 → 9..22）
-  const hours = Array.from(
-    { length: Math.floor(END) - Math.ceil(START) + 1 },
-    (_, i) => Math.ceil(START) + i,
+  // 区间内整数钟点列（30 分钟粒度区间自动对齐：8.5–22.5 → 9..22）；刻度 JSX
+  // 一并 memo（票 04）——元素引用恒定，画布重渲染时 React 直接跳过该子树 diff
+  const hours = useMemo(
+    () =>
+      Array.from(
+        { length: Math.floor(END) - Math.ceil(START) + 1 },
+        (_, i) => Math.ceil(START) + i,
+      ),
+    [START, END],
+  );
+  const hourMarks = useMemo(
+    () => renderHourMarks(hours, START),
+    [hours, START],
   );
   // 时间 → 时间轴 y 坐标（px）；时间轴内容总高（.timeline 的 height = 内容高 + 底部余量 40）
   const y = (hour: number) => (hour - START) * HOUR_HEIGHT;
   const axisHeight = (END - START) * HOUR_HEIGHT;
-  // 午休建议块（设置驱动；关闭时 null——不渲染、不参与泳道分列）
-  const lunch = settings.lunchEnabled
-    ? { start: settings.lunchStart, end: settings.lunchEnd }
-    : null;
+  // 午休建议块（设置驱动；关闭时 null——不渲染、不参与泳道分列）；memo 供泳道
+  // deps 稳定（票 04：对象字面量每渲染重建会打穿 lanes 缓存）
+  const lunch = useMemo(
+    () =>
+      settings.lunchEnabled
+        ? { start: settings.lunchStart, end: settings.lunchEnd }
+        : null,
+    [settings.lunchEnabled, settings.lunchStart, settings.lunchEnd],
+  );
 
   useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), 60_000);
+    const id = setInterval(() => {
+      setTodayAnchor((prev) => {
+        const cur = new Date();
+        return isSameDay(prev, cur) ? prev : cur;
+      });
+    }, 60_000);
     return () => clearInterval(id);
   }, []);
 
-  const isToday = isSameDay(viewedDate, now);
+  const isToday = isSameDay(viewedDate, todayAnchor);
   const dateText = `${viewedDate.getFullYear()}年${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日`;
   // 日视图头部：农历/节气/节日追加在副行末（方案 1：星期 · 周数 · 农历，口径同周/月视图 lunarDayMeta）
   const dayMeta = lunarDayMeta(viewedDate);
   const weekText = `星期${WEEKDAY_NAMES[viewedDate.getDay()]} · 第 ${getISOWeek(viewedDate)} 周 · ${dayMeta.label}`;
-  // "现在"红线：当前时刻 → y 坐标与 HH:MM 文本（时间轴区间外为负/越界值，自然被滚动区剪裁）
-  const nowTop = (now.getHours() + now.getMinutes() / 60 - START) * HOUR_HEIGHT;
-  const nowLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
+  // 渲染时刻钟读数（票 04）：降淡判定在每次自然重渲染（交互/数据提交/跨午夜）
+  // 时新鲜——分钟级刷新已随红线 tick 解耦，不再逐分钟驱动画布重渲染
+  const nowMs = new Date().getTime();
   // 事件结束时刻 = 查看日 0 点 + end 小时，与 now 比较即覆盖三种查看日：过去日期全天已过、未来日期全未过、今天按时段
   const viewedDayStart = new Date(
     viewedDate.getFullYear(),
@@ -419,42 +516,42 @@ function ScheduleCanvas({
     viewedDate.getDate(),
   ).getTime();
   const isPastEvent = (endHour: number) =>
-    viewedDayStart + endHour * 3_600_000 <= now.getTime();
+    viewedDayStart + endHour * 3_600_000 <= nowMs;
   // 查看日相对当天的偏移（天），用于过滤已排期任务（events prop）
   const todayStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate(),
+    todayAnchor.getFullYear(),
+    todayAnchor.getMonth(),
+    todayAnchor.getDate(),
   ).getTime();
   const viewedOffset = Math.round((viewedDayStart - todayStart) / 86_400_000);
   // 快捷录入创建已排期任务后跳转查看该日：日/周/月三视图都从 viewedDate 派生，
   // 一次设置全适配（原生构造器跨月/跨年自动进位）
   const jumpToDate = (dateOffset: number) => {
     const base = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() + dateOffset,
+      todayAnchor.getFullYear(),
+      todayAnchor.getMonth(),
+      todayAnchor.getDate() + dateOffset,
     );
     setViewedDate(base);
   };
   // 项目筛选渲染源（2026-11-10）：过滤只作用于"画哪些卡"；**计算恒全量**——
   // 负载指示器/负载灯/智能放置（monthDropHour 直读 events）不随筛选变（筛选≠
   // 删除，容量信号须反映真实总负载，否则筛后大片"空闲"误导排期）
-  const viewEvents = projectFilter
-    ? events.filter((e) => e.project === projectFilter)
-    : events;
-  // offset 日的实例收集：普通任务原样引用；重复任务在匹配日生成实例副本（id 保持
-  // 系列 id，dateOffset 覆写为实例日——drag/浮层对同系列多实例的定位都依赖它）
-  const collectOn = (src: ScheduledTask[], offset: number): ScheduledTask[] => {
-    const out: ScheduledTask[] = [];
-    for (const e of src) {
-      if (!occursOn(e, offset)) continue;
-      out.push(e.dateOffset === offset ? e : { ...e, dateOffset: offset });
-    }
-    return out;
-  };
+  const viewEvents = useMemo(
+    () =>
+      projectFilter
+        ? events.filter((e) => e.project === projectFilter)
+        : events,
+    [events, projectFilter],
+  );
+  // 以下取数回调恒等化 + 六组派生数据 memo 化（票 04）：拖拽 move（高频
+  // setDrag）、浮层草稿击键、SSE 数据提交等画布重渲染不再重算派生——deps 只在
+  // events/设置/查看日/筛选/日界真变时换引用（App 侧 props 已引用稳定化，票 03）
   // 全量口径（负载指示器/负载灯消费）：不受项目筛选影响
-  const allOccurrencesOn = (offset: number) => collectOn(events, offset);
+  const allOccurrencesOn = useCallback(
+    (offset: number) => collectOn(events, offset),
+    [events],
+  );
 
   // —— 虚拟块（2026-11-17 批 2）：会议前后缓冲 + 出行前置 ——
   // 纯渲染不落库：不进收件箱/统计/提醒，不参与拖拽冲突计数；单块可隐藏（localStorage）
@@ -471,7 +568,6 @@ function ScheduleCanvas({
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bufferHiddenTick]);
-  const bufferHidden = (key: string): boolean => hiddenBufferKeys.has(key);
   const hideBuffer = (key: string) => {
     try {
       const raw = window.localStorage.getItem(BUFFER_HIDE_KEY);
@@ -486,92 +582,97 @@ function ScheduleCanvas({
     }
     setBufferHiddenTick((t) => t + 1);
   };
-  type VirtualBlock = {
-    key: string;
-    kind: "pre" | "post";
-    start: number;
-    end: number;
-    title: string;
-  };
-  const computeVirtualBlocks = (offset: number): VirtualBlock[] => {
-    const blocks: VirtualBlock[] = [];
-    const evs = allOccurrencesOn(offset)
-      .filter((e) => !e.allDay)
-      .sort((a, b) => a.start - b.start);
-    if (settings.meetingBufferEnabled) {
-      for (const m of evs.filter(isImportantMeeting)) {
-        const mEnd = m.end ?? m.start + 1;
-        const idx = evs.indexOf(m);
-        const prev = idx > 0 ? evs[idx - 1] : undefined;
-        const next =
-          idx >= 0 && idx < evs.length - 1 ? evs[idx + 1] : undefined;
-        const prevEnd = prev ? (prev.end ?? prev.start + 1) : 0;
-        const gapBefore = prev ? m.start - prevEnd : Infinity;
-        if (prev && gapBefore > 0 && gapBefore < BUFFER_PRE_MIN / 60) {
-          // 隐藏 key 用绝对日期（二轮批 1）：旧版相对今天偏移跨天即失效（今天隐藏
-          // 明天同实例又出现）且死键堆积；旧格式键无人再命中自然淘汰
-          const key = `${m.id}:${dateKeyOfOffset(offset)}:pre`;
-          if (!bufferHidden(key)) {
-            blocks.push({
-              key,
-              kind: "pre",
-              start: Math.max(prevEnd, m.start - BUFFER_PRE_MIN / 60),
-              end: m.start,
-              title: "会前缓冲",
-            });
+  const computeVirtualBlocks = useCallback(
+    (offset: number): VirtualBlock[] => {
+      const blocks: VirtualBlock[] = [];
+      const evs = allOccurrencesOn(offset)
+        .filter((e) => !e.allDay)
+        .sort((a, b) => a.start - b.start);
+      if (settings.meetingBufferEnabled) {
+        for (const m of evs.filter(isImportantMeeting)) {
+          const mEnd = m.end ?? m.start + 1;
+          const idx = evs.indexOf(m);
+          const prev = idx > 0 ? evs[idx - 1] : undefined;
+          const next =
+            idx >= 0 && idx < evs.length - 1 ? evs[idx + 1] : undefined;
+          const prevEnd = prev ? (prev.end ?? prev.start + 1) : 0;
+          const gapBefore = prev ? m.start - prevEnd : Infinity;
+          if (prev && gapBefore > 0 && gapBefore < BUFFER_PRE_MIN / 60) {
+            // 隐藏 key 用绝对日期（二轮批 1）：旧版相对今天偏移跨天即失效（今天隐藏
+            // 明天同实例又出现）且死键堆积；旧格式键无人再命中自然淘汰
+            const key = `${m.id}:${dateKeyOfOffset(offset)}:pre`;
+            if (!hiddenBufferKeys.has(key)) {
+              blocks.push({
+                key,
+                kind: "pre",
+                start: Math.max(prevEnd, m.start - BUFFER_PRE_MIN / 60),
+                end: m.start,
+                title: "会前缓冲",
+              });
+            }
           }
-        }
-        const gapAfter = next ? next.start - mEnd : Infinity;
-        if (next && gapAfter > 0 && gapAfter < BUFFER_POST_MIN / 60) {
-          const key = `${m.id}:${dateKeyOfOffset(offset)}:post`;
-          if (!bufferHidden(key)) {
-            blocks.push({
-              key,
-              kind: "post",
-              start: mEnd,
-              end: Math.min(next.start, mEnd + BUFFER_POST_MIN / 60),
-              title: "会后缓冲",
-            });
+          const gapAfter = next ? next.start - mEnd : Infinity;
+          if (next && gapAfter > 0 && gapAfter < BUFFER_POST_MIN / 60) {
+            const key = `${m.id}:${dateKeyOfOffset(offset)}:post`;
+            if (!hiddenBufferKeys.has(key)) {
+              blocks.push({
+                key,
+                kind: "post",
+                start: mEnd,
+                end: Math.min(next.start, mEnd + BUFFER_POST_MIN / 60),
+                title: "会后缓冲",
+              });
+            }
           }
         }
       }
-    }
-    return blocks;
-  };
+      return blocks;
+    },
+    [allOccurrencesOn, settings.meetingBufferEnabled, hiddenBufferKeys],
+  );
   // 渲染口径（四视图卡片消费）：项目筛选态下只含筛选项目
-  const occurrencesOn = (offset: number) => collectOn(viewEvents, offset);
+  const occurrencesOn = useCallback(
+    (offset: number) => collectOn(viewEvents, offset),
+    [viewEvents],
+  );
+  // 全天/跨天条渲染口径取数（覆盖判定见模块级 collectAllDayOn 注释）
+  const allDayOn = useCallback(
+    (offset: number) => collectAllDayOn(viewEvents, offset),
+    [viewEvents],
+  );
   // 查看日的全部时间轴块（午休建议块 + 日程）与泳道分列结果，重叠块并排显示；
   // 午休关闭时不参与分列（列宽即时回收给日程）。
   // 全天/跨天行不进时间轴（dayTimeline 过滤），单独渲染在轴上方的全天条区
-  const dayEvents = occurrencesOn(viewedOffset);
-  const dayTimeline = dayEvents.filter((e) => !e.allDay);
+  const dayEvents = useMemo(
+    () => occurrencesOn(viewedOffset),
+    [occurrencesOn, viewedOffset],
+  );
+  const dayTimeline = useMemo(
+    () => dayEvents.filter((e) => !e.allDay),
+    [dayEvents],
+  );
   // AI 幽灵方块（查看日命中项；参与泳道分列，防与真实卡重叠——同午休建议块口径）
-  const dayGhosts = ghosts?.filter((g) => g.dateOffset === viewedOffset) ?? [];
-  const lanes = assignLanes([
-    ...(lunch ? [lunch] : []),
-    ...dayTimeline,
-    ...dayGhosts,
-  ]);
+  const dayGhosts = useMemo(
+    () => ghosts?.filter((g) => g.dateOffset === viewedOffset) ?? [],
+    [ghosts, viewedOffset],
+  );
+  const lanes = useMemo(
+    () =>
+      assignLanes([...(lunch ? [lunch] : []), ...dayTimeline, ...dayGhosts]),
+    [lunch, dayTimeline, dayGhosts],
+  );
   const lunchLane = lunch ? lanes.get(lunch) : undefined;
-
-  // 全天/跨天条在 offset 日的覆盖判定：系列实例（occursOn 命中）+ 跨天单次条
-  // 中段日（occurrencesOn 只在起始日命中，中间日由此补齐；副本 dateOffset 覆写
-  // 为实例日——浮层定位与拖拽锚定同口径）
-  const allDayOn = (offset: number): ScheduledTask[] => {
-    const out: ScheduledTask[] = [];
-    for (const e of viewEvents) {
-      if (!e.allDay) continue;
-      if (
-        e.recurrence
-          ? occursOn(e, offset)
-          : e.dateOffset <= offset && offset < e.dateOffset + allDaySpan(e)
-      ) {
-        out.push(e.dateOffset === offset ? e : { ...e, dateOffset: offset });
-      }
-    }
-    return out;
-  };
-  const dayBars = allDayOn(viewedOffset);
+  const dayBars = useMemo(
+    () => allDayOn(viewedOffset),
+    [allDayOn, viewedOffset],
+  );
+  // 虚拟块渲染缓存（票 04）：日视图查看日一份（周视图 7 列各一份，见下方
+  // weekVirtualBlocks）——内部 sort 与全量收集只在 deps 变化时执行，拖拽逐帧
+  // 重渲染不再重复计算
+  const dayVirtualBlocks = useMemo(
+    () => computeVirtualBlocks(viewedOffset),
+    [computeVirtualBlocks, viewedOffset],
+  );
 
   // 日视图负载统计（"今天"下方的负载指示器）：该日已排期日程按优先级累加耗时
   //（无 end 按占 1 小时，与卡片几何口径一致；不含午休建议块——非日程）；
@@ -580,23 +681,39 @@ function ScheduleCanvas({
   // 归一化恒填满（各优先级相对占比不失真，低优先级不被溢出裁掉）。
   // **全量口径**（2026-11-10 修订）：负载是容量信号非视图内容统计——项目筛选
   // 只改画哪些卡，被滤掉的日程负载照算，防筛后大片"空闲"误导排期
-  const loadDayEvents = allOccurrencesOn(viewedOffset);
-  const loadTimeline = loadDayEvents.filter((e) => !e.allDay);
-  const prioHours = { high: 0, medium: 0, low: 0 } as Record<
-    Task["priority"],
-    number
-  >;
-  for (const e of loadTimeline)
-    prioHours[e.priority] += (e.end ?? e.start + 1) - e.start;
-  const loadTotal = prioHours.high + prioHours.medium + prioHours.low;
-  const loadRate = loadTotal / WORK_HOURS;
-  const loadDenom = Math.max(loadTotal, WORK_HOURS);
+  const loadDayEvents = useMemo(
+    () => allOccurrencesOn(viewedOffset),
+    [allOccurrencesOn, viewedOffset],
+  );
+  const loadTimeline = useMemo(
+    () => loadDayEvents.filter((e) => !e.allDay),
+    [loadDayEvents],
+  );
+  const { prioHours, loadTotal, loadRate, loadDenom } = useMemo(() => {
+    const prioHours = { high: 0, medium: 0, low: 0 } as Record<
+      Task["priority"],
+      number
+    >;
+    for (const e of loadTimeline)
+      prioHours[e.priority] += (e.end ?? e.start + 1) - e.start;
+    const loadTotal = prioHours.high + prioHours.medium + prioHours.low;
+    return {
+      prioHours,
+      loadTotal,
+      loadRate: loadTotal / WORK_HOURS,
+      loadDenom: Math.max(loadTotal, WORK_HOURS),
+    };
+  }, [loadTimeline, WORK_HOURS]);
 
   // 周视图派生：所在周的周一为起点（getDay 周日=0，(day+6)%7 即"周一列"所需的回退天数）
-  const weekStart = new Date(
-    viewedDate.getFullYear(),
-    viewedDate.getMonth(),
-    viewedDate.getDate() - ((viewedDate.getDay() + 6) % 7),
+  const weekStart = useMemo(
+    () =>
+      new Date(
+        viewedDate.getFullYear(),
+        viewedDate.getMonth(),
+        viewedDate.getDate() - ((viewedDate.getDay() + 6) % 7),
+      ),
+    [viewedDate],
   );
   const weekEndDate = new Date(
     weekStart.getFullYear(),
@@ -610,41 +727,84 @@ function ScheduleCanvas({
       : `${weekStart.getMonth() + 1}月${weekStart.getDate()}日 – ${weekEndDate.getMonth() + 1}月${weekEndDate.getDate()}日`;
   const weekSub = `第 ${getISOWeek(weekStart)} 周`;
   // 7 列（周一→周日）各自相对当天的偏移与泳道分列（周视图不含午休块）
-  const weekOffsets = Array.from({ length: 7 }, (_, i) =>
-    Math.round(
-      (new Date(
-        weekStart.getFullYear(),
-        weekStart.getMonth(),
-        weekStart.getDate() + i,
-      ).getTime() -
-        todayStart) /
-        86_400_000,
-    ),
+  const weekOffsets = useMemo(
+    () =>
+      Array.from({ length: 7 }, (_, i) =>
+        Math.round(
+          (new Date(
+            weekStart.getFullYear(),
+            weekStart.getMonth(),
+            weekStart.getDate() + i,
+          ).getTime() -
+            todayStart) /
+            86_400_000,
+        ),
+      ),
+    [weekStart, todayStart],
   );
   // 展开实例一次计算共用：assignLanes 的 Map 以对象引用为 key，派生与渲染
   // 各自调用 occurrencesOn 会生成不同副本，weekLanes[i].get(event) 将取不到。
   // 全天/跨天条不进列内时间轴（weekDayBars 单独渲染在周头下方的全天行）
-  const weekDayEvents = weekOffsets.map((offset) =>
-    occurrencesOn(offset).filter((e) => !e.allDay),
+  const weekDayEvents = useMemo(
+    () =>
+      weekOffsets.map((offset) =>
+        occurrencesOn(offset).filter((e) => !e.allDay),
+      ),
+    [weekOffsets, occurrencesOn],
   );
-  const weekDayBars = weekOffsets.map((offset) => allDayOn(offset));
-  const weekLanes = weekDayEvents.map((dayEvents) => assignLanes(dayEvents));
+  const weekDayBars = useMemo(
+    () => weekOffsets.map((offset) => allDayOn(offset)),
+    [weekOffsets, allDayOn],
+  );
+  const weekLanes = useMemo(
+    () => weekDayEvents.map((dayEvents) => assignLanes(dayEvents)),
+    [weekDayEvents],
+  );
+  // 周头列元数据（票 04）：日期 + 农历/休班角标 + 负载灯档位（全量口径）——
+  // 拖拽等高频重渲染不再重复 7 次农历换算与全量收集
+  const weekHeads = useMemo(
+    () =>
+      weekOffsets.map((offset, i) => {
+        const date = new Date(
+          weekStart.getFullYear(),
+          weekStart.getMonth(),
+          weekStart.getDate() + i,
+        );
+        const { label, mark } = lunarDayMeta(date);
+        return {
+          offset,
+          date,
+          label,
+          mark,
+          loadTone: dayLoadTone(allOccurrencesOn(offset), WORK_HOURS),
+        };
+      }),
+    [weekOffsets, weekStart, allOccurrencesOn, WORK_HOURS],
+  );
+  // 周视图虚拟块渲染缓存（7 列各一份，票 04）
+  const weekVirtualBlocks = useMemo(
+    () => weekOffsets.map((offset) => computeVirtualBlocks(offset)),
+    [computeVirtualBlocks, weekOffsets],
+  );
   const weekContainsToday = weekOffsets.includes(0);
   // 周视图降淡：按各列自己的日期判定（今天 0 点 + 列偏移 + end 小时 ≤ now）
   const isPastOnDay = (offset: number, endHour: number) =>
-    todayStart + offset * 86_400_000 + endHour * 3_600_000 <= now.getTime();
+    todayStart + offset * 86_400_000 + endHour * 3_600_000 <= nowMs;
 
   // 月视图派生：首格 = 当月 1 号所在周的周一（1 号当天或之前最近的周一，回退规则同周视图）；
   // 标题为年月，副标题为当月覆盖的 ISO 周范围（首尾同周退化为单值）
-  const monthFirst = new Date(
-    viewedDate.getFullYear(),
-    viewedDate.getMonth(),
-    1,
+  const monthFirst = useMemo(
+    () => new Date(viewedDate.getFullYear(), viewedDate.getMonth(), 1),
+    [viewedDate],
   );
-  const monthGridStart = new Date(
-    monthFirst.getFullYear(),
-    monthFirst.getMonth(),
-    monthFirst.getDate() - ((monthFirst.getDay() + 6) % 7),
+  const monthGridStart = useMemo(
+    () =>
+      new Date(
+        monthFirst.getFullYear(),
+        monthFirst.getMonth(),
+        monthFirst.getDate() - ((monthFirst.getDay() + 6) % 7),
+      ),
+    [monthFirst],
   );
   const monthTitle = `${viewedDate.getFullYear()}年${viewedDate.getMonth() + 1}月`;
   const firstWeek = getISOWeek(monthFirst);
@@ -666,51 +826,90 @@ function ScheduleCanvas({
       ? `${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日 – ${agendaEndDate.getDate()}日`
       : `${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日 – ${agendaEndDate.getMonth() + 1}月${agendaEndDate.getDate()}日`;
   const agendaSub = `日程 · ${AGENDA_DAYS} 天`;
-  const agendaDays = Array.from({ length: AGENDA_DAYS }, (_, i) => {
-    const date = new Date(
-      viewedDate.getFullYear(),
-      viewedDate.getMonth(),
-      viewedDate.getDate() + i,
-    );
-    return {
-      date,
-      offset: Math.round((date.getTime() - todayStart) / 86_400_000),
-    };
-  });
+  // 议程日卡派生（票 04 memo）：日期/农历/休班/负载灯（全量口径）+ 条目行
+  //（全天条置顶 + 钟点条按开始时刻排序，同原渲染内派生口径）一次算齐缓存
+  const agendaDays = useMemo(
+    () =>
+      Array.from({ length: AGENDA_DAYS }, (_, i) => {
+        const date = new Date(
+          viewedDate.getFullYear(),
+          viewedDate.getMonth(),
+          viewedDate.getDate() + i,
+        );
+        const offset = Math.round((date.getTime() - todayStart) / 86_400_000);
+        const { label, mark } = lunarDayMeta(date);
+        return {
+          date,
+          offset,
+          label,
+          mark,
+          loadTone: dayLoadTone(allOccurrencesOn(offset), WORK_HOURS),
+          rows: [
+            ...allDayOn(offset),
+            ...occurrencesOn(offset)
+              .filter((e) => !e.allDay)
+              .sort((a, b) => a.start - b.start),
+          ],
+        };
+      }),
+    [
+      viewedDate,
+      todayStart,
+      allDayOn,
+      occurrencesOn,
+      allOccurrencesOn,
+      WORK_HOURS,
+    ],
+  );
   // 42 格（7 列 × 6 行，周一→周日）：格日期、相对当天偏移（同 weekOffsets 口径）、
-  // 当月/今天标记、日期行标签与休/班角标、格内日程（按开始时刻纵排，格窄无泳道并排）
-  const monthCells = Array.from({ length: 42 }, (_, i) => {
-    const date = new Date(
-      monthGridStart.getFullYear(),
-      monthGridStart.getMonth(),
-      monthGridStart.getDate() + i,
-    );
-    const offset = Math.round((date.getTime() - todayStart) / 86_400_000);
-    const { label, mark } = lunarDayMeta(date);
-    return {
-      date,
-      offset,
-      inMonth:
-        date.getMonth() === viewedDate.getMonth() &&
-        date.getFullYear() === viewedDate.getFullYear(),
-      isToday: date.getTime() === todayStart,
-      lunar: label,
-      mark,
-      // 全天/跨天条置顶（占天事件优先于钟点事件；跨天中段由 allDayOn 补齐覆盖）
-      events: [
-        ...allDayOn(offset),
-        ...occurrencesOn(offset).filter((e) => !e.allDay),
-      ].sort(
-        (a, b) => Number(!!b.allDay) - Number(!!a.allDay) || a.start - b.start,
-      ),
-    };
-  });
+  // 当月/今天标记、日期行标签与休/班角标、负载灯（全量口径）、格内日程（按开始
+  // 时刻纵排，格窄无泳道并排）——memo 后视图切换/拖拽不再重算 42 格农历与收集
+  const monthCells = useMemo(
+    () =>
+      Array.from({ length: 42 }, (_, i) => {
+        const date = new Date(
+          monthGridStart.getFullYear(),
+          monthGridStart.getMonth(),
+          monthGridStart.getDate() + i,
+        );
+        const offset = Math.round((date.getTime() - todayStart) / 86_400_000);
+        const { label, mark } = lunarDayMeta(date);
+        return {
+          date,
+          offset,
+          inMonth:
+            date.getMonth() === viewedDate.getMonth() &&
+            date.getFullYear() === viewedDate.getFullYear(),
+          isToday: date.getTime() === todayStart,
+          lunar: label,
+          mark,
+          loadTone: dayLoadTone(allOccurrencesOn(offset), WORK_HOURS),
+          // 全天/跨天条置顶（占天事件优先于钟点事件；跨天中段由 allDayOn 补齐覆盖）
+          events: [
+            ...allDayOn(offset),
+            ...occurrencesOn(offset).filter((e) => !e.allDay),
+          ].sort(
+            (a, b) =>
+              Number(!!b.allDay) - Number(!!a.allDay) || a.start - b.start,
+          ),
+        };
+      }),
+    [
+      monthGridStart,
+      todayStart,
+      viewedDate,
+      allDayOn,
+      occurrencesOn,
+      allOccurrencesOn,
+      WORK_HOURS,
+    ],
+  );
 
   // 视图覆盖范围上报（epoch day）：App 据此判断是否需要扩展历史任务窗口。
-  // 依赖只放 primitive——todayEpochDay 只在跨午夜时变化（60 秒的 now tick 不触发
+  // 依赖只放 primitive——todayEpochDay 只在跨午夜时变化（同日锚点 bailout 不触发
   // 重跑）；onVisibleRangeChange 不入依赖（App 的回调为纯判定、重跑无副作用，
   // 引用变化不应触发上报——省略惯例同下方 closeDetail effect）
-  const todayEpochDay = epochDayOf(now);
+  const todayEpochDay = epochDayOf(todayAnchor);
   useEffect(() => {
     if (!onVisibleRangeChange) return;
     const [fromDay, toDay] =
@@ -1534,17 +1733,6 @@ function ScheduleCanvas({
     );
   };
 
-  // "现在"红线三件套（日/周视图共用：label + 线 + 圆点，跨事件区全宽）
-  const renderNowLine = () => (
-    <>
-      <span className="timeline-now-label" style={{ top: nowTop - 15 }}>
-        {nowLabel}
-      </span>
-      <div className="timeline-now-line" style={{ top: nowTop }} />
-      <div className="timeline-now-dot" style={{ top: nowTop - 3.4 }} />
-    </>
-  );
-
   // 周视图渲染：sticky 周头（星期 + 日期，今天列 accent）+ 7 个天列（每列独立泳道分列，
   // 卡片恒窄卡降级适配窄列）+ 本周含今天时全宽红线；不含午休建议块
   const renderWeekView = () => (
@@ -1552,48 +1740,37 @@ function ScheduleCanvas({
       <div className="week-header">
         <div className="week-head-gutter" />
         <div className="week-head-cols">
-          {weekOffsets.map((offset, i) => {
-            const date = new Date(
-              weekStart.getFullYear(),
-              weekStart.getMonth(),
-              weekStart.getDate() + i,
-            );
-            // 农历/节气/节日小字 + 休/班角标（口径与月视图 lunarDayMeta 一致）
-            const { label, mark } = lunarDayMeta(date);
-            return (
-              // 列头点击跳该日日视图（2026-11-12 点击对齐批：与日程视图日头、
-              // 月视图月格点击同口径——「深入这一天」的统一路径）
-              <button
-                type="button"
-                key={i}
-                className={`week-head-col${offset === 0 ? " today" : ""}`}
-                title="查看这一天"
-                onClick={() => {
-                  setViewedDate(date);
-                  setViewMode("day");
-                }}
-              >
-                <span className="week-head-weekday">
-                  周{WEEKDAY_NAMES[(i + 1) % 7]}
-                  {/* 每日负载指示灯：该列所有日程总耗时/每日工时分档（绿/橙/红） */}
-                  <i
-                    className={`week-head-dot ${dayLoadTone(allOccurrencesOn(weekOffsets[i]), WORK_HOURS)}`}
-                  />
+          {weekHeads.map((head, i) => (
+            // 列头点击跳该日日视图（2026-11-12 点击对齐批：与日程视图日头、
+            // 月视图月格点击同口径——「深入这一天」的统一路径）
+            <button
+              type="button"
+              key={i}
+              className={`week-head-col${head.offset === 0 ? " today" : ""}`}
+              title="查看这一天"
+              onClick={() => {
+                setViewedDate(head.date);
+                setViewMode("day");
+              }}
+            >
+              <span className="week-head-weekday">
+                周{WEEKDAY_NAMES[(i + 1) % 7]}
+                {/* 每日负载指示灯：该列所有日程总耗时/每日工时分档（绿/橙/红） */}
+                <i className={`week-head-dot ${head.loadTone}`} />
+              </span>
+              <span className="week-head-date">
+                {head.date.getDate()}
+                <span className="week-head-lunar">{head.label}</span>
+              </span>
+              {head.mark && (
+                <span
+                  className={`week-head-mark${head.mark === "班" ? " work" : " rest"}`}
+                >
+                  {head.mark}
                 </span>
-                <span className="week-head-date">
-                  {date.getDate()}
-                  <span className="week-head-lunar">{label}</span>
-                </span>
-                {mark && (
-                  <span
-                    className={`week-head-mark${mark === "班" ? " work" : " rest"}`}
-                  >
-                    {mark}
-                  </span>
-                )}
-              </button>
-            );
-          })}
+              )}
+            </button>
+          ))}
         </div>
       </div>
       {/* 全天/跨天行（批 B；二次根修对齐）：几何链与事件区逐层同式——row（relative，
@@ -1663,7 +1840,7 @@ function ScheduleCanvas({
         </div>
       )}
       <div className="timeline" style={{ height: axisHeight + 40 }}>
-        {renderHourMarks(hours, START)}
+        {hourMarks}
         <div
           className="week-columns"
           onDragOver={onTodoDragOver}
@@ -1706,7 +1883,7 @@ function ScheduleCanvas({
                   isPast: (endHour) => isPastOnDay(offset, endHour),
                 });
               })}
-              {computeVirtualBlocks(offset).map((b) => (
+              {weekVirtualBlocks[i].map((b) => (
                 <div
                   key={b.key}
                   className={`timeline-event virtual-block week ${b.kind}`}
@@ -1724,7 +1901,7 @@ function ScheduleCanvas({
             </div>
           ))}
         </div>
-        {weekContainsToday && renderNowLine()}
+        {weekContainsToday && <NowLine startHour={START} />}
       </div>
     </>
   );
@@ -1782,9 +1959,7 @@ function ScheduleCanvas({
               <span className="month-date-num">{cell.date.getDate()}</span>
               <span className="month-date-lunar">{cell.lunar}</span>
               {/* 每日负载指示灯：该格所有日程总耗时/每日工时分档（绿/橙/红） */}
-              <i
-                className={`month-date-dot ${dayLoadTone(allOccurrencesOn(cell.offset), WORK_HOURS)}`}
-              />
+              <i className={`month-date-dot ${cell.loadTone}`} />
             </span>
             {cell.mark && (
               <span
@@ -1875,124 +2050,110 @@ function ScheduleCanvas({
         }
       }}
     >
-      {agendaDays.map(({ date, offset }) => {
-        const bars = allDayOn(offset);
-        const timeline = occurrencesOn(offset)
-          .filter((e) => !e.allDay)
-          .sort((a, b) => a.start - b.start);
-        const rows = [...bars, ...timeline];
-        const { label, mark } = lunarDayMeta(date);
-        return (
-          <div
-            key={offset}
-            className={`agenda-day${offset === 0 ? " today" : ""}${rows.length === 0 ? " empty" : ""}`}
-          >
-            {/* 日头点击跳该日日视图（2026-11-12 点击对齐批：条目详情浮层化后，
+      {agendaDays.map(({ date, offset, label, mark, rows, loadTone }) => (
+        <div
+          key={offset}
+          className={`agenda-day${offset === 0 ? " today" : ""}${rows.length === 0 ? " empty" : ""}`}
+        >
+          {/* 日头点击跳该日日视图（2026-11-12 点击对齐批：条目详情浮层化后，
                 "深入这一天"的路径由日头接管） */}
+          <button
+            type="button"
+            className="agenda-day-head"
+            title="查看这一天"
+            onClick={() => {
+              setViewedDate(date);
+              setViewMode("day");
+            }}
+          >
+            <span className="agenda-day-date">
+              {date.getMonth() + 1}月{date.getDate()}日
+              <span className="agenda-day-weekday">
+                周{WEEKDAY_NAMES[date.getDay()]}
+              </span>
+              {offset === 0 && <span className="agenda-day-today">今天</span>}
+              {mark && (
+                <span
+                  className={`agenda-day-mark${mark === "班" ? " work" : " rest"}`}
+                >
+                  {mark}
+                </span>
+              )}
+            </span>
+            <span className="agenda-day-lunar">{label}</span>
+            {/* 负载灯：口径同周/月视图（dayLoadTone 内已排除全天行）；
+                  全量数据源（同负载指示器——容量信号不随项目筛选变） */}
+            <i className={`week-head-dot ${loadTone}`} />
+            {rows.length === 0 && (
+              <span className="agenda-day-none">暂无安排</span>
+            )}
+          </button>
+          {rows.map((t) => (
             <button
               type="button"
-              className="agenda-day-head"
-              title="查看这一天"
-              onClick={() => {
-                setViewedDate(date);
-                setViewMode("day");
+              key={`${t.id}-${t.dateOffset}`}
+              className={`agenda-row${t.done ? " done" : ""}`}
+              draggable
+              onDragStart={(e) => {
+                e.dataTransfer.effectAllowed = "move";
+                e.dataTransfer.setData(
+                  TODO_MIME,
+                  JSON.stringify({
+                    id: t.id,
+                    title: t.title,
+                    // 改期载荷：原起始时刻 + 时长（分钟）——落日卡据此保时刻
+                    // 改期；全天条 start=0、minutes=跨距（drop 公式统一）；
+                    // 重复系列行附 rec + 原实例日（drop 侧弹范围三问）；
+                    // 拖到日/周网格走既有链路按落点时刻重排
+                    start: t.allDay ? 0 : t.start,
+                    minutes:
+                      t.end !== undefined
+                        ? Math.round((t.end - t.start) * 60)
+                        : null,
+                    ...(t.recurrence
+                      ? { rec: true, fromOffset: t.dateOffset }
+                      : {}),
+                  }),
+                );
               }}
+              onClick={(e) =>
+                openDetail(
+                  t.id,
+                  t.dateOffset,
+                  e.currentTarget.getBoundingClientRect(),
+                )
+              }
             >
-              <span className="agenda-day-date">
-                {date.getMonth() + 1}月{date.getDate()}日
-                <span className="agenda-day-weekday">
-                  周{WEEKDAY_NAMES[date.getDay()]}
-                </span>
-                {offset === 0 && <span className="agenda-day-today">今天</span>}
-                {mark && (
-                  <span
-                    className={`agenda-day-mark${mark === "班" ? " work" : " rest"}`}
-                  >
-                    {mark}
-                  </span>
-                )}
+              <span className="agenda-row-time">
+                {t.allDay
+                  ? "全天"
+                  : t.end
+                    ? `${fmtTime(t.start)}–${fmtTime(t.end)}`
+                    : fmtTime(t.start)}
               </span>
-              <span className="agenda-day-lunar">{label}</span>
-              {/* 负载灯：口径同周/月视图（dayLoadTone 内已排除全天行）；
-                  全量数据源（同负载指示器——容量信号不随项目筛选变） */}
               <i
-                className={`week-head-dot ${dayLoadTone(allOccurrencesOn(offset), WORK_HOURS)}`}
+                className={`agenda-row-dot ${t.priority}`}
+                aria-hidden="true"
               />
-              {rows.length === 0 && (
-                <span className="agenda-day-none">暂无安排</span>
+              <span className="agenda-row-title">{t.title}</span>
+              {/* 项目标签：所有日卡常显，窄卡与标题互相让位（见 CSS） */}
+              {t.project && (
+                <span className="agenda-row-project">{t.project}</span>
+              )}
+              {t.recurrence && (
+                <Repeat size={11} strokeWidth={2} className="agenda-row-icon" />
+              )}
+              {t.done && (
+                <Check
+                  size={12}
+                  strokeWidth={2.5}
+                  className="timeline-event-done-mark"
+                />
               )}
             </button>
-            {rows.map((t) => (
-              <button
-                type="button"
-                key={`${t.id}-${t.dateOffset}`}
-                className={`agenda-row${t.done ? " done" : ""}`}
-                draggable
-                onDragStart={(e) => {
-                  e.dataTransfer.effectAllowed = "move";
-                  e.dataTransfer.setData(
-                    TODO_MIME,
-                    JSON.stringify({
-                      id: t.id,
-                      title: t.title,
-                      // 改期载荷：原起始时刻 + 时长（分钟）——落日卡据此保时刻
-                      // 改期；全天条 start=0、minutes=跨距（drop 公式统一）；
-                      // 重复系列行附 rec + 原实例日（drop 侧弹范围三问）；
-                      // 拖到日/周网格走既有链路按落点时刻重排
-                      start: t.allDay ? 0 : t.start,
-                      minutes:
-                        t.end !== undefined
-                          ? Math.round((t.end - t.start) * 60)
-                          : null,
-                      ...(t.recurrence
-                        ? { rec: true, fromOffset: t.dateOffset }
-                        : {}),
-                    }),
-                  );
-                }}
-                onClick={(e) =>
-                  openDetail(
-                    t.id,
-                    t.dateOffset,
-                    e.currentTarget.getBoundingClientRect(),
-                  )
-                }
-              >
-                <span className="agenda-row-time">
-                  {t.allDay
-                    ? "全天"
-                    : t.end
-                      ? `${fmtTime(t.start)}–${fmtTime(t.end)}`
-                      : fmtTime(t.start)}
-                </span>
-                <i
-                  className={`agenda-row-dot ${t.priority}`}
-                  aria-hidden="true"
-                />
-                <span className="agenda-row-title">{t.title}</span>
-                {/* 项目标签：所有日卡常显，窄卡与标题互相让位（见 CSS） */}
-                {t.project && (
-                  <span className="agenda-row-project">{t.project}</span>
-                )}
-                {t.recurrence && (
-                  <Repeat
-                    size={11}
-                    strokeWidth={2}
-                    className="agenda-row-icon"
-                  />
-                )}
-                {t.done && (
-                  <Check
-                    size={12}
-                    strokeWidth={2.5}
-                    className="timeline-event-done-mark"
-                  />
-                )}
-              </button>
-            ))}
-          </div>
-        );
-      })}
+          ))}
+        </div>
+      ))}
     </div>
   );
 
@@ -2000,9 +2161,13 @@ function ScheduleCanvas({
   useEffect(() => {
     const el = scrollRef.current;
     if (el) {
+      // 红线坐标自算（分钟精度只在挂载这一刻需要，不依赖渲染期派生）
+      const now = new Date();
+      const nowTop =
+        (now.getHours() + now.getMinutes() / 60 - START) * HOUR_HEIGHT;
       el.scrollTop = nowTop - el.clientHeight / 2;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载一次滚到红线（上行注释）；nowTop 后续变化不重定位
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载一次滚到红线（上行注释）；此后不随任何变化重定位
   }, []);
 
   // 浮层存活期的全局关闭路由：Esc / 点浮层外 / 中栏滚动（scroll 不冒泡，须直接挂滚动容器）。
@@ -2338,7 +2503,7 @@ function ScheduleCanvas({
                 );
               }}
             >
-              {renderHourMarks(hours, START)}
+              {hourMarks}
 
               {/* 建议块 · 午休（设置驱动，关闭时不渲染；不参与已过灰化，恒为浅绿） */}
               {lunch && lunchLane && (
@@ -2389,7 +2554,7 @@ function ScheduleCanvas({
               })}
 
               {/* 虚拟块（2026-11-17 批 2）：会议前后缓冲；位于真实卡下层 */}
-              {computeVirtualBlocks(viewedOffset).map((b) => (
+              {dayVirtualBlocks.map((b) => (
                 <div
                   key={b.key}
                   className={`timeline-event virtual-block ${b.kind}`}
@@ -2424,7 +2589,7 @@ function ScheduleCanvas({
               })}
 
               {/* 当前时间线（实时 HH:MM，仅查看今天时显示） */}
-              {isToday && renderNowLine()}
+              {isToday && <NowLine startHour={START} />}
             </div>
           </>
         )}
