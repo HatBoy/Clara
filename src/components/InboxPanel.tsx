@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   ArrowUpDown,
@@ -1267,4 +1267,6 @@ function InboxPanel({
   );
 }
 
-export default InboxPanel;
+// （ui-convergence 票 03）memo：条件挂载面板，外壳无关提交不再陪跑；tasks/项目
+// 数据变化照常重渲染
+export default memo(InboxPanel);

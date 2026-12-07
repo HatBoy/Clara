@@ -1,5 +1,5 @@
 import { toRrule } from "../lib/rrule";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   CalendarClock,
@@ -830,4 +830,6 @@ function DataSourcePanel({
   );
 }
 
-export default DataSourcePanel;
+// （ui-convergence 票 03）memo：条件挂载面板，外壳任务提交不再陪跑；
+// refreshKey/syncTrigger 变化照常重渲染
+export default memo(DataSourcePanel);

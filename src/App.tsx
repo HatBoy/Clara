@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { Database, Folder, Inbox } from "lucide-react";
 import "./App.css";
@@ -24,6 +24,7 @@ import ReminderToast, {
   beginToastExit,
   scheduleToastExit,
   toToastItem,
+  type ReminderAction,
   type ReminderToastItem,
 } from "./components/ReminderToast";
 import UndoBar from "./components/UndoBar";
@@ -125,6 +126,9 @@ const SHORTCUT_VIEW_ID = {
 // 启动恢复未读徽标初值用（GET /api/ai/messages?after=位点 计 assistant 消息数）
 const LAST_SEEN_KEY = "clara.lastSeenMsgAt";
 
+// 统计页中栏样式：恒定对象，模块级单例防 memo 子面板被每渲染新字面量打穿
+const REPORTS_STYLE = { flex: 1, minWidth: 0 } as const;
+
 function App() {
   // 栏宽：main.tsx render 前已从 layout.json 填充 panelWidths（无记忆/纯浏览器
   // 为 null → 默认 200/540）；恢复值 clamp 静态范围 + 动态上限后使用
@@ -209,7 +213,7 @@ function App() {
   // 启动失败提示与重试（2026-11-17 批 1）：后端未起/正在启动时不再只 console
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootSeq, setBootSeq] = useState(0);
-  const retryBoot = () => setBootSeq((n) => n + 1);
+  const retryBoot = useCallback(() => setBootSeq((n) => n + 1), []);
   // 首启访谈（2026-11-17 批 1）：设置加载完成 + 未访谈 + 非云端同步中 → 弹向导
   const [settingsLoaded, setSettingsLoaded] = useState(false);
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
@@ -622,18 +626,24 @@ function App() {
 
   // 日历翻页进入未加载的历史区间时向左扩展一批（事件式回调，StrictMode 不双调）。
   // 扩边界与 upsert 同批落（触发条件清除，无循环）；失败不扩边界，下次导航自然重试自愈
-  const handleVisibleRangeChange = (fromDay: number) => {
-    if (fromDay >= loadedFromDay) return; // 已覆盖（未来侧开放恒覆盖，只需判左边界）
-    const fetchFrom = fromDay - EXTEND_CHUNK_DAYS; // 左侧余量：月视图翻约 3 页才再一次请求
-    fetchTasks({ start: dayStartOf(fetchFrom), end: dayStartOf(loadedFromDay) })
-      .then((api) => {
-        taskStore.extendWindow(
-          fetchFrom,
-          api.map((t) => toFrontendTask(t, projectNameById)),
-        );
+  const handleVisibleRangeChange = useCallback(
+    (fromDay: number) => {
+      if (fromDay >= loadedFromDay) return; // 已覆盖（未来侧开放恒覆盖，只需判左边界）
+      const fetchFrom = fromDay - EXTEND_CHUNK_DAYS; // 左侧余量：月视图翻约 3 页才再一次请求
+      fetchTasks({
+        start: dayStartOf(fetchFrom),
+        end: dayStartOf(loadedFromDay),
       })
-      .catch((e) => console.error("扩展历史窗口失败", e));
-  };
+        .then((api) => {
+          taskStore.extendWindow(
+            fetchFrom,
+            api.map((t) => toFrontendTask(t, projectNameById)),
+          );
+        })
+        .catch((e) => console.error("扩展历史窗口失败", e));
+    },
+    [loadedFromDay, projectNameById],
+  );
 
   // 整窗重拉任务纠偏：收编 taskStore.reloadPruned（剪枝谓词/项目同批回填/迟到
   // 结果丢弃/in-flight 守卫全在 store；窗口起点读 store 当前值——闭包零陈旧）
@@ -641,15 +651,18 @@ function App() {
 
   // 写请求失败自愈：乐观更新已生效（错值可能已推给 widget），本地重拉 + 通知对端 reload
   // 把两窗都拉回后端真值——不回滚本地（无快照机制，重拉语义等价且能顺带纠偏对端）
-  const recoverFromWriteError = (label: string, e: unknown) => {
-    console.error(label, e);
-    setUndoHint(null); // 写失败已重拉真值，旧快照不可再撤销
-    reloadTasks();
-    notifyPeer("main", { kind: "reload" });
-  };
+  const recoverFromWriteError = useCallback(
+    (label: string, e: unknown) => {
+      console.error(label, e);
+      setUndoHint(null); // 写失败已重拉真值，旧快照不可再撤销
+      reloadTasks();
+      notifyPeer("main", { kind: "reload" });
+    },
+    [reloadTasks],
+  );
 
   // —— 撤销最近一次操作（2026-11-17 批 1）：写成功后刷新栈顶，6 秒自动收 ——
-  const refreshUndo = () => {
+  const refreshUndo = useCallback(() => {
     fetchUndoState()
       .then((s) => {
         if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
@@ -661,7 +674,7 @@ function App() {
         undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
       })
       .catch(() => {});
-  };
+  }, []);
 
   const handleUndo = () => {
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
@@ -735,12 +748,15 @@ function App() {
   };
 
   // 派生：已排期任务 → 中栏日历；徽标口径 = 未排期且未归属项目的任务数（默认收件箱列表长度）
-  const scheduledEvents = tasks.filter(isScheduled);
+  // （ui-convergence 票 03）过滤链 memo 化：tasks 引用不变时派生数组/计数恒等，
+  // memo 子面板不被无关提交打穿
+  const scheduledEvents = useMemo(() => tasks.filter(isScheduled), [tasks]);
   // 已完成待办不再计入（2026-11-16 优化批 1）：勾选完成后后端 unscheduled 不再
   // 返回该行，但本地乐观值仍在——不排除 done 会让徽标永久多算。
-  const inboxCount = tasks.filter(
-    (t) => !isScheduled(t) && !t.project && !t.done,
-  ).length;
+  const inboxCount = useMemo(
+    () => tasks.filter((t) => !isScheduled(t) && !t.project && !t.done).length,
+    [tasks],
+  );
   // 项目页"已排期"开关受控值（2026-11-10 项目筛选联动）：开 = 中栏日历过滤为当前
   // 项目；中栏日历筛选态（null = 全量）——chip ✕ 直接清，effect 依赖不含 filter，
   // ✕ 后不重设（本次停留不再自动），开关/项目/页面任一变化才重新同步
@@ -771,67 +787,73 @@ function App() {
   // 三字段一致性（与后端不变式同口径）：start/end 齐备时 duration_mins ≡ end-start，本地
   // 同步重算 minutes 与展示文本（拉伸改时长后收件箱时长展示即刻跟上，不等刷新）；
   // 无 end 时 duration 不动（规则只约束三值齐备态）
-  const handleScheduleChange = (
-    taskId: string,
-    dateOffset: number,
-    start: number,
-    end: number | undefined,
-    // 重复系列范围三问（2026-11-12 拖拽三问批）：this = 例外实体化到新时间（原
-    // 实例日挖空）、following = UNTIL 截断 + 新系列承接新时间；缺省 = 既有乐观
-    // 合并直发（非重复卡与「所有」分支，行为零变化）
-    opts?: { mode: "this" | "following"; date: string },
-  ) => {
-    const apply = (t: Task): Task =>
-      applyScheduleTime(t, start, end, dateOffset);
-    const body = {
-      start_time: scheduleToISO(dateOffset, start),
-      ...(end !== undefined
-        ? { end_time: scheduleToISO(dateOffset, end) }
-        : {}),
-    };
-    if (opts) {
-      // 三问 this/following 两步（乐观模式同 handleUpdateTask）：先乐观挖空/
-      // 截断主行，PATCH 响应的例外行/新系列行 upsert 回来；widget 整体重拉
-      // 最简（同 handleUpdateTask 同分支取舍）
-      taskStore.mapTask(taskId, (t) => carveSeriesRow(t, opts));
-      notifyPeer("main", { kind: "reload" });
-      updateTask(taskId, body, opts)
-        .then((created) => {
-          upsertTasks([toFrontendTask(created, projectNameById)]);
-          refreshUndo();
-        })
-        .catch((e) => recoverFromWriteError("重复日程排期写回失败", e));
-      return;
-    }
-    taskStore.mapTask(taskId, apply);
-    // 排期变化同步给桌面小部件（乐观前端形状整任务，widget 按 id upsert）
-    const src = tasks.find((t) => t.id === taskId);
-    if (src) notifyPeer("main", { kind: "upsert", tasks: [apply(src)] });
-    updateTask(taskId, body)
-      .then(() => refreshUndo())
-      .catch((e) => recoverFromWriteError("排期写回后端失败", e));
-  };
+  const handleScheduleChange = useCallback(
+    (
+      taskId: string,
+      dateOffset: number,
+      start: number,
+      end: number | undefined,
+      // 重复系列范围三问（2026-11-12 拖拽三问批）：this = 例外实体化到新时间（原
+      // 实例日挖空）、following = UNTIL 截断 + 新系列承接新时间；缺省 = 既有乐观
+      // 合并直发（非重复卡与「所有」分支，行为零变化）
+      opts?: { mode: "this" | "following"; date: string },
+    ) => {
+      const apply = (t: Task): Task =>
+        applyScheduleTime(t, start, end, dateOffset);
+      const body = {
+        start_time: scheduleToISO(dateOffset, start),
+        ...(end !== undefined
+          ? { end_time: scheduleToISO(dateOffset, end) }
+          : {}),
+      };
+      if (opts) {
+        // 三问 this/following 两步（乐观模式同 handleUpdateTask）：先乐观挖空/
+        // 截断主行，PATCH 响应的例外行/新系列行 upsert 回来；widget 整体重拉
+        // 最简（同 handleUpdateTask 同分支取舍）
+        taskStore.mapTask(taskId, (t) => carveSeriesRow(t, opts));
+        notifyPeer("main", { kind: "reload" });
+        updateTask(taskId, body, opts)
+          .then((created) => {
+            upsertTasks([toFrontendTask(created, projectNameById)]);
+            refreshUndo();
+          })
+          .catch((e) => recoverFromWriteError("重复日程排期写回失败", e));
+        return;
+      }
+      taskStore.mapTask(taskId, apply);
+      // 排期变化同步给桌面小部件（乐观前端形状整任务，widget 按 id upsert）
+      const src = tasks.find((t) => t.id === taskId);
+      if (src) notifyPeer("main", { kind: "upsert", tasks: [apply(src)] });
+      updateTask(taskId, body)
+        .then(() => refreshUndo())
+        .catch((e) => recoverFromWriteError("排期写回后端失败", e));
+    },
+    [tasks, projectNameById, upsertTasks, refreshUndo, recoverFromWriteError],
+  );
 
   // 待办拖入侧栏项目：写入/转移项目归属（排期字段不动）。前端以 name 引用项目，
   // 持久化按 id 寻址——name → id 经 projects state 解析
-  const handleTodoToProject = (projectName: string, taskId: string) => {
-    taskStore.mapTask(taskId, (t) => ({ ...t, project: projectName }));
-    // 归属变化同步给桌面小部件（该任务即从其收件箱默认列表消失）
-    const src = tasks.find((t) => t.id === taskId);
-    if (src)
-      notifyPeer("main", {
-        kind: "upsert",
-        tasks: [{ ...src, project: projectName }],
-      });
-    const project = projects.find((p) => p.name === projectName);
-    if (project?.id) {
-      updateTask(taskId, { project_id: project.id })
-        .then(() => refreshUndo())
-        .catch((e) => recoverFromWriteError("任务归属项目写回后端失败", e));
-    } else {
-      console.warn("项目无后端 id，跳过归属持久化", projectName);
-    }
-  };
+  const handleTodoToProject = useCallback(
+    (projectName: string, taskId: string) => {
+      taskStore.mapTask(taskId, (t) => ({ ...t, project: projectName }));
+      // 归属变化同步给桌面小部件（该任务即从其收件箱默认列表消失）
+      const src = tasks.find((t) => t.id === taskId);
+      if (src)
+        notifyPeer("main", {
+          kind: "upsert",
+          tasks: [{ ...src, project: projectName }],
+        });
+      const project = projects.find((p) => p.name === projectName);
+      if (project?.id) {
+        updateTask(taskId, { project_id: project.id })
+          .then(() => refreshUndo())
+          .catch((e) => recoverFromWriteError("任务归属项目写回后端失败", e));
+      } else {
+        console.warn("项目无后端 id，跳过归属持久化", projectName);
+      }
+    },
+    [tasks, projects, refreshUndo, recoverFromWriteError],
+  );
 
   // 待办字段编辑（标题/备注/耗时/优先级/重复）：patch 合并写回（收件箱/项目右栏编辑区
   // 与日历详情浮层共用），toTaskPatch 负责前端形状 → 请求体（显式 undefined 翻 null 表清空）。
@@ -839,181 +861,200 @@ function App() {
   // 实例（追加 cancelledDates）、following = 乐观给老系列加 until 截断，两分支的新行 id 由
   // 后端生成，须等响应再 upsert（挖空到 upsert 之间的毫秒空窗该日无卡，本地回环可忽略）；
   // all / 无 opts = 现状乐观合并
-  const handleUpdateTask = (
-    taskId: string,
-    patch: Partial<Task>,
-    opts?: { mode: "this" | "following" | "all"; date: string },
-  ) => {
-    taskStore.mapTask(taskId, (t) =>
-      opts?.mode === "this" || opts?.mode === "following"
-        ? carveSeriesRow(t, opts)
-        : mergeTaskPatch(t, patch),
-    );
-    if (opts?.mode === "this" || opts?.mode === "following") {
-      // Clone & Override 分支牵连主行挖空/截断 + 新行两处派生变化，widget 整体重拉
-      // 最简（只 upsert 新行会让它上面的系列主行副本缺 cancelledDates/until，该日
-      // 虚拟实例与例外实体双渲染——取舍同下方删除 this/following 分支）
-      notifyPeer("main", { kind: "reload" });
-      updateTask(taskId, toTaskPatch(patch), opts)
-        .then((created) => {
-          upsertTasks([toFrontendTask(created, projectNameById)]);
-          refreshUndo();
+  const handleUpdateTask = useCallback(
+    (
+      taskId: string,
+      patch: Partial<Task>,
+      opts?: { mode: "this" | "following" | "all"; date: string },
+    ) => {
+      taskStore.mapTask(taskId, (t) =>
+        opts?.mode === "this" || opts?.mode === "following"
+          ? carveSeriesRow(t, opts)
+          : mergeTaskPatch(t, patch),
+      );
+      if (opts?.mode === "this" || opts?.mode === "following") {
+        // Clone & Override 分支牵连主行挖空/截断 + 新行两处派生变化，widget 整体重拉
+        // 最简（只 upsert 新行会让它上面的系列主行副本缺 cancelledDates/until，该日
+        // 虚拟实例与例外实体双渲染——取舍同下方删除 this/following 分支）
+        notifyPeer("main", { kind: "reload" });
+        updateTask(taskId, toTaskPatch(patch), opts)
+          .then((created) => {
+            upsertTasks([toFrontendTask(created, projectNameById)]);
+            refreshUndo();
+          })
+          .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
+        return;
+      }
+      // all/无 opts：乐观合并后的整任务同步给 widget（清空重复规则连带清挖空，口径同上面 map 内）
+      const src = tasks.find((t) => t.id === taskId);
+      if (src) {
+        notifyPeer("main", {
+          kind: "upsert",
+          tasks: [mergeTaskPatch(src, patch)],
+        });
+      }
+      // 纯 done 勾选不刷新撤销条（二轮批 1 回归批 1 原设计）：后端同口径不建撤销
+      // 条目——刷条会把上一条旧操作的撤销入口当新操作误弹（收件箱 4 秒局部撤销
+      // 是勾选反转的唯一入口）
+      const doneOnly = Object.keys(patch).length === 1 && "done" in patch;
+      updateTask(taskId, toTaskPatch(patch))
+        .then(() => {
+          if (!doneOnly) refreshUndo();
         })
         .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
-      return;
-    }
-    // all/无 opts：乐观合并后的整任务同步给 widget（清空重复规则连带清挖空，口径同上面 map 内）
-    const src = tasks.find((t) => t.id === taskId);
-    if (src) {
-      notifyPeer("main", {
-        kind: "upsert",
-        tasks: [mergeTaskPatch(src, patch)],
-      });
-    }
-    // 纯 done 勾选不刷新撤销条（二轮批 1 回归批 1 原设计）：后端同口径不建撤销
-    // 条目——刷条会把上一条旧操作的撤销入口当新操作误弹（收件箱 4 秒局部撤销
-    // 是勾选反转的唯一入口）
-    const doneOnly = Object.keys(patch).length === 1 && "done" in patch;
-    updateTask(taskId, toTaskPatch(patch))
-      .then(() => {
-        if (!doneOnly) refreshUndo();
-      })
-      .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
-  };
+    },
+    [tasks, projectNameById, upsertTasks, refreshUndo, recoverFromWriteError],
+  );
 
   // 删除任务三分支（与后端 DELETE mode 对齐）：this = 墓碑挖空单次（追加 cancelledDates，
   // 系列行保留）；following = UNTIL 截断（recurrence 加 until = 被删日前一天，行保留）；
   // 无 opts / all = 整任务删（行移除，后端按生命周期判定物理删/软删）
-  const handleDeleteTask = (
-    taskId: string,
-    opts?: { mode: "this" | "following" | "all"; date: string },
-  ) => {
-    const keepRow = opts?.mode === "this" || opts?.mode === "following";
-    taskStore.mapTasks((list) => dropOrCarveTask(list, taskId, opts));
-    // 整删按 id 通知 widget 移除；this/following 保系列行的派生变化（挖空/截断）
-    // 交给 widget 整体重拉
-    notifyPeer(
-      "main",
-      keepRow ? { kind: "reload" } : { kind: "delete", taskIds: [taskId] },
-    );
-    deleteTask(taskId, opts)
-      .then(() => refreshUndo())
-      .catch((e) => recoverFromWriteError("任务删除写回后端失败", e));
-  };
+  const handleDeleteTask = useCallback(
+    (
+      taskId: string,
+      opts?: { mode: "this" | "following" | "all"; date: string },
+    ) => {
+      const keepRow = opts?.mode === "this" || opts?.mode === "following";
+      taskStore.mapTasks((list) => dropOrCarveTask(list, taskId, opts));
+      // 整删按 id 通知 widget 移除；this/following 保系列行的派生变化（挖空/截断）
+      // 交给 widget 整体重拉
+      notifyPeer(
+        "main",
+        keepRow ? { kind: "reload" } : { kind: "delete", taskIds: [taskId] },
+      );
+      deleteTask(taskId, opts)
+        .then(() => refreshUndo())
+        .catch((e) => recoverFromWriteError("任务删除写回后端失败", e));
+    },
+    [refreshUndo, recoverFromWriteError],
+  );
 
   // 一键智能安排（统一排期引擎，2026-10-20）：规则层定时间并落库，成功行转前端对象
   // upsert + 同步 widget（口径同任务写回）；错误向上抛——收件箱面板 catch 后用
   // err.detail 显示瞬时提示（后端 422 无空档 / 409 已排期文案可直显）
-  const handleAutoSchedule = async (taskId: string) => {
-    const updated = await autoScheduleTask(taskId);
-    const frontend = toFrontendTask(updated, projectNameById);
-    upsertTasks([frontend]);
-    notifyPeer("main", { kind: "upsert", tasks: [frontend] });
-  };
+  const handleAutoSchedule = useCallback(
+    async (taskId: string) => {
+      const updated = await autoScheduleTask(taskId);
+      const frontend = toFrontendTask(updated, projectNameById);
+      upsertTasks([frontend]);
+      notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+    },
+    [projectNameById, upsertTasks],
+  );
 
   // 新建项目（色点从十色板随机取一；同名守卫——侧栏 key 与任务 project 字段都以 name 为准）。
   // 唯一非乐观更新的写操作：必须 await 后端拿回 UUID 再入 state，否则后续重命名/星标/删除无法寻址。
   // 返回新建/已存在的项目；创建失败向上抛——快捷录入经 handleCreateTask 抛给 QuickAdd
   // 红边提示保留输入（# 归属意图不再静默丢失），侧栏调用点自行 catch 保留输入
-  const handleAddProject = async (name: string): Promise<Project> => {
-    const existing = projects.find((p) => p.name === name);
-    if (existing) return existing;
-    const color =
-      PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)];
-    const created = await createProject(name, color);
-    const frontend = toFrontendProject(created);
-    // 入列前再查一次：await 期间快速双 Enter 的第二发同请求已被后端 409 拒掉
-    taskStore.updateProjects((prev) =>
-      prev.some((p) => p.name === name) ? prev : [...prev, frontend],
-    );
-    // 新建项目同步给桌面小部件（其快捷录入 # 气泡与任务归属解析依赖项目列表）
-    notifyPeer("main", { kind: "upsert", projects: [frontend] });
-    return frontend;
-  };
+  const handleAddProject = useCallback(
+    async (name: string): Promise<Project> => {
+      const existing = projects.find((p) => p.name === name);
+      if (existing) return existing;
+      const color =
+        PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)];
+      const created = await createProject(name, color);
+      const frontend = toFrontendProject(created);
+      // 入列前再查一次：await 期间快速双 Enter 的第二发同请求已被后端 409 拒掉
+      taskStore.updateProjects((prev) =>
+        prev.some((p) => p.name === name) ? prev : [...prev, frontend],
+      );
+      // 新建项目同步给桌面小部件（其快捷录入 # 气泡与任务归属解析依赖项目列表）
+      notifyPeer("main", { kind: "upsert", projects: [frontend] });
+      return frontend;
+    },
+    [projects],
+  );
 
   // 快捷录入建任务（不乐观：新行 id 由后端生成，await 后 upsert——模式同 this/following
   // 编辑分支与新建项目）。未知 # 项目名（决策 2026-09-14）顺手创建并归属；失败向上抛，
   // 由 QuickAdd 捕获红边提示并保留输入文本
-  const handleCreateTask = async (draft: ParsedInput) => {
-    // 项目解析：已有项目按 name 找 id；未知项目先建再拿 id（新建的 projects state 本帧
-    // 不可见，id/name 直接用返回值，id→name 映射局部补一份给 toFrontendTask）
-    let projectId: string | undefined;
-    let nameById = projectNameById;
-    if (draft.newProject) {
-      const created = await handleAddProject(draft.newProject); // 失败向上抛：QuickAdd 红边保留输入
-      projectId = created.id;
-      if (created.id) {
-        nameById = new Map(projectNameById);
-        nameById.set(created.id, created.name);
+  const handleCreateTask = useCallback(
+    async (draft: ParsedInput) => {
+      // 项目解析：已有项目按 name 找 id；未知项目先建再拿 id（新建的 projects state 本帧
+      // 不可见，id/name 直接用返回值，id→name 映射局部补一份给 toFrontendTask）
+      let projectId: string | undefined;
+      let nameById = projectNameById;
+      if (draft.newProject) {
+        const created = await handleAddProject(draft.newProject); // 失败向上抛：QuickAdd 红边保留输入
+        projectId = created.id;
+        if (created.id) {
+          nameById = new Map(projectNameById);
+          nameById.set(created.id, created.name);
+        }
+      } else if (draft.project) {
+        projectId = projects.find((p) => p.name === draft.project)?.id;
+        if (!projectId)
+          console.warn("项目无后端 id，跳过归属持久化", draft.project);
       }
-    } else if (draft.project) {
-      projectId = projects.find((p) => p.name === draft.project)?.id;
-      if (!projectId)
-        console.warn("项目无后端 id，跳过归属持久化", draft.project);
-    }
-    const body: TaskCreateBody = {
-      title: draft.title,
-      ...(draft.minutes !== undefined ? { duration_mins: draft.minutes } : {}),
-      ...(draft.dateOffset !== undefined && draft.startHour !== undefined
-        ? {
-            start_time: scheduleToISO(draft.dateOffset, draft.startHour),
-            ...(draft.endHour !== undefined
-              ? { end_time: scheduleToISO(draft.dateOffset, draft.endHour) }
-              : {}),
-          }
-        : {}),
-      ...(draft.allDay ? { all_day: true } : {}), // 全天/跨天（批 B）：钟点 0 + 后端归一
-      ...(draft.recurrence
-        ? { recurrence_rule: toRrule(draft.recurrence) ?? undefined }
-        : {}),
-      ...(projectId ? { project_id: projectId } : {}),
-    };
-    const created = await createTask(body);
-    const frontend = toFrontendTask(created, nameById);
-    upsertTasks([frontend]);
-    // 新任务同步给桌面小部件（未排期进其收件箱列表，排期今日进其时间线）
-    notifyPeer("main", { kind: "upsert", tasks: [frontend] });
-  };
+      const body: TaskCreateBody = {
+        title: draft.title,
+        ...(draft.minutes !== undefined
+          ? { duration_mins: draft.minutes }
+          : {}),
+        ...(draft.dateOffset !== undefined && draft.startHour !== undefined
+          ? {
+              start_time: scheduleToISO(draft.dateOffset, draft.startHour),
+              ...(draft.endHour !== undefined
+                ? { end_time: scheduleToISO(draft.dateOffset, draft.endHour) }
+                : {}),
+            }
+          : {}),
+        ...(draft.allDay ? { all_day: true } : {}), // 全天/跨天（批 B）：钟点 0 + 后端归一
+        ...(draft.recurrence
+          ? { recurrence_rule: toRrule(draft.recurrence) ?? undefined }
+          : {}),
+        ...(projectId ? { project_id: projectId } : {}),
+      };
+      const created = await createTask(body);
+      const frontend = toFrontendTask(created, nameById);
+      upsertTasks([frontend]);
+      // 新任务同步给桌面小部件（未排期进其收件箱列表，排期今日进其时间线）
+      notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+    },
+    [projectNameById, projects, handleAddProject, upsertTasks],
+  );
 
   // —— AI 排期草案（阶段二）：幽灵方块驱动与采纳落库 ——
 
   // 建任务、改期、删除和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
-  const handleDecide = async (id: string, items: ProposalDecision[]) => {
-    if (!items.length || items.some((it) => !it.item_id))
-      throw new Error("建议已变更，请刷新");
-    try {
-      return await decideProposal(id, items);
-    } finally {
-      reloadTasks();
-      setAiRefreshKey((k) => k + 1);
-    }
-  };
+  const handleDecide = useCallback(
+    async (id: string, items: ProposalDecision[]) => {
+      if (!items.length || items.some((it) => !it.item_id))
+        throw new Error("建议已变更，请刷新");
+      try {
+        return await decideProposal(id, items);
+      } finally {
+        reloadTasks();
+        setAiRefreshKey((k) => k + 1);
+      }
+    },
+    [reloadTasks],
+  );
 
-  const handleSuggestDrop = async (
-    todo: DraggedTodoWithSuggest,
-    dateOffset: number,
-    start: number,
-  ) => {
-    const s = todo.suggest;
-    if (!s) return;
-    setDecisionError("");
-    try {
-      await handleDecide(s.proposalId, [
-        {
-          item_id: s.itemId,
-          action: "schedule",
-          entry: {
-            start: scheduleToISO(dateOffset, start),
-            duration: todo.minutes ?? 60,
+  const handleSuggestDrop = useCallback(
+    async (todo: DraggedTodoWithSuggest, dateOffset: number, start: number) => {
+      const s = todo.suggest;
+      if (!s) return;
+      setDecisionError("");
+      try {
+        await handleDecide(s.proposalId, [
+          {
+            item_id: s.itemId,
+            action: "schedule",
+            entry: {
+              start: scheduleToISO(dateOffset, start),
+              duration: todo.minutes ?? 60,
+            },
           },
-        },
-      ]);
-    } catch {
-      setDecisionError(
-        "未确认写入，请按刷新后的建议重试。已结算条目不会重复创建。",
-      );
-    }
-  };
+        ]);
+      } catch {
+        setDecisionError(
+          "未确认写入，请按刷新后的建议重试。已结算条目不会重复创建。",
+        );
+      }
+    },
+    [handleDecide],
+  );
 
   // 数据源页徽标（2026-10-24 改条目数口径——一卡多条拆条渲染后卡数与页面视觉
   // 对不上）：挂载初拉 + 工作流事件重拉 + 切页重拉（activeView——面板自拉只在
@@ -1044,19 +1085,25 @@ function App() {
   }, [aiRefreshKey, activeView]);
 
   // chat 的 draft 事件：置幽灵方块（叠画中栏日视图，仅查看日命中项渲染）
-  const handleDraftEvent = (items: DraftPlanItem[], proposalId: string) => {
-    setAiDraft({ proposalId, items });
-  };
+  const handleDraftEvent = useCallback(
+    (items: DraftPlanItem[], proposalId: string) => {
+      setAiDraft({ proposalId, items });
+    },
+    [],
+  );
 
   // chat 的 applied 事件（2026-10-17 快录直落）：任务已由后端壳写库，这里只做
   // 前端落位——转换 + upsert + widget 同步（模式同 applyDraftItems 新建尾段；
   // 不依赖 refreshKey——那只会重拉面板不刷画布，快录必须立即出现在中栏）
-  const handleAppliedEvent = (apiTasks: ApiTask[]) => {
-    const frontend = apiTasks.map((t) => toFrontendTask(t, projectNameById));
-    if (!frontend.length) return;
-    upsertTasks(frontend);
-    notifyPeer("main", { kind: "upsert", tasks: frontend });
-  };
+  const handleAppliedEvent = useCallback(
+    (apiTasks: ApiTask[]) => {
+      const frontend = apiTasks.map((t) => toFrontendTask(t, projectNameById));
+      if (!frontend.length) return;
+      upsertTasks(frontend);
+      notifyPeer("main", { kind: "upsert", tasks: frontend });
+    },
+    [projectNameById, upsertTasks],
+  );
 
   // 一次提交整份选择；未勾选是跳过，不是拒绝数据源。
   const handleBulkConfirm = async (selected: number[] | null) => {
@@ -1091,70 +1138,83 @@ function App() {
   };
 
   // 设置页打开（助手面板引导卡可指定初始分区直达）
-  const handleOpenSettings = (menu?: string) => {
+  const handleOpenSettings = useCallback((menu?: string) => {
     setSettingsMenu(menu ?? null);
     setSettingsOpen(true);
-  };
+  }, []);
 
   // 重命名项目：name 是任务归属与项目页定位的唯一标识，须三处联动
   // （项目列表、所有引用该项目的任务、当前打开的项目页）；后端按 id 寻址，
   // id 须在 setProjects 改名前解析（改名后旧 name 查不到）
-  const handleRenameProject = (oldName: string, newName: string) => {
-    const project = projects.find((p) => p.name === oldName);
-    if (project?.id) {
-      updateProject(project.id, { name: newName })
-        .then(() => refreshUndo())
-        .catch((e) => recoverFromWriteError("项目重命名写回后端失败", e));
-    }
-    taskStore.updateProjects((prev) =>
-      prev.map((p) => (p.name === oldName ? { ...p, name: newName } : p)),
-    );
-    taskStore.mapTasks((prev) =>
-      prev.map((t) => (t.project === oldName ? { ...t, project: newName } : t)),
-    );
-    setActiveProject((n) => (n === oldName ? newName : n));
-    // 重命名牵连项目列表与全部归属任务的 project 字段，widget 整体重拉最简
-    notifyPeer("main", { kind: "reload" });
-  };
+  const handleRenameProject = useCallback(
+    (oldName: string, newName: string) => {
+      const project = projects.find((p) => p.name === oldName);
+      if (project?.id) {
+        updateProject(project.id, { name: newName })
+          .then(() => refreshUndo())
+          .catch((e) => recoverFromWriteError("项目重命名写回后端失败", e));
+      }
+      taskStore.updateProjects((prev) =>
+        prev.map((p) => (p.name === oldName ? { ...p, name: newName } : p)),
+      );
+      taskStore.mapTasks((prev) =>
+        prev.map((t) =>
+          t.project === oldName ? { ...t, project: newName } : t,
+        ),
+      );
+      setActiveProject((n) => (n === oldName ? newName : n));
+      // 重命名牵连项目列表与全部归属任务的 project 字段，widget 整体重拉最简
+      notifyPeer("main", { kind: "reload" });
+    },
+    [projects, refreshUndo, recoverFromWriteError],
+  );
 
   // 删除项目：该项目下所有任务的归属置空（回到默认收件箱列表）；
   // 若正打开该项目页则切回收件箱（项目页失去主体）。后端同事务置空归属任务并软删项目
-  const handleDeleteProject = (name: string) => {
-    const project = projects.find((p) => p.name === name);
-    if (project?.id) {
-      deleteProject(project.id)
-        .then(() => refreshUndo())
-        .catch((e) => recoverFromWriteError("项目删除写回后端失败", e));
-    }
-    taskStore.updateProjects((prev) => prev.filter((p) => p.name !== name));
-    taskStore.mapTasks((prev) =>
-      prev.map((t) => (t.project === name ? { ...t, project: undefined } : t)),
-    );
-    if (activeView === "project" && activeProject === name) {
-      setActiveView("inbox");
-      setActiveProject(null);
-    }
-    // 删除牵连归属置空等派生变化，widget 整体重拉最简
-    notifyPeer("main", { kind: "reload" });
-  };
+  const handleDeleteProject = useCallback(
+    (name: string) => {
+      const project = projects.find((p) => p.name === name);
+      if (project?.id) {
+        deleteProject(project.id)
+          .then(() => refreshUndo())
+          .catch((e) => recoverFromWriteError("项目删除写回后端失败", e));
+      }
+      taskStore.updateProjects((prev) => prev.filter((p) => p.name !== name));
+      taskStore.mapTasks((prev) =>
+        prev.map((t) =>
+          t.project === name ? { ...t, project: undefined } : t,
+        ),
+      );
+      if (activeView === "project" && activeProject === name) {
+        setActiveView("inbox");
+        setActiveProject(null);
+      }
+      // 删除牵连归属置空等派生变化，widget 整体重拉最简
+      notifyPeer("main", { kind: "reload" });
+    },
+    [projects, activeView, activeProject, refreshUndo, recoverFromWriteError],
+  );
 
   // 标记/取消重点项目（侧栏排序靠前的开关）
-  const handleToggleProjectStar = (name: string) => {
-    const project = projects.find((p) => p.name === name);
-    if (project?.id) {
-      updateProject(project.id, { starred: !project.starred })
-        .then(() => refreshUndo())
-        .catch((e) => recoverFromWriteError("项目星标写回后端失败", e));
-    }
-    taskStore.updateProjects((prev) =>
-      prev.map((p) => (p.name === name ? { ...p, starred: !p.starred } : p)),
-    );
-  };
+  const handleToggleProjectStar = useCallback(
+    (name: string) => {
+      const project = projects.find((p) => p.name === name);
+      if (project?.id) {
+        updateProject(project.id, { starred: !project.starred })
+          .then(() => refreshUndo())
+          .catch((e) => recoverFromWriteError("项目星标写回后端失败", e));
+      }
+      taskStore.updateProjects((prev) =>
+        prev.map((p) => (p.name === name ? { ...p, starred: !p.starred } : p)),
+      );
+    },
+    [projects, refreshUndo, recoverFromWriteError],
+  );
 
-  const handleSelectProject = (name: string) => {
+  const handleSelectProject = useCallback((name: string) => {
     setActiveView("project");
     setActiveProject(name);
-  };
+  }, []);
 
   // 搜索待办定位（2026-11-06 搜索批）：未排期未完成待办 → 有归属切项目页、
   // 否则收件箱页；递增 seq 供 InboxPanel effect 消费（展开+滚动+高亮）
@@ -1212,6 +1272,116 @@ function App() {
     return () => clearTimeout(timer);
   }, [leftWidth, rightWidth]);
 
+  // —— （ui-convergence 票 03）props 引用稳定化：下方 memo 子面板依赖引用恒等，
+  // 任务数据提交不再让无关面板整树陪跑。handler 恒等化灰区逐项登记批报告 ——
+
+  // 纯 setState 内联 handler 收口（原先散在 JSX 的每渲染新箭头）
+  const collapseRight = useCallback(() => setRightCollapsed(true), []);
+  const expandCopilot = useCallback(() => setRightCollapsed(false), []);
+  const openSearchFromSidebar = useCallback(() => setSearchOpen(true), []);
+  const openSettingsPlain = useCallback(() => setSettingsOpen(true), []);
+  const discardDraft = useCallback(() => setAiDraft(null), []);
+  const ingestDone = useCallback(() => setAiRefreshKey((k) => k + 1), []);
+  const clearProjectFilter = useCallback(() => setCalendarFilter(null), []);
+  const openDataSettings = useCallback(
+    () => handleOpenSettings("data"),
+    [handleOpenSettings],
+  );
+  const openMemorySettings = useCallback(
+    () => handleOpenSettings("memory"),
+    [handleOpenSettings],
+  );
+  const toggleChatPanel = useCallback(
+    () => setRightCollapsed(!rightCollapsed),
+    [rightCollapsed],
+  );
+  const openDatasourceView = useCallback(() => setActiveView("datasource"), []);
+  const navigateFromSidebar = useCallback((id: string) => {
+    // NAV_ITEMS 三项 id 均为合法 ViewId，直接落（项目页另经 onSelectProject 进入）
+    setActiveView(id as ViewId);
+    setActiveProject(null);
+  }, []);
+  const handleBulkEvent = useCallback(
+    (items: DraftPlanItem[], proposalId: string, ids: string[]) => {
+      setDecisionError("");
+      setBulkDraft({ items, proposalId, ids });
+    },
+    [],
+  );
+  const quickAddFromInbox = useCallback(() => {
+    setActiveView("schedule");
+    window.setTimeout(() => dispatchShortcutCmd("quick-add"), 60);
+  }, []);
+  const closeToast = useCallback(
+    (key: number) => beginToastExit(key, setReminderToasts),
+    [],
+  );
+  const handleToastAction = useCallback(
+    (it: ReminderToastItem, action: ReminderAction) => {
+      if (!it.taskId) return;
+      const req =
+        action === "done"
+          ? updateTask(it.taskId, { done: true })
+          : snoozeReminder(
+              it.taskId,
+              action === "snooze10" ? 10 : 60,
+              it.refStartIso,
+            );
+      req
+        .then(() => {
+          reloadTasks();
+          beginToastExit(it.key, setReminderToasts);
+        })
+        .catch((e) => console.error("提醒操作写回失败", action, e));
+    },
+    [reloadTasks],
+  );
+
+  // 面板样式与图标 JSX 的引用稳定化（原为每渲染新对象/新元素，memo 直接被打穿）
+  const sidebarStyle = useMemo(
+    () => ({ width: leftWidth, flexShrink: 0 }),
+    [leftWidth],
+  );
+  const canvasStyle = useMemo(
+    () => ({ display: activeView === "reports" ? "none" : undefined }),
+    [activeView],
+  );
+  const copilotStyle = useMemo(
+    () => ({
+      width: rightWidth,
+      flexShrink: 0,
+      display:
+        !rightCollapsed && activeView === "schedule" ? undefined : "none",
+    }),
+    [rightWidth, rightCollapsed, activeView],
+  );
+  const statsChatStyle = useMemo(
+    () => ({
+      width: rightWidth,
+      flexShrink: 0,
+      display: !rightCollapsed && activeView === "reports" ? undefined : "none",
+    }),
+    [rightWidth, rightCollapsed, activeView],
+  );
+  const rightPanelStyle = useMemo(
+    () => ({ width: rightWidth, flexShrink: 0 }),
+    [rightWidth],
+  );
+  // 展开按钮图标按页面区分：日程页 Sparkles（Copilot 入口），收件箱页 Inbox，
+  // 项目页 Folder（统计页画布隐藏，按钮不存在——reports 分支已撤）
+  const expandIcon = useMemo(() => {
+    if (activeView === "inbox") return <Inbox size={15} strokeWidth={2} />;
+    if (activeView === "datasource")
+      return <Database size={15} strokeWidth={2} />;
+    if (activeView === "project") return <Folder size={15} strokeWidth={2} />;
+    return undefined;
+  }, [activeView]);
+  // AI 草案幽灵方块（原为 JSX 内联 map，每渲染新数组打穿画布 memo）
+  const ghostEvents = useMemo(
+    () => (aiDraft ? aiDraft.items.map(draftToGhost) : undefined),
+    [aiDraft],
+  );
+
   return (
     <div className="app">
       {/* 首拉反馈：新装机后台同步中（数据到达经 SSE reloadTasks 自然接管） */}
@@ -1233,13 +1403,9 @@ function App() {
         </div>
       )}
       <Sidebar
-        style={{ width: leftWidth, flexShrink: 0 }}
+        style={sidebarStyle}
         activeId={activeView}
-        onNavigate={(id) => {
-          // NAV_ITEMS 三项 id 均为合法 ViewId，直接落（项目页另经 onSelectProject 进入）
-          setActiveView(id as ViewId);
-          setActiveProject(null);
-        }}
+        onNavigate={navigateFromSidebar}
         inboxCount={inboxCount}
         datasourceCount={dsPendingCount}
         projects={projects}
@@ -1251,8 +1417,8 @@ function App() {
         onRenameProject={handleRenameProject}
         onDeleteProject={handleDeleteProject}
         onToggleProjectStar={handleToggleProjectStar}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenSearch={() => setSearchOpen(true)}
+        onOpenSettings={openSettingsPlain}
+        onOpenSearch={openSearchFromSidebar}
       />
       <div
         className="resizer"
@@ -1262,10 +1428,8 @@ function App() {
       <ScheduleCanvas
         // 统计页隐藏画布（2026-11 全宽改造）：display:none 常驻保视图态与跳转
         // 订阅（照 CopilotPanel 先例；undefined 时走 CSS 原样式）
-        style={{ display: activeView === "reports" ? "none" : undefined }}
-        onExpandCopilot={
-          rightCollapsed ? () => setRightCollapsed(false) : undefined
-        }
+        style={canvasStyle}
+        onExpandCopilot={rightCollapsed ? expandCopilot : undefined}
         // 助手未读徽标（2026-11-04 通知分轨；同日修订仅日程页）：仅日程页的展开
         // 按钮是助手面板入口（收件箱/项目页展开的是收件箱面板——挂上徽标既语义
         // 错位又点了消不掉，非日程页消息感知由切回日程页后的面板/徽标承接）
@@ -1273,17 +1437,7 @@ function App() {
         // AI 总闸关闭时日程页入口按钮灰化（收件箱/项目页按钮与 AI 无关不灰）；
         // 点击仍展开——面板渲染「AI 助手已关闭」引导卡直达设置页
         expandDisabled={activeView === "schedule" && !settings.aiEnabled}
-        // 展开按钮图标按页面区分：日程页 Sparkles（Copilot 入口），收件箱页 Inbox，
-        // 项目页 Folder（统计页画布隐藏，按钮不存在——reports 分支已撤）
-        expandIcon={
-          activeView === "inbox" ? (
-            <Inbox size={15} strokeWidth={2} />
-          ) : activeView === "datasource" ? (
-            <Database size={15} strokeWidth={2} />
-          ) : activeView === "project" ? (
-            <Folder size={15} strokeWidth={2} />
-          ) : undefined
-        }
+        expandIcon={expandIcon}
         // 已排期任务（统一数据源的子集）与排期写回回调；详情浮层的项目取色与字段编辑/删除回调；
         // 设置（时间轴区间/每日工时/午休块）驱动刻度、拖拽 clamp、负载基准与建议块
         events={scheduledEvents}
@@ -1296,14 +1450,14 @@ function App() {
         projects={projects}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteTask}
-        ghosts={aiDraft ? aiDraft.items.map(draftToGhost) : undefined}
+        ghosts={ghostEvents}
         // 全量任务（2026-11-10 批 2）：详情浮层纪要回看区块筛 "minutes:<会议id>"
-        // 溯源行动项（未排期待办不在 events 已排期子集里）
+        // 溯源行动项（未排待办不在 events 已排期子集里）
         tasks={tasks}
         // 项目筛选（2026-11-10）：项目页"已排期"开关联动——渲染层只画该项目日程，
         // 头部 chip 常显可 ✕ 回全量（状态机见 App 顶部 effect）
         projectFilter={calendarFilter}
-        onClearProjectFilter={() => setCalendarFilter(null)}
+        onClearProjectFilter={clearProjectFilter}
       />
       {/* 日程助手常驻渲染（2026-10-21）：切页面/折叠右栏只切 display 不卸载——
           卸载会掐断 SSE 流（后端断连后 _finalize_turn 不执行，assistant 回复生成了
@@ -1318,31 +1472,23 @@ function App() {
         />
       )}
       <CopilotPanel
-        style={{
-          width: rightWidth,
-          flexShrink: 0,
-          display:
-            !rightCollapsed && activeView === "schedule" ? undefined : "none",
-        }}
-        onCollapse={() => setRightCollapsed(true)}
+        style={copilotStyle}
+        onCollapse={collapseRight}
         onOpenSettings={handleOpenSettings}
         // AI 总闸状态（2026-10-21 五点修缮）：关闭时面板进入引导态——
         // 「AI 助手已关闭」引导卡 + 输入禁用，总闸效果前端可见
         aiEnabled={settings.aiEnabled}
         draft={aiDraft}
         // 收到结算回执后再撤幽灵方块。
-        onDiscardDraft={() => setAiDraft(null)}
+        onDiscardDraft={discardDraft}
         onDraft={handleDraftEvent}
         onDecide={handleDecide}
         onApplied={handleAppliedEvent}
         // 采集轮收尾（ingest_done 帧）：卡在数据源页对话框零卡片，递增钥匙刷
         // 数据源徽标/面板——chat 轮出卡不递增的既有纪律只对对话框内可见卡成立
-        onIngestDone={() => setAiRefreshKey((k) => k + 1)}
+        onIngestDone={ingestDone}
         // 批量排期草案（bulk 帧）→ 开弹窗清单确认
-        onBulk={(items, proposalId, ids) => {
-          setDecisionError("");
-          setBulkDraft({ items, proposalId, ids });
-        }}
+        onBulk={handleBulkEvent}
         // 工作流事件后的重拉信号（morning/ingest/nightly 递增）
         refreshKey={aiRefreshKey}
       />
@@ -1358,8 +1504,8 @@ function App() {
             />
             {activeView === "inbox" || activeView === "project" ? (
               <InboxPanel
-                style={{ width: rightWidth, flexShrink: 0 }}
-                onCollapse={() => setRightCollapsed(true)}
+                style={rightPanelStyle}
+                onCollapse={collapseRight}
                 // 传全量任务：项目页"已排期"开关需要看到排期中的任务
                 tasks={tasks}
                 mode={activeView === "inbox" ? "inbox" : "project"}
@@ -1380,22 +1526,19 @@ function App() {
                 projectToggleOn={projScheduledOn}
                 onProjectToggleChange={setProjScheduledOn}
                 focusTask={searchFocus}
-                onQuickAdd={() => {
-                  setActiveView("schedule");
-                  window.setTimeout(() => dispatchShortcutCmd("quick-add"), 60);
-                }}
-                onOpenData={() => setActiveView("datasource")}
+                onQuickAdd={quickAddFromInbox}
+                onOpenData={openDatasourceView}
                 loadError={bootError}
                 onRetry={retryBoot}
               />
             ) : activeView === "datasource" ? (
               <DataSourcePanel
-                style={{ width: rightWidth, flexShrink: 0 }}
-                onCollapse={() => setRightCollapsed(true)}
+                style={rightPanelStyle}
+                onCollapse={collapseRight}
                 onDecide={handleDecide}
                 // 乐观减徽标（2026-10-24 竞态根修）：结算不再触发 aiRefreshKey 重拉——
                 // 重拉与后端回写竞态曾致「点两次才消失」；权威对账留给外部事件/切页
-                onOpenSettings={() => handleOpenSettings("data")}
+                onOpenSettings={openDataSettings}
                 refreshKey={aiRefreshKey}
                 syncTrigger={syncNowTick}
               />
@@ -1409,15 +1552,15 @@ function App() {
       {activeView === "reports" && (
         <>
           <ReportsPanel
-            style={{ flex: 1, minWidth: 0 }}
+            style={REPORTS_STYLE}
             days={statsDays}
             onDaysChange={setStatsDays}
             onOpenProject={handleSelectProject}
-            onOpenMemory={() => handleOpenSettings("memory")}
+            onOpenMemory={openMemorySettings}
             dsPending={dsPendingCount}
             refreshKey={aiRefreshKey}
             chatOpen={!rightCollapsed}
-            onToggleChat={() => setRightCollapsed(!rightCollapsed)}
+            onToggleChat={toggleChatPanel}
           />
           {!rightCollapsed && (
             <div
@@ -1431,13 +1574,8 @@ function App() {
       {/* 统计问答面板常驻渲染（照 CopilotPanel 先例）：仅统计页且未折叠时可见，
           切页/折叠只切 display 不卸载——问答历史与在途 SSE 流都保留 */}
       <StatsChatPanel
-        style={{
-          width: rightWidth,
-          flexShrink: 0,
-          display:
-            !rightCollapsed && activeView === "reports" ? undefined : "none",
-        }}
-        onCollapse={() => setRightCollapsed(true)}
+        style={statsChatStyle}
+        onCollapse={collapseRight}
         days={statsDays}
       />
 
@@ -1522,24 +1660,8 @@ function App() {
       <ReminderToast
         inline
         items={reminderToasts}
-        onClose={(key) => beginToastExit(key, setReminderToasts)}
-        onAction={(it, action) => {
-          if (!it.taskId) return;
-          const req =
-            action === "done"
-              ? updateTask(it.taskId, { done: true })
-              : snoozeReminder(
-                  it.taskId,
-                  action === "snooze10" ? 10 : 60,
-                  it.refStartIso,
-                );
-          req
-            .then(() => {
-              reloadTasks();
-              beginToastExit(it.key, setReminderToasts);
-            })
-            .catch((e) => console.error("提醒操作写回失败", action, e));
-        }}
+        onClose={closeToast}
+        onAction={handleToastAction}
       />
     </div>
   );

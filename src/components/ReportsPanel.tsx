@@ -4,7 +4,7 @@
 // + 习惯分析卡带热力图）→ ⑤ 报告留档（生成/折叠回看/复制/导出）。
 // 数据流：挂载初拉 summary+reports+insight，切范围重拉（insight 后端带 TTL 缓存）；
 // 生成 await 回包后前插列表并展开；refreshKey（周日自动周报事件）驱动驻留刷新。
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import {
   Activity,
   Brain,
@@ -310,7 +310,7 @@ const KVRow = ({ label, value, title }: { label: string; value: string; title?: 
   </div>
 );
 
-export default function ReportsPanel({
+function ReportsPanel({
   days,
   onDaysChange,
   onOpenProject,
@@ -1058,3 +1058,7 @@ export default function ReportsPanel({
     </section>
   );
 }
+
+// （ui-convergence 票 03）memo：统计页条件挂载，外壳任务提交不再陪跑；
+// days/refreshKey/chatOpen 变化照常重渲染
+export default memo(ReportsPanel);

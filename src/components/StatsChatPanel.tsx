@@ -8,7 +8,7 @@
 // 逐项反思，总结轮的沉淀候选经 facts 帧到达，确认条一键落 Tier 2 记忆。
 // UI 与日程助手（CopilotPanel）同规格统一：面板底/header/feed/气泡/一体胶囊
 // 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact（联想弹层）。
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ArrowUp, MessageCircle, NotebookPen, PanelRightClose } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -41,7 +41,7 @@ const COMMANDS: { name: string; desc: string }[] = [
   { name: "/compact", desc: "压缩上下文（统计问答仅携带最近几条，无需压缩）" },
 ];
 
-export default function StatsChatPanel({
+function StatsChatPanel({
   onCollapse,
   days,
   style,
@@ -358,3 +358,7 @@ export default function StatsChatPanel({
     </div>
   );
 }
+
+// （ui-convergence 票 03）memo：面板不接任务数据，外壳任务提交不再陪跑；
+// days/栏宽变化照常重渲染（内部流式/对话 state 不受影响）
+export default memo(StatsChatPanel);

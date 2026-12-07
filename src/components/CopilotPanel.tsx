@@ -1319,4 +1319,6 @@ function CopilotPanel({
   );
 }
 
-export default CopilotPanel;
+// （ui-convergence 票 03）memo：外壳 props 已引用稳定化——面板不接任务数据，
+// 任务提交/双窗同步等不再陪跑；draft/refreshKey/aiEnabled 变化照常重渲染
+export default memo(CopilotPanel);

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { memo, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { BarChart3, Calendar, Database, Inbox, Plus, Search, Settings, Star, Trash2 } from "lucide-react";
 import { PROJECT_NAME_MAX_LEN, type Project } from "../data/tasks";
@@ -309,4 +309,6 @@ function Sidebar({
   );
 }
 
-export default Sidebar;
+// （ui-convergence 票 03）memo：外壳 props 已引用稳定化——任务提交等无关渲染不再
+// 整树陪跑；数据变化（inboxCount/projectCounts/projects）照常重渲染
+export default memo(Sidebar);

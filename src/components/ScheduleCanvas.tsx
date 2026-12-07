@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import type {
   CSSProperties,
   DragEvent as ReactDragEvent,
@@ -3037,4 +3037,6 @@ function ScheduleCanvas({
   );
 }
 
-export default ScheduleCanvas;
+// （ui-convergence 票 03）memo：外壳 props 已引用稳定化——无关提交（助手未读等）
+// 不再整树陪跑；events/tasks/settings 变化照常重渲染
+export default memo(ScheduleCanvas);

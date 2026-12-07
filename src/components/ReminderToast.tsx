@@ -4,6 +4,7 @@
 // / beginToastExit 收口于此，两个消费侧共用同一口径。默认布局给独立提醒窗口用
 //（窗口透明、定位于屏幕上方水平居中，容器满幅垂直居中）；inline 变体 = 主窗口
 // 页内兜底（居中偏上）。
+import { memo } from "react";
 import { BellRing, Check, Clock, X } from "lucide-react";
 import type { ReminderEvent } from "../lib/api";
 import "./ReminderToast.css";
@@ -148,4 +149,6 @@ function ReminderToast({
   );
 }
 
-export default ReminderToast;
+// （ui-convergence 票 03）memo：纯受控展示（items 空时零内容），外壳任务提交
+// 不再陪跑；items 变化照常重渲染。ReminderWindow 消费侧零改动
+export default memo(ReminderToast);
