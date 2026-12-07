@@ -1452,7 +1452,7 @@ function App() {
         onDeleteTask={handleDeleteTask}
         ghosts={ghostEvents}
         // 全量任务（2026-11-10 批 2）：详情浮层纪要回看区块筛 "minutes:<会议id>"
-        // 溯源行动项（未排待办不在 events 已排期子集里）
+        // 溯源行动项（未排期待办不在 events 已排期子集里）
         tasks={tasks}
         // 项目筛选（2026-11-10）：项目页"已排期"开关联动——渲染层只画该项目日程，
         // 头部 chip 常显可 ✕ 回全量（状态机见 App 顶部 effect）
