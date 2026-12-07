@@ -59,14 +59,25 @@ const MODE_OPTIONS = [
 ] as const;
 
 // MCP 配置的已知配置键（白名单外的键如 alwaysAllow 收集提示，不报错不导入）
-const KNOWN_CFG_KEYS = new Set(["type", "command", "args", "env", "url", "headers", "disabled"]);
+const KNOWN_CFG_KEYS = new Set([
+  "type",
+  "command",
+  "args",
+  "env",
+  "url",
+  "headers",
+  "disabled",
+]);
 
 const isPlainObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
 // env/headers 共用解析：值必须全为字符串（数值/嵌套对象报错，不静默强转）；
 // 空对象归 undefined（不发键，与表单模式 rowsToRecord 口径一致）
-function parseStringRecord(v: unknown, label: string): Record<string, string> | undefined {
+function parseStringRecord(
+  v: unknown,
+  label: string,
+): Record<string, string> | undefined {
   if (!isPlainObject(v)) throw new Error(`${label} 必须是对象`);
   for (const val of Object.values(v)) {
     if (typeof val !== "string") throw new Error(`${label} 的值必须全是字符串`);
@@ -76,7 +87,13 @@ function parseStringRecord(v: unknown, label: string): Record<string, string> | 
 
 // JSON 解析结果：成功携带标准请求体 + 概要信息；失败携带中文错误
 type JsonParseResult =
-  | { ok: true; name: string; body: McpServerBody; extraCount: number; ignored: string[] }
+  | {
+      ok: true;
+      name: string;
+      body: McpServerBody;
+      extraCount: number;
+      ignored: string[];
+    }
   | { ok: false; error: string };
 
 /**
@@ -91,11 +108,16 @@ function parseMcpJson(text: string): JsonParseResult {
   try {
     return { ..._parse(text), ok: true };
   } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : "配置解析失败" };
+    return {
+      ok: false,
+      error: e instanceof Error ? e.message : "配置解析失败",
+    };
   }
 }
 
-function _parse(text: string): Omit<Extract<JsonParseResult, { ok: true }>, "ok"> {
+function _parse(
+  text: string,
+): Omit<Extract<JsonParseResult, { ok: true }>, "ok"> {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -115,19 +137,28 @@ function _parse(text: string): Omit<Extract<JsonParseResult, { ok: true }>, "ok"
     name = entries[0][0];
     cfg = firstCfg;
     extraCount = entries.length - 1;
-  } else if (Object.keys(root).length > 0 && Object.keys(root).every((k) => KNOWN_CFG_KEYS.has(k))) {
+  } else if (
+    Object.keys(root).length > 0 &&
+    Object.keys(root).every((k) => KNOWN_CFG_KEYS.has(k))
+  ) {
     cfg = root; // 裸配置（无服务名，名称须用户自填）
   } else {
     const first = Object.entries(root).find(([, v]) => isPlainObject(v));
-    if (!first) throw new Error('未找到服务配置（需为 {"mcpServers": {...}} 格式）');
+    if (!first)
+      throw new Error('未找到服务配置（需为 {"mcpServers": {...}} 格式）');
     name = first[0];
     cfg = first[1] as Record<string, unknown>;
     extraCount = Object.entries(root).length - 1;
   }
 
-  const rawType = typeof cfg.type === "string" ? cfg.type.trim().toLowerCase() : undefined;
+  const rawType =
+    typeof cfg.type === "string" ? cfg.type.trim().toLowerCase() : undefined;
   let transport: McpTransport;
-  if (rawType === "stdio" || rawType === "sse" || rawType === "streamable_http") {
+  if (
+    rawType === "stdio" ||
+    rawType === "sse" ||
+    rawType === "streamable_http"
+  ) {
     transport = rawType;
   } else if (rawType === "http" || rawType === "streamable-http") {
     transport = "streamable_http"; // 生态惯写（Cursor / VS Code 用 "http"）
@@ -147,7 +178,10 @@ function _parse(text: string): Omit<Extract<JsonParseResult, { ok: true }>, "ok"
     }
     body.command = cfg.command.trim();
     if (cfg.args !== undefined) {
-      if (!Array.isArray(cfg.args) || cfg.args.some((a) => typeof a !== "string")) {
+      if (
+        !Array.isArray(cfg.args) ||
+        cfg.args.some((a) => typeof a !== "string")
+      ) {
         throw new Error("args 必须是字符串数组");
       }
       const args = (cfg.args as string[]).map((a) => a.trim()).filter(Boolean);
@@ -159,9 +193,15 @@ function _parse(text: string): Omit<Extract<JsonParseResult, { ok: true }>, "ok"
       throw new Error("该传输方式的 url 必须是非空字符串");
     }
     body.url = cfg.url.trim();
-    if (cfg.headers !== undefined) body.headers = parseStringRecord(cfg.headers, "headers");
+    if (cfg.headers !== undefined)
+      body.headers = parseStringRecord(cfg.headers, "headers");
   }
-  return { name, body, extraCount, ignored: Object.keys(cfg).filter((k) => !KNOWN_CFG_KEYS.has(k)) };
+  return {
+    name,
+    body,
+    extraCount,
+    ignored: Object.keys(cfg).filter((k) => !KNOWN_CFG_KEYS.has(k)),
+  };
 }
 
 export function McpServerForm({
@@ -176,12 +216,18 @@ export function McpServerForm({
   const editing = server !== null;
   const [name, setName] = useState(server?.name ?? "");
   const [description, setDescription] = useState(server?.description ?? "");
-  const [transport, setTransport] = useState<McpTransport>(server?.transport ?? "stdio");
+  const [transport, setTransport] = useState<McpTransport>(
+    server?.transport ?? "stdio",
+  );
   const [command, setCommand] = useState(server?.command ?? "");
   const [argsText, setArgsText] = useState(argsToText(server?.args ?? null));
   const [url, setUrl] = useState(server?.url ?? "");
-  const [envRows, setEnvRows] = useState<KvRow[]>(rowsFrom(server?.env ?? null));
-  const [headerRows, setHeaderRows] = useState<KvRow[]>(rowsFrom(server?.headers ?? null));
+  const [envRows, setEnvRows] = useState<KvRow[]>(
+    rowsFrom(server?.env ?? null),
+  );
+  const [headerRows, setHeaderRows] = useState<KvRow[]>(
+    rowsFrom(server?.headers ?? null),
+  );
   const [enabled, setEnabled] = useState(server?.enabled ?? true);
   const [showEnv, setShowEnv] = useState(false); // env 值显隐（凭据可能落在 env）
   // JSON 配置模式（仅添加态可切；两模式 state 各自保留，切换不回填——JSON 模式
@@ -203,7 +249,9 @@ export function McpServerForm({
   // 解析成功且名称框为空时预填 JSON 里的服务名（用户手改过/清空后不覆盖——
   // jsonText 不变则 jsonParse 引用稳定，effect 不重跑）
   useEffect(() => {
-    if (jsonParse?.ok && !name.trim() && jsonParse.name) setName(jsonParse.name);
+    if (jsonParse?.ok && !name.trim() && jsonParse.name)
+      setName(jsonParse.name);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- name 不入依赖：预填仅在 jsonParse 变化时执行，用户手改/清空后不覆盖（上行注释口径）
   }, [jsonParse]);
 
   // 解析成功概要（JSON 模式反馈行）：传输摘要 + 多服务/忽略字段/停用提示
@@ -212,16 +260,25 @@ export function McpServerForm({
         jsonParse.body.transport === "stdio"
           ? `stdio · ${[jsonParse.body.command, ...(jsonParse.body.args ?? []).slice(0, 3)].filter(Boolean).join(" ")}`
           : `${jsonParse.body.transport === "sse" ? "SSE" : "HTTP"} · ${jsonParse.body.url}`,
-        ...(jsonParse.extraCount > 0 ? [`检测到 ${jsonParse.extraCount + 1} 个服务，将导入第一个`] : []),
-        ...(jsonParse.ignored.length ? [`已忽略字段：${jsonParse.ignored.join("、")}`] : []),
-        ...(jsonParse.body.enabled === false ? ["配置标记 disabled，将以停用状态导入"] : []),
+        ...(jsonParse.extraCount > 0
+          ? [`检测到 ${jsonParse.extraCount + 1} 个服务，将导入第一个`]
+          : []),
+        ...(jsonParse.ignored.length
+          ? [`已忽略字段：${jsonParse.ignored.join("、")}`]
+          : []),
+        ...(jsonParse.body.enabled === false
+          ? ["配置标记 disabled，将以停用状态导入"]
+          : []),
       ].join("；")
     : null;
 
   const isStdio = transport === "stdio";
   const formCanSave =
-    name.trim().length > 0 && (isStdio ? command.trim().length > 0 : url.trim().length > 0);
-  const canSave = jsonMode ? Boolean(jsonParse?.ok && name.trim()) : formCanSave;
+    name.trim().length > 0 &&
+    (isStdio ? command.trim().length > 0 : url.trim().length > 0);
+  const canSave = jsonMode
+    ? Boolean(jsonParse?.ok && name.trim())
+    : formCanSave;
 
   // 当前草稿 → 草稿探测入参（探测不发 name/enabled）
   const draftBody = (): McpDraftBody => {
@@ -257,12 +314,16 @@ export function McpServerForm({
       const r = await testMcpServerDraft(draft);
       setTestOk(r.ok);
       setTestResult(
-        r.ok ? `连通 · ${r.latency_ms}ms · ${r.tools_count} 个工具 · 未验证凭据` : r.error,
+        r.ok
+          ? `连通 · ${r.latency_ms}ms · ${r.tools_count} 个工具 · 未验证凭据`
+          : r.error,
       );
     } catch (e) {
       setTestOk(false);
       setTestResult(
-        (e as Error).name === "AbortError" ? "测试超时，请稍后重试" : "请求失败：后端服务不可用",
+        (e as Error).name === "AbortError"
+          ? "测试超时，请稍后重试"
+          : "请求失败：后端服务不可用",
       );
     } finally {
       setTesting(false);
@@ -372,7 +433,8 @@ export function McpServerForm({
           />
           {jsonParse === null ? (
             <span className="mcp-field-hint">
-              支持标准 mcpServers 格式与单服务裸配置；仅导入 command / args / env / url / headers 字段
+              支持标准 mcpServers 格式与单服务裸配置；仅导入 command / args /
+              env / url / headers 字段
             </span>
           ) : jsonParse.ok ? (
             <span className="mcp-field-hint">{jsonSummary}</span>
@@ -384,81 +446,108 @@ export function McpServerForm({
         <>
           <div className="mcp-field">
             <span className="mcp-field-label">传输方式</span>
-            <SetSegmented value={transport} options={TRANSPORT_OPTIONS} onChange={(v) => { setTransport(v); setEnvRows(rowsFrom(null)); setHeaderRows(rowsFrom(null)); }} />
+            <SetSegmented
+              value={transport}
+              options={TRANSPORT_OPTIONS}
+              onChange={(v) => {
+                setTransport(v);
+                setEnvRows(rowsFrom(null));
+                setHeaderRows(rowsFrom(null));
+              }}
+            />
           </div>
 
-      {isStdio ? (
-        <>
-          <div className="mcp-field">
-            <span className="mcp-field-label">命令</span>
-            <input
-              className="mcp-input mono"
-              value={command}
-              maxLength={200}
-              placeholder="如：npx / uvx / python"
-              onChange={(e) => { setCommand(e.target.value); setEnvRows(rowsFrom(null)); }}
-            />
-            <span className="mcp-field-hint">
-              本地命令型服务（npm 包用 npx 按需运行，Python 包用 uvx）
-            </span>
-          </div>
-          <div className="mcp-field">
-            <span className="mcp-field-label">参数</span>
-            <textarea
-              className="mcp-args-textarea mono"
-              value={argsText}
-              placeholder={"每行一个参数，如：\n-y\n@modelcontextprotocol/server-filesystem\nD:/Docs"}
-              onChange={(e) => { setArgsText(e.target.value); setEnvRows(rowsFrom(null)); }}
-            />
-            <span className="mcp-field-hint">每行一个参数（无需引号），空行忽略</span>
-          </div>
-          <div className="mcp-field">
-            <span className="mcp-field-label">环境变量</span>
-            <KvEditor
-              rows={envRows}
-              onChange={setEnvRows}
-              keyPlaceholder="如：API_KEY"
-              masked={!showEnv}
-            />
-            {envRows.some((r) => r.key.trim()) && (
-              <button
-                type="button"
-                className="mcp-eye-btn"
-                onClick={() => setShowEnv((v) => !v)}
-              >
-                {showEnv ? <EyeOff size={13} strokeWidth={2} /> : <Eye size={13} strokeWidth={2} />}
-                {showEnv ? " 隐藏变量值" : " 显示变量值"}
-              </button>
-            )}
-          </div>
-        </>
-      ) : (
-        <>
-          <div className="mcp-field">
-            <span className="mcp-field-label">服务 URL</span>
-            <input
-              className="mcp-input mono"
-              value={url}
-              maxLength={500}
-              placeholder="https://example.com/mcp"
-              onChange={(e) => { setUrl(e.target.value); setHeaderRows(rowsFrom(null)); }}
-            />
-            <span className="mcp-field-hint">MCP 端点完整地址（Streamable HTTP 或 SSE）</span>
-          </div>
-          <div className="mcp-field">
-            <span className="mcp-field-label">请求头</span>
-            <KvEditor
-              rows={headerRows}
-              onChange={setHeaderRows}
-              keyPlaceholder="如：Authorization"
-              masked={false}
-            />
-            <span className="mcp-field-hint">
-              鉴权头示例：Authorization → Bearer &lt;token&gt;
-            </span>
-          </div>
-        </>
-      )}
+          {isStdio ? (
+            <>
+              <div className="mcp-field">
+                <span className="mcp-field-label">命令</span>
+                <input
+                  className="mcp-input mono"
+                  value={command}
+                  maxLength={200}
+                  placeholder="如：npx / uvx / python"
+                  onChange={(e) => {
+                    setCommand(e.target.value);
+                    setEnvRows(rowsFrom(null));
+                  }}
+                />
+                <span className="mcp-field-hint">
+                  本地命令型服务（npm 包用 npx 按需运行，Python 包用 uvx）
+                </span>
+              </div>
+              <div className="mcp-field">
+                <span className="mcp-field-label">参数</span>
+                <textarea
+                  className="mcp-args-textarea mono"
+                  value={argsText}
+                  placeholder={
+                    "每行一个参数，如：\n-y\n@modelcontextprotocol/server-filesystem\nD:/Docs"
+                  }
+                  onChange={(e) => {
+                    setArgsText(e.target.value);
+                    setEnvRows(rowsFrom(null));
+                  }}
+                />
+                <span className="mcp-field-hint">
+                  每行一个参数（无需引号），空行忽略
+                </span>
+              </div>
+              <div className="mcp-field">
+                <span className="mcp-field-label">环境变量</span>
+                <KvEditor
+                  rows={envRows}
+                  onChange={setEnvRows}
+                  keyPlaceholder="如：API_KEY"
+                  masked={!showEnv}
+                />
+                {envRows.some((r) => r.key.trim()) && (
+                  <button
+                    type="button"
+                    className="mcp-eye-btn"
+                    onClick={() => setShowEnv((v) => !v)}
+                  >
+                    {showEnv ? (
+                      <EyeOff size={13} strokeWidth={2} />
+                    ) : (
+                      <Eye size={13} strokeWidth={2} />
+                    )}
+                    {showEnv ? " 隐藏变量值" : " 显示变量值"}
+                  </button>
+                )}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mcp-field">
+                <span className="mcp-field-label">服务 URL</span>
+                <input
+                  className="mcp-input mono"
+                  value={url}
+                  maxLength={500}
+                  placeholder="https://example.com/mcp"
+                  onChange={(e) => {
+                    setUrl(e.target.value);
+                    setHeaderRows(rowsFrom(null));
+                  }}
+                />
+                <span className="mcp-field-hint">
+                  MCP 端点完整地址（Streamable HTTP 或 SSE）
+                </span>
+              </div>
+              <div className="mcp-field">
+                <span className="mcp-field-label">请求头</span>
+                <KvEditor
+                  rows={headerRows}
+                  onChange={setHeaderRows}
+                  keyPlaceholder="如：Authorization"
+                  masked={false}
+                />
+                <span className="mcp-field-hint">
+                  鉴权头示例：Authorization → Bearer &lt;token&gt;
+                </span>
+              </div>
+            </>
+          )}
         </>
       )}
 
@@ -472,7 +561,9 @@ export function McpServerForm({
             className={`set-toggle${enabled ? " on" : ""}`}
             onClick={() => setEnabled((v) => !v)}
           />
-          <span className="mcp-field-hint">停用仅不装载给 AI，配置保留、仍可测试</span>
+          <span className="mcp-field-hint">
+            停用仅不装载给 AI，配置保留、仍可测试
+          </span>
         </div>
       )}
 
@@ -489,7 +580,9 @@ export function McpServerForm({
             {testing ? "测试中…" : "测试连通性"}
           </button>
           {testResult && (
-            <span className={`mcp-test-result ${testOk ? "ok" : "bad"}`}>{testResult}</span>
+            <span className={`mcp-test-result ${testOk ? "ok" : "bad"}`}>
+              {testResult}
+            </span>
           )}
         </div>
         <div className="mcp-form-actions">
@@ -559,7 +652,11 @@ function KvEditor({
           </button>
         </div>
       ))}
-      <button type="button" className="kv-add" onClick={() => onChange([...rows, { key: "", value: "" }])}>
+      <button
+        type="button"
+        className="kv-add"
+        onClick={() => onChange([...rows, { key: "", value: "" }])}
+      >
         + 添加一项
       </button>
     </div>

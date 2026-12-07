@@ -39,7 +39,10 @@ const ICON_CLS: Record<string, string> = {
 
 // 自绘 path → BrandPath 形状（BrandGlyph 只吃 {d}）
 function ChannelIcon({ channel }: { channel: ApiChatChannel }) {
-  const local: Record<string, { d: string }> = { wechat: WECHAT_PATH, wecom: WECOM_PATH };
+  const local: Record<string, { d: string }> = {
+    wechat: WECHAT_PATH,
+    wecom: WECOM_PATH,
+  };
   if (local[channel.provider]) {
     return (
       <span className={`data-icon ${ICON_CLS[channel.provider]}`}>
@@ -49,7 +52,9 @@ function ChannelIcon({ channel }: { channel: ApiChatChannel }) {
   }
   return (
     <span className={`data-icon ${ICON_CLS[channel.provider] ?? ""}`}>
-      <BrandGlyph path={BRAND_PATHS[channel.provider as "feishu" | "dingtalk"]} />
+      <BrandGlyph
+        path={BRAND_PATHS[channel.provider as "feishu" | "dingtalk"]}
+      />
     </span>
   );
 }
@@ -103,7 +108,12 @@ function CredentialModal({
           {meta?.hint ??
             "在开放平台创建应用并开启机器人能力（消息接收走长连接，无需公网），然后把应用凭据粘贴到下方"}
           {channel.setup_url && (
-            <a href={channel.setup_url} target="_blank" rel="noreferrer" className="chatcomm-doc-link">
+            <a
+              href={channel.setup_url}
+              target="_blank"
+              rel="noreferrer"
+              className="chatcomm-doc-link"
+            >
               官方文档 <ExternalLink size={11} strokeWidth={2} />
             </a>
           )}
@@ -124,7 +134,9 @@ function CredentialModal({
               className="mcp-input mono"
               type={showSecret ? "text" : "password"}
               value={secret}
-              placeholder={channel.configured ? "已保存 · 留空保留" : "应用密钥"}
+              placeholder={
+                channel.configured ? "已保存 · 留空保留" : "应用密钥"
+              }
               onChange={(e) => setSecret(e.target.value)}
             />
             <button
@@ -133,11 +145,17 @@ function CredentialModal({
               title={showSecret ? "隐藏密钥" : "显示密钥"}
               onClick={() => setShowSecret((v) => !v)}
             >
-              {showSecret ? <EyeOff size={13} strokeWidth={2} /> : <Eye size={13} strokeWidth={2} />}
+              {showSecret ? (
+                <EyeOff size={13} strokeWidth={2} />
+              ) : (
+                <Eye size={13} strokeWidth={2} />
+              )}
             </button>
           </div>
           <span className="mcp-field-hint">
-            {channel.configured ? "已保存的密钥可点右侧眼睛查看；修改后保存即重新校验" : "在开放平台的应用凭证页获取"}
+            {channel.configured
+              ? "已保存的密钥可点右侧眼睛查看；修改后保存即重新校验"
+              : "在开放平台的应用凭证页获取"}
           </span>
         </div>
         {error && <span className="mcp-form-error">{error}</span>}
@@ -179,8 +197,10 @@ function ScanLoginModal({
   // 回调 ref 化：props 回调每渲染新引用，直接进轮询 effect 依赖会反复重置
   // 2s 定时器（轮询节拍被拖乱）
   const onSavedRef = useRef(onSaved);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：渲染期写引用防轮询闭包读到旧 props（见 179 注释）
   onSavedRef.current = onSaved;
   const onCloseRef = useRef(onClose);
+  // eslint-disable-next-line react-hooks/refs -- 同上：latest-ref 模式
   onCloseRef.current = onClose;
 
   const fetchQr = async () => {
@@ -200,7 +220,6 @@ function ScanLoginModal({
 
   useEffect(() => {
     void fetchQr();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // 轮询循环（2s 一拍递归 setTimeout，卸载即停；confirmed 后端已落库拉起 worker）
@@ -209,7 +228,10 @@ function ScanLoginModal({
     let cancelled = false;
     const timer = window.setTimeout(async () => {
       try {
-        const res = await pollWechatLoginStatus(ticket, pendingVerify.current || undefined);
+        const res = await pollWechatLoginStatus(
+          ticket,
+          pendingVerify.current || undefined,
+        );
         if (cancelled) return;
         pendingVerify.current = ""; // 每码只送一轮（错码回 need_verifycode 再输）
         if (res.status === "confirmed") {
@@ -254,7 +276,12 @@ function ScanLoginModal({
         </div>
         <div className="chatcomm-qr-box">
           {qrUrl ? (
-            <QRCodeSVG value={qrUrl} size={176} level="M" className="chatcomm-qr-img" />
+            <QRCodeSVG
+              value={qrUrl}
+              size={176}
+              level="M"
+              className="chatcomm-qr-img"
+            />
           ) : (
             <span className="chatcomm-qr-placeholder">出码中…</span>
           )}
@@ -288,7 +315,11 @@ function ScanLoginModal({
           </div>
         )}
         {(status === "expired" || status === "verify_code_blocked") && (
-          <button type="button" className="data-btn ghost" onClick={() => void fetchQr()}>
+          <button
+            type="button"
+            className="data-btn ghost"
+            onClick={() => void fetchQr()}
+          >
             <RefreshCw size={12} strokeWidth={2} /> 刷新二维码
           </button>
         )}
@@ -344,7 +375,9 @@ function PushHelpTip({ ready, wechat }: { ready: boolean; wechat: boolean }) {
           <p className="chatcomm-push-tip-title">
             {ready ? "推送已激活" : "推送尚未激活"}
           </p>
-          <p>晨间简报、前夜综述、会前准备、高难协助、定时简报与过载预警也会推送到该渠道。</p>
+          <p>
+            晨间简报、前夜综述、会前准备、高难协助、定时简报与过载预警也会推送到该渠道。
+          </p>
           <p className="chatcomm-push-tip-note">
             {wechat
               ? "微信平台限制：仅能回复 24 小时内有过对话的用户——隔久未对话时推送自动跳过，发一条消息即恢复。"
@@ -366,7 +399,10 @@ export default function ChatCommSettings() {
   const noticeTimer = useRef<number | undefined>(undefined);
   // 测试结果按钮态闪变（✓/✗ 2s 复位，Composio key 先例）——反馈局限在卡片内，
   // 不插页面级提示条挤动布局（2026-10-23 真机反馈）
-  const [testFlash, setTestFlash] = useState<{ provider: string; ok: boolean } | null>(null);
+  const [testFlash, setTestFlash] = useState<{
+    provider: string;
+    ok: boolean;
+  } | null>(null);
   const testFlashTimer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
@@ -405,7 +441,11 @@ export default function ChatCommSettings() {
     }
   };
 
-  const act = async (provider: string, action: string, fn: () => Promise<unknown>) => {
+  const act = async (
+    provider: string,
+    action: string,
+    fn: () => Promise<unknown>,
+  ) => {
     setBusy(`${provider}:${action}`);
     try {
       await fn();
@@ -427,13 +467,15 @@ export default function ChatCommSettings() {
       <div className="settings-page-head">
         <span className="settings-page-title">聊天通讯</span>
         <span className="settings-page-sub">
-          在手机飞书 / 钉钉 / 企微 / 微信的单聊窗口里直接与日程助手对话；桌面应用运行时渠道在线（本地长连接，无需公网）
+          在手机飞书 / 钉钉 / 企微 /
+          微信的单聊窗口里直接与日程助手对话；桌面应用运行时渠道在线（本地长连接，无需公网）
         </span>
       </div>
       {notice && <div className="chatcomm-notice">{notice}</div>}
       <div className="data-grid">
         {channels.map((ch) => {
-          const busyKey = (action: string) => busy === `${ch.provider}:${action}`;
+          const busyKey = (action: string) =>
+            busy === `${ch.provider}:${action}`;
           const isWechat = ch.provider === "wechat"; // 扫码形态：文案与模态全链特化
           return (
             <div
@@ -442,29 +484,51 @@ export default function ChatCommSettings() {
             >
               <div className="data-card-col-head">
                 <ChannelIcon channel={ch} />
-                {ch.provider === "dingtalk" ? <span className="data-pill blue">Stream</span> : null}
-                {ch.provider === "feishu" ? <span className="data-pill purple">长连接</span> : null}
+                {ch.provider === "dingtalk" ? (
+                  <span className="data-pill blue">Stream</span>
+                ) : null}
+                {ch.provider === "feishu" ? (
+                  <span className="data-pill purple">长连接</span>
+                ) : null}
               </div>
               <div className="data-card-name-line">
                 <span className="data-card-name" title={ch.name}>
                   {ch.name}
                 </span>
                 {ch.placeholder ? (
-                  <span className="data-key-badge idle" title="个人微信暂无官方机器人 API，可靠通道开放后接入">
+                  <span
+                    className="data-key-badge idle"
+                    title="个人微信暂无官方机器人 API，可靠通道开放后接入"
+                  >
                     建设中
                   </span>
                 ) : ch.configured ? (
                   ch.enabled ? null : (
-                    <span className="data-key-badge idle" title="已停用：不监听该渠道消息">已停用</span>
+                    <span
+                      className="data-key-badge idle"
+                      title="已停用：不监听该渠道消息"
+                    >
+                      已停用
+                    </span>
                   )
                 ) : null}
                 {ch.configured && ch.conn_ok === true && (
-                  <span className="data-key-badge ok" title={ch.conn_at ? `上次探测通过：${ch.conn_at.replace("T", " ")}` : "凭据有效"}>
+                  <span
+                    className="data-key-badge ok"
+                    title={
+                      ch.conn_at
+                        ? `上次探测通过：${ch.conn_at.replace("T", " ")}`
+                        : "凭据有效"
+                    }
+                  >
                     {isWechat ? "已登录" : "凭据有效"}
                   </span>
                 )}
                 {ch.configured && ch.conn_ok === false && (
-                  <span className="data-key-badge bad" title={ch.conn_error ?? "凭据校验失败"}>
+                  <span
+                    className="data-key-badge bad"
+                    title={ch.conn_error ?? "凭据校验失败"}
+                  >
                     {/* 网络不通与凭据错误分开展示（2026-11-05）：微信除网络外只有
                         过期一态，保持重扫指引不被「凭据无效」盖掉 */}
                     {isWechat
@@ -475,7 +539,10 @@ export default function ChatCommSettings() {
                   </span>
                 )}
                 {ch.configured && ch.conn_ok === null && (
-                  <span className="data-key-badge idle" title="从未探测，点「测试」校验凭据">
+                  <span
+                    className="data-key-badge idle"
+                    title="从未探测，点「测试」校验凭据"
+                  >
                     未检测
                   </span>
                 )}
@@ -500,7 +567,9 @@ export default function ChatCommSettings() {
                     checked={ch.push_enabled}
                     disabled={busy !== null}
                     onChange={(v) =>
-                      void act(ch.provider, "push", () => toggleChannelPush(ch.provider, v))
+                      void act(ch.provider, "push", () =>
+                        toggleChannelPush(ch.provider, v),
+                      )
                     }
                   />
                 </div>
@@ -542,7 +611,9 @@ export default function ChatCommSettings() {
                     className="data-btn ghost"
                     disabled={busy !== null}
                     onClick={() =>
-                      void act(ch.provider, "toggle", () => toggleChatChannel(ch.provider, !ch.enabled))
+                      void act(ch.provider, "toggle", () =>
+                        toggleChatChannel(ch.provider, !ch.enabled),
+                      )
                     }
                   >
                     {ch.enabled ? "停用" : "启用"}
@@ -551,7 +622,11 @@ export default function ChatCommSettings() {
                     type="button"
                     className="data-btn ghost"
                     disabled={busy !== null}
-                    onClick={() => void act(ch.provider, "delete", () => deleteChatChannel(ch.provider))}
+                    onClick={() =>
+                      void act(ch.provider, "delete", () =>
+                        deleteChatChannel(ch.provider),
+                      )
+                    }
                   >
                     删除
                   </button>
@@ -573,7 +648,10 @@ export default function ChatCommSettings() {
         })}
       </div>
       {openChannel?.provider === "wechat" ? (
-        <ScanLoginModal onClose={() => setOpenProvider(null)} onSaved={refresh} />
+        <ScanLoginModal
+          onClose={() => setOpenProvider(null)}
+          onSaved={refresh}
+        />
       ) : openChannel ? (
         <CredentialModal
           channel={openChannel}
@@ -581,7 +659,11 @@ export default function ChatCommSettings() {
           onSaved={async (updated) => {
             setOpenProvider(null);
             setChannels((prev) =>
-              prev ? prev.map((c) => (c.provider === updated.provider ? updated : c)) : prev
+              prev
+                ? prev.map((c) =>
+                    c.provider === updated.provider ? updated : c,
+                  )
+                : prev,
             );
             if (updated.conn_ok === false) {
               flash(updated.conn_error ?? "凭据校验未通过，请检查后重试");

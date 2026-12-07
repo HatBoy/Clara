@@ -161,7 +161,9 @@ function InboxPanel({
   // 开关值走 App 态（打开同步触发中栏日历过滤），本地 state 仅 inbox 模式使用
   const [toggleOn, setToggleOn] = useState(false);
   const toggleValue =
-    mode === "project" && projectToggleOn !== undefined ? projectToggleOn : toggleOn;
+    mode === "project" && projectToggleOn !== undefined
+      ? projectToggleOn
+      : toggleOn;
   // 列表排序（默认按优先级高→低，仅作用于未排期组；再点头部按钮切回原序）
   const [byPriority, setByPriority] = useState(true);
   // 编辑区单开（同时只展开一张卡）；noteDraft 为展开卡的备注草稿（onBlur 提交，展开时装载）
@@ -215,7 +217,10 @@ function InboxPanel({
   // 隐藏，此处仅余单次行（与后端 422 闸互为双保险）
   const completeTodo = (todo: Task) => {
     onUpdateTask(todo.id, { done: true });
-    showNotice(`已完成「${todo.title}」`, false, { taskId: todo.id, title: todo.title });
+    showNotice(`已完成「${todo.title}」`, false, {
+      taskId: todo.id,
+      title: todo.title,
+    });
   };
 
   // 单卡智能安排：成功行由 App 层 upsert（画布即现），此处只管提示与在途态
@@ -284,7 +289,10 @@ function InboxPanel({
       patch.duration = draft.duration;
     }
     if (draft.priority !== todo.priority) patch.priority = draft.priority;
-    if (JSON.stringify(draft.recurrence ?? null) !== JSON.stringify(todo.recurrence ?? null))
+    if (
+      JSON.stringify(draft.recurrence ?? null) !==
+      JSON.stringify(todo.recurrence ?? null)
+    )
       patch.recurrence = draft.recurrence;
     if (Object.keys(patch).length) onUpdateTask(todo.id, patch);
   };
@@ -396,6 +404,7 @@ function InboxPanel({
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集（380 注释口径）：草稿/展开键驱动重建；finishNote/flushDraft/tasks 用收起时刻闭包快照
   }, [expandedId, noteDraft, draft]);
 
   // 搜索定位（2026-11-06 搜索批）：App 递增 seq 触发——展开目标卡、滚入视口、
@@ -406,7 +415,10 @@ function InboxPanel({
   // 预估校准提示（2026-11-06 批 E1）：展开时按任务标题拉同类历史时长；已填估时
   // 与均值偏差 >25% 且样本 ≥2 才展示「同类均值 X · 采纳」——采纳写入属性草稿
   // （收起时 flushDraft 统一提交，与估时药丸同一条链路）
-  const [estHint, setEstHint] = useState<{ avg_min: number | null; count: number } | null>(null);
+  const [estHint, setEstHint] = useState<{
+    avg_min: number | null;
+    count: number;
+  } | null>(null);
   useEffect(() => {
     setEstHint(null);
     if (expandedId === null) return;
@@ -419,6 +431,7 @@ function InboxPanel({
     return () => {
       alive = false;
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- tasks 变化不重拉：展开时刻快照即可，下次展开自然刷新（同 title 口径）
   }, [expandedId]); // title 变更不重拉（编辑中提示跳变扰人）；下次展开自然刷新
   useEffect(() => {
     if (!focusTask) return;
@@ -441,7 +454,11 @@ function InboxPanel({
     if (!recurrenceOpen) return;
     const onDown = (e: PointerEvent) => {
       const el = e.target as HTMLElement;
-      if (el.closest(".inbox-todo-repeat-panel, .inbox-todo-repeat-bar, .inbox-todo-when"))
+      if (
+        el.closest(
+          ".inbox-todo-repeat-panel, .inbox-todo-repeat-bar, .inbox-todo-when",
+        )
+      )
         return;
       setRecurrenceOpen(false);
     };
@@ -485,15 +502,20 @@ function InboxPanel({
     });
   } else {
     // filter 返回新数组，原地排序无副作用；已完成行隐藏（口径同 project 分支注释）
-    list = tasks.filter((t) => !isScheduled(t) && !t.done && (toggleOn || !t.project));
+    list = tasks.filter(
+      (t) => !isScheduled(t) && !t.done && (toggleOn || !t.project),
+    );
     if (byPriority)
       list = list.sort(
         (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
       );
   }
 
-  const filteredEmpty = mode === "inbox" && !toggleOn && list.length === 0 &&
-    tasks.some(t => !isScheduled(t) && !t.done && t.project);
+  const filteredEmpty =
+    mode === "inbox" &&
+    !toggleOn &&
+    list.length === 0 &&
+    tasks.some((t) => !isScheduled(t) && !t.done && t.project);
 
   return (
     <section className="inbox" style={style}>
@@ -501,7 +523,9 @@ function InboxPanel({
         <div className="inbox-title">
           <div
             className="inbox-title-icon"
-            style={mode === "project" ? { background: project?.color } : undefined}
+            style={
+              mode === "project" ? { background: project?.color } : undefined
+            }
           >
             {mode === "project" ? (
               <Folder size={15} strokeWidth={2} />
@@ -568,16 +592,26 @@ function InboxPanel({
             <EmptyState
               compact
               icon={<Inbox size={22} strokeWidth={1.6} />}
-              title={filteredEmpty ? "项目待办已隐藏" : mode === "inbox" ? "收件箱是空的" : "这个项目还没有任务"}
+              title={
+                filteredEmpty
+                  ? "项目待办已隐藏"
+                  : mode === "inbox"
+                    ? "收件箱是空的"
+                    : "这个项目还没有任务"
+              }
               description={
-                filteredEmpty ? "当前只显示未归属项目的待办。" : mode === "inbox"
-                  ? "随手记一条待办，或从接入的数据源里看看有什么要处理的"
-                  : "把想法加成这个项目的待办，或在日历里为它安排时间"
+                filteredEmpty
+                  ? "当前只显示未归属项目的待办。"
+                  : mode === "inbox"
+                    ? "随手记一条待办，或从接入的数据源里看看有什么要处理的"
+                    : "把想法加成这个项目的待办，或在日历里为它安排时间"
               }
               action={
-                filteredEmpty ? { label: "显示项目待办", onClick: () => setToggleOn(true) } : mode === "inbox" && onQuickAdd
-                  ? { label: "快速添加", onClick: onQuickAdd }
-                  : undefined
+                filteredEmpty
+                  ? { label: "显示项目待办", onClick: () => setToggleOn(true) }
+                  : mode === "inbox" && onQuickAdd
+                    ? { label: "快速添加", onClick: onQuickAdd }
+                    : undefined
               }
               secondaryAction={
                 mode === "inbox" && onOpenData
@@ -612,7 +646,9 @@ function InboxPanel({
                       type="button"
                       className="inbox-todo-icon"
                       aria-label="手动排期"
-                      title={whenDraft ? "按所选时间排期" : "先在上方选择日期时间"}
+                      title={
+                        whenDraft ? "按所选时间排期" : "先在上方选择日期时间"
+                      }
                       disabled={!whenDraft}
                       onClick={() => applyManualWhen(todo)}
                     >
@@ -632,7 +668,11 @@ function InboxPanel({
                       type="button"
                       className="inbox-todo-icon"
                       aria-label="改期"
-                      title={whenDraft ? "按所选时间改期" : "先在上方选择新的日期时间"}
+                      title={
+                        whenDraft
+                          ? "按所选时间改期"
+                          : "先在上方选择新的日期时间"
+                      }
                       disabled={!whenDraft}
                       onClick={() => applyReschedule(todo)}
                     >
@@ -667,7 +707,9 @@ function InboxPanel({
                       <CalendarClock
                         size={14}
                         strokeWidth={2}
-                        className={autoId === todo.id ? "inbox-spin" : undefined}
+                        className={
+                          autoId === todo.id ? "inbox-spin" : undefined
+                        }
                       />
                     </button>
                   )}
@@ -759,10 +801,17 @@ function InboxPanel({
                         <Check size={13} strokeWidth={2.5} />
                       </button>
                     ) : (
-                      <Check size={13} strokeWidth={2.5} className="inbox-todo-done-mark" />
+                      <Check
+                        size={13}
+                        strokeWidth={2.5}
+                        className="inbox-todo-done-mark"
+                      />
                     )
                   ) : todo.recurrence ? (
-                    <span className="inbox-todo-check-spacer" aria-hidden="true" />
+                    <span
+                      className="inbox-todo-check-spacer"
+                      aria-hidden="true"
+                    />
                   ) : (
                     <button
                       type="button"
@@ -777,7 +826,11 @@ function InboxPanel({
                   {/* 手柄与 draggable 同条件（单次已排期行也有手柄，系列已排期无——
                       视觉区分可拖性） */}
                   {scheduled && todo.recurrence ? null : (
-                    <GripVertical size={14} strokeWidth={2} className="inbox-todo-grip" />
+                    <GripVertical
+                      size={14}
+                      strokeWidth={2}
+                      className="inbox-todo-grip"
+                    />
                   )}
                   <div className="inbox-todo-body">
                     {editingId === todo.id ? (
@@ -818,12 +871,15 @@ function InboxPanel({
                         {scheduled || todo.duration ? (
                           <>
                             <Clock size={13} strokeWidth={2} />
-                            <span>{scheduled ? scheduleText(todo) : todo.duration}</span>
+                            <span>
+                              {scheduled ? scheduleText(todo) : todo.duration}
+                            </span>
                           </>
                         ) : null}
                         {todo.checklist && todo.checklist.length > 0 ? (
                           <span className="inbox-todo-checklist-badge">
-                            子任务 {todo.checklist.filter((c) => c.done).length}/{todo.checklist.length}
+                            子任务 {todo.checklist.filter((c) => c.done).length}
+                            /{todo.checklist.length}
                           </span>
                         ) : null}
                         {proj ? (
@@ -854,7 +910,8 @@ function InboxPanel({
                               // 仅变更才写回（口径同 finishNote）：点卡内其他控件触发的
                               // 失焦不发无效 PATCH（空值翻译成 notes: null 会真发 UPDATE）
                               const note = noteDraft.trim() || undefined;
-                              if (note !== todo.note) onUpdateTask(todo.id, { note });
+                              if (note !== todo.note)
+                                onUpdateTask(todo.id, { note });
                             }}
                           />
                           <span className="inbox-todo-note-count">
@@ -865,7 +922,9 @@ function InboxPanel({
                             收件箱编辑区无三问缓冲直发 */}
                         <SubtaskList
                           items={todo.checklist ?? []}
-                          onChange={(rows) => onUpdateTask(todo.id, { checklist: rows })}
+                          onChange={(rows) =>
+                            onUpdateTask(todo.id, { checklist: rows })
+                          }
                         />
                         {/* 任务属性行（2026-10-26 四次修订）：耗时、优先级两药丸
                             并列、空格间隔（竖线退役），flex:1 平分与时间行两药丸
@@ -907,7 +966,11 @@ function InboxPanel({
                                     );
                                     return;
                                   }
-                                  setDraft({ ...draft, minutes: p.minutes, duration: p.duration });
+                                  setDraft({
+                                    ...draft,
+                                    minutes: p.minutes,
+                                    duration: p.duration,
+                                  });
                                 }}
                               >
                                 {p.label}
@@ -921,24 +984,32 @@ function InboxPanel({
                               className="inbox-pill-icon"
                               aria-label="优先级"
                             />
-                            {(Object.keys(PRIORITY_COLORS) as Task["priority"][]).map((p) => (
+                            {(
+                              Object.keys(PRIORITY_COLORS) as Task["priority"][]
+                            ).map((p) => (
                               <button
                                 key={p}
                                 type="button"
                                 style={{ color: PRIORITY_COLORS[p] }}
                                 className={`inbox-todo-prio-item${draft.priority === p ? " on" : ""}`}
-                                aria-label={{ high: "高", medium: "中", low: "低" }[p]}
+                                aria-label={
+                                  { high: "高", medium: "中", low: "低" }[p]
+                                }
                                 title={`设为${{ high: "高", medium: "中", low: "低" }[p]}优先级`}
-                                onClick={() => setDraft({ ...draft, priority: p })}
+                                onClick={() =>
+                                  setDraft({ ...draft, priority: p })
+                                }
                               >
                                 <i />
                               </button>
                             ))}
                           </div>
                         </div>
-                        <small className="inbox-todo-meta">{scheduled
-                          ? `耗时立即调整${todo.end !== undefined ? ` · 结束 ${fmtTime(todo.end)}` : ""}；${todo.recurrence ? "改时间影响整个系列" : "日期需确认改期"}`
-                          : "耗时和优先级在收起时保存；选择日期后需确认排期"}</small>
+                        <small className="inbox-todo-meta">
+                          {scheduled
+                            ? `耗时立即调整${todo.end !== undefined ? ` · 结束 ${fmtTime(todo.end)}` : ""}；${todo.recurrence ? "改时间影响整个系列" : "日期需确认改期"}`
+                            : "耗时和优先级在收起时保存；选择日期后需确认排期"}
+                        </small>
                         {/* 预估校准提示（批 E1）：已填估时与同类历史均值偏差 >25% 且
                             样本 ≥2 时显示；采纳写入属性草稿（flushDraft 统一提交） */}
                         {!scheduled &&
@@ -946,10 +1017,14 @@ function InboxPanel({
                           estHint !== null &&
                           estHint.count >= 2 &&
                           estHint.avg_min !== null &&
-                          Math.abs(draft.minutes - estHint.avg_min) / estHint.avg_min > 0.25 && (
+                          Math.abs(draft.minutes - estHint.avg_min) /
+                            estHint.avg_min >
+                            0.25 && (
                             <div className="inbox-est-hint">
                               <span>
-                                同类任务近 90 天均值 {durationText(estHint.avg_min)}（{estHint.count} 次）
+                                同类任务近 90 天均值{" "}
+                                {durationText(estHint.avg_min)}（{estHint.count}{" "}
+                                次）
                               </span>
                               <button
                                 type="button"
@@ -1004,7 +1079,11 @@ function InboxPanel({
                                       // 只显「每周」；选了哪些天见面板圆钮（2026-10-26）
                                       draft.recurrence.freq === "weekly"
                                       ? "每周"
-                                      : recurrenceText(draft.recurrence, todo.dateOffset, "、")
+                                      : recurrenceText(
+                                          draft.recurrence,
+                                          todo.dateOffset,
+                                          "、",
+                                        )
                                     : "不重复"}
                               </span>
                               {!todo.isException && (
@@ -1065,7 +1144,8 @@ function InboxPanel({
                                 // 当前生效的 weekly 规则（仅在 weekly 档且已选中 weekly 时存在）：
                                 // 提前收窄为 const，圆钮回调闭包里的 weekdays 访问才有类型保障
                                 const weeklyRule =
-                                  opt.value === "weekly" && draft.recurrence?.freq === "weekly"
+                                  opt.value === "weekly" &&
+                                  draft.recurrence?.freq === "weekly"
                                     ? draft.recurrence
                                     : undefined;
                                 return (
@@ -1092,29 +1172,41 @@ function InboxPanel({
                                         口为只显「每周」，面板整行宽圆钮行无溢出 */}
                                     {weeklyRule && (
                                       <div className="inbox-todo-repeat-weekdays">
-                                        {RECURRENCE_WEEKDAY_LABELS.map((label, i) => {
-                                          const n = i + 1;
-                                          return (
-                                            <button
-                                              key={n}
-                                              type="button"
-                                              className={`inbox-todo-repeat-weekday${
-                                                weeklyRule.weekdays.includes(n) ? " on" : ""
-                                              }`}
-                                              onClick={() => {
-                                                // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
-                                                const next = toggleWeekday(weeklyRule.weekdays, n);
-                                                if (next)
-                                                  setDraft({
-                                                    ...draft,
-                                                    recurrence: { freq: "weekly", weekdays: next },
-                                                  });
-                                              }}
-                                            >
-                                              {label}
-                                            </button>
-                                          );
-                                        })}
+                                        {RECURRENCE_WEEKDAY_LABELS.map(
+                                          (label, i) => {
+                                            const n = i + 1;
+                                            return (
+                                              <button
+                                                key={n}
+                                                type="button"
+                                                className={`inbox-todo-repeat-weekday${
+                                                  weeklyRule.weekdays.includes(
+                                                    n,
+                                                  )
+                                                    ? " on"
+                                                    : ""
+                                                }`}
+                                                onClick={() => {
+                                                  // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
+                                                  const next = toggleWeekday(
+                                                    weeklyRule.weekdays,
+                                                    n,
+                                                  );
+                                                  if (next)
+                                                    setDraft({
+                                                      ...draft,
+                                                      recurrence: {
+                                                        freq: "weekly",
+                                                        weekdays: next,
+                                                      },
+                                                    });
+                                                }}
+                                              >
+                                                {label}
+                                              </button>
+                                            );
+                                          },
+                                        )}
                                       </div>
                                     )}
                                   </div>
@@ -1125,13 +1217,19 @@ function InboxPanel({
                         </div>
                         {/* 展开卡操作行（编辑区底部静态，替代悬浮组——行宽统一
                             且不与内容行叠压） */}
-                        <div className="inbox-todo-edit-actions">{renderActions(true)}</div>
+                        <div className="inbox-todo-edit-actions">
+                          {renderActions(true)}
+                        </div>
                       </div>
                     ) : null}
                   </div>
                   {/* 操作按钮组：非展开卡悬浮卡片右下角（展开卡由编辑区底部静态
                       操作行接替，按钮内容由 renderActions 单源供给） */}
-                  {!expanded && <div className="inbox-todo-actions">{renderActions(false)}</div>}
+                  {!expanded && (
+                    <div className="inbox-todo-actions">
+                      {renderActions(false)}
+                    </div>
+                  )}
                 </div>
               );
             })
@@ -1141,7 +1239,10 @@ function InboxPanel({
 
       {/* 智能安排/完成结果瞬时提示（4 秒自动清除；bad 红字；undo = 完成撤销） */}
       {notice && (
-        <div className={`inbox-notice${notice.bad ? " bad" : ""}`} role="status">
+        <div
+          className={`inbox-notice${notice.bad ? " bad" : ""}`}
+          role="status"
+        >
           <span>{notice.text}</span>
           {notice.undo && (
             <button

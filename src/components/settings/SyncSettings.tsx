@@ -55,7 +55,11 @@ function fmtTime(iso: string | null): string {
 }
 
 function extractDetail(e: unknown): string {
-  if (e instanceof Error && "detail" in e && typeof (e as { detail?: unknown }).detail === "string") {
+  if (
+    e instanceof Error &&
+    "detail" in e &&
+    typeof (e as { detail?: unknown }).detail === "string"
+  ) {
     return (e as { detail: string }).detail;
   }
   return e instanceof Error ? e.message : "操作失败";
@@ -88,7 +92,12 @@ type DataExportState =
 type MergeState =
   | { kind: "idle" }
   | { kind: "analyzing" }
-  | { kind: "review"; path: string; result: MergeAnalyzeResult; strategy: "overwrite" | "skip" }
+  | {
+      kind: "review";
+      path: string;
+      result: MergeAnalyzeResult;
+      strategy: "overwrite" | "skip";
+    }
   | { kind: "applying" }
   | { kind: "done"; text: string }
   | { kind: "bad"; text: string };
@@ -96,7 +105,11 @@ type MergeState =
 const RUN_POLL_MS = 2_000;
 const RUN_POLL_MAX = 150; // 5 分钟兜底停
 
-export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }) {
+export default function SyncSettings({
+  refreshKey = 0,
+}: {
+  refreshKey?: number;
+}) {
   const [cfg, setCfg] = useState<SyncConfig | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -104,14 +117,20 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
   const [run, setRun] = useState<RunState>({ kind: "idle" });
   const [resetConfirm, setResetConfirm] = useState(false);
   const [backup, setBackup] = useState<BackupState>({ kind: "idle" });
-  const [dataExport, setDataExport] = useState<DataExportState>({ kind: "idle" });
+  const [dataExport, setDataExport] = useState<DataExportState>({
+    kind: "idle",
+  });
   const [merge, setMerge] = useState<MergeState>({ kind: "idle" });
   const [version, setVersion] = useState<string | null>(null);
   const [passwordRevision, setPasswordRevision] = useState(0);
   const pollTimer = useRef<number | null>(null);
   const mounted = useRef(true);
   // 输入草稿（未失焦保存的最新值）：测试连接/立即同步读它，消除 blur 竞态
-  const draftRef = useRef<{ url?: string; username?: string; password?: string }>({});
+  const draftRef = useRef<{
+    url?: string;
+    username?: string;
+    password?: string;
+  }>({});
 
   const reload = useCallback(async () => {
     try {
@@ -127,7 +146,11 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
   useEffect(() => {
     mounted.current = true;
     reload();
-    getVersion().then((v) => setVersion(`v${v}`)).catch(() => {/* 非桌面 */});
+    getVersion()
+      .then((v) => setVersion(`v${v}`))
+      .catch(() => {
+        /* 非桌面 */
+      });
     return () => {
       mounted.current = false;
       if (pollTimer.current) window.clearTimeout(pollTimer.current);
@@ -175,11 +198,13 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
           });
           return;
         }
+        // eslint-disable-next-line react-hooks/immutability -- useCallback 递归自引用：setTimeout 回调触发时 const 已初始化
         pollRunDone(rounds + 1);
       } catch {
         if (mounted.current) pollRunDone(rounds + 1);
       }
     }, RUN_POLL_MS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reload 为 useCallback([]) 恒稳定引用：省略不改变 pollRunDone 身份
   }, []);
 
   /** 单字段保存（SetInput 失焦 / 开关翻转；空串归 null 停用） */
@@ -188,7 +213,10 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
     try {
       const next = await updateSyncConfig(patch);
       if (!mounted.current) return;
-      if ("webdav_password" in patch && draftRef.current.password === (patch.webdav_password ?? "")) {
+      if (
+        "webdav_password" in patch &&
+        draftRef.current.password === (patch.webdav_password ?? "")
+      ) {
         delete draftRef.current.password;
         setPasswordRevision((v) => v + 1);
       }
@@ -215,7 +243,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       setTest({ kind: "done", ok: res.ok, ms: res.ms, message: res.message });
       reload(); // last_test_* 已落库
     } catch (e) {
-      if (mounted.current) setTest({ kind: "done", ok: false, ms: 0, message: extractDetail(e) });
+      if (mounted.current)
+        setTest({ kind: "done", ok: false, ms: 0, message: extractDetail(e) });
     }
   };
 
@@ -232,7 +261,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       reload();
       pollRunDone();
     } catch (e) {
-      if (mounted.current) setRun({ kind: "done", ok: false, text: extractDetail(e) });
+      if (mounted.current)
+        setRun({ kind: "done", ok: false, text: extractDetail(e) });
     }
   };
 
@@ -246,7 +276,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       reload();
       doRun();
     } catch (e) {
-      if (mounted.current) setRun({ kind: "done", ok: false, text: extractDetail(e) });
+      if (mounted.current)
+        setRun({ kind: "done", ok: false, text: extractDetail(e) });
     }
   };
 
@@ -259,7 +290,10 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
     try {
       const res = await createBackup(path, version);
       if (!mounted.current) return;
-      setBackup({ kind: "ok", text: `已导出到 ${path}（${(res.size_bytes / 1048576).toFixed(1)} MB）` });
+      setBackup({
+        kind: "ok",
+        text: `已导出到 ${path}（${(res.size_bytes / 1048576).toFixed(1)} MB）`,
+      });
     } catch (e) {
       if (mounted.current) setBackup({ kind: "bad", text: extractDetail(e) });
     }
@@ -274,12 +308,14 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
     if (!path) return;
     setDataExport({ kind: "busy", fmt });
     try {
-      const res = fmt === "csv" ? await exportTasksCsv(path) : await exportTasksIcs(path);
+      const res =
+        fmt === "csv" ? await exportTasksCsv(path) : await exportTasksIcs(path);
       if (mounted.current) {
         setDataExport({ kind: "ok", text: `已导出 ${res.count} 条到 ${path}` });
       }
     } catch (e) {
-      if (mounted.current) setDataExport({ kind: "bad", text: extractDetail(e) });
+      if (mounted.current)
+        setDataExport({ kind: "bad", text: extractDetail(e) });
     }
   };
 
@@ -288,7 +324,9 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       try {
         const res = await fetch(`${API_BASE}/api/health`);
         if (res.ok) return true;
-      } catch { /* 尚未监听，继续轮询 */ }
+      } catch {
+        /* 尚未监听，继续轮询 */
+      }
       await new Promise((r) => setTimeout(r, 500));
     }
     return false;
@@ -304,18 +342,30 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       }
       if (!(isTauri() && import.meta.env.PROD)) {
         if (mounted.current)
-          setBackup({ kind: "ok", text: "备份已就绪，请重启后端进程（终端 1）后刷新页面" });
+          setBackup({
+            kind: "ok",
+            text: "备份已就绪，请重启后端进程（终端 1）后刷新页面",
+          });
         return;
       }
       const r = await restartBackend();
       if (!r.ok) {
-        if (mounted.current) setBackup({ kind: "bad", text: `${r.message}；备份已就绪，重启后生效` });
+        if (mounted.current)
+          setBackup({
+            kind: "bad",
+            text: `${r.message}；备份已就绪，重启后生效`,
+          });
         return;
       }
-      if (mounted.current) setBackup({ kind: "ok", text: "正在重启后端并应用备份…" });
+      if (mounted.current)
+        setBackup({ kind: "ok", text: "正在重启后端并应用备份…" });
       const ready = await waitBackendReady();
       if (!ready) {
-        if (mounted.current) setBackup({ kind: "bad", text: "后端重启超时，请手动重启应用完成恢复" });
+        if (mounted.current)
+          setBackup({
+            kind: "bad",
+            text: "后端重启超时，请手动重启应用完成恢复",
+          });
         return;
       }
       window.location.reload();
@@ -366,14 +416,21 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
       <div className="settings-body">
         <div className="settings-page-head">
           <span className="settings-page-title">同步备份</span>
-          <span className="settings-page-sub">WebDAV 同步 · 导入导出 · 自动备份</span>
+          <span className="settings-page-sub">
+            WebDAV 同步 · 导入导出 · 自动备份
+          </span>
         </div>
         <div className="settings-card">
           <EmptyState
             tone="error"
             title="同步配置加载失败"
             description={loadError}
-            action={{ label: "重试", onClick: () => { void reload(); } }}
+            action={{
+              label: "重试",
+              onClick: () => {
+                void reload();
+              },
+            }}
           />
         </div>
       </div>
@@ -398,41 +455,79 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
           <span className="settings-action-hint bad">
             将清空本地同步快照，下次同步按首次同步重新对齐，确认？
           </span>
-          <button type="button" className="about-link" onClick={doResetBase}>确认</button>
-          <button type="button" className="about-link" onClick={() => setResetConfirm(false)}>取消</button>
+          <button type="button" className="about-link" onClick={doResetBase}>
+            确认
+          </button>
+          <button
+            type="button"
+            className="about-link"
+            onClick={() => setResetConfirm(false)}
+          >
+            取消
+          </button>
         </>
       );
-    if (test.kind === "busy") return <span className="settings-action-hint">测试中…</span>;
+    if (test.kind === "busy")
+      return <span className="settings-action-hint">测试中…</span>;
     if (test.kind === "done")
       return (
         <span className={`settings-action-hint ${test.ok ? "ok" : "bad"}`}>
           {test.ok ? `连接成功（${test.ms}ms），可读写` : test.message}
         </span>
       );
-    if (run.kind === "polling") return <span className="settings-action-hint">同步中…</span>;
+    if (run.kind === "polling")
+      return <span className="settings-action-hint">同步中…</span>;
     if (run.kind === "done")
-      return <span className={`settings-action-hint ${run.ok ? "ok" : "bad"}`}>{run.text}</span>;
+      return (
+        <span className={`settings-action-hint ${run.ok ? "ok" : "bad"}`}>
+          {run.text}
+        </span>
+      );
     // 持久化兜底：最近一次同步状态（失败带错误摘要）
     if (cfg.last_sync_at)
       return (
-        <span className={`settings-action-hint ${cfg.last_sync_ok ? "ok" : "bad"}`}>
-          最近同步 {fmtTime(cfg.last_sync_at)} · {cfg.last_sync_ok ? "成功" : "失败"}
+        <span
+          className={`settings-action-hint ${cfg.last_sync_ok ? "ok" : "bad"}`}
+        >
+          最近同步 {fmtTime(cfg.last_sync_at)} ·{" "}
+          {cfg.last_sync_ok ? "成功" : "失败"}
           {cfg.last_sync_error ? ` · ${cfg.last_sync_error}` : ""}
         </span>
       );
-    return <span className="settings-action-hint">尚未同步过（开启开关后自动进行首次同步）</span>;
+    return (
+      <span className="settings-action-hint">
+        尚未同步过（开启开关后自动进行首次同步）
+      </span>
+    );
   };
 
   const backupHint = () => {
-    if (backup.kind === "busy") return <span className="settings-action-hint">处理中…</span>;
-    if (backup.kind === "ok") return <span className="settings-action-hint ok">{backup.text}</span>;
-    if (backup.kind === "bad") return <span className="settings-action-hint bad">{backup.text}</span>;
+    if (backup.kind === "busy")
+      return <span className="settings-action-hint">处理中…</span>;
+    if (backup.kind === "ok")
+      return <span className="settings-action-hint ok">{backup.text}</span>;
+    if (backup.kind === "bad")
+      return <span className="settings-action-hint bad">{backup.text}</span>;
     if (backup.kind === "confirm")
       return (
         <>
-          <span className="settings-action-hint bad">将覆盖当前全部数据，确认恢复？</span>
-          <button type="button" className="about-link" onClick={() => doRestore(backup.path)}>确认恢复</button>
-          <button type="button" className="about-link" onClick={() => setBackup({ kind: "idle" })}>取消</button>
+          <span className="settings-action-hint bad">
+            将覆盖当前全部数据，确认恢复？
+          </span>
+          <button
+            type="button"
+            className="about-link"
+            onClick={() => doRestore(backup.path)}
+          >
+            确认恢复
+          </button>
+          <button
+            type="button"
+            className="about-link"
+            onClick={() => setBackup({ kind: "idle" })}
+          >
+            取消
+          </button>
         </>
       );
     return null;
@@ -442,7 +537,9 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">同步备份</span>
-        <span className="settings-page-sub">WebDAV 同步 · 导入导出 · 自动备份</span>
+        <span className="settings-page-sub">
+          WebDAV 同步 · 导入导出 · 自动备份
+        </span>
       </div>
 
       {/* —— 组1：WebDAV 同步 —— */}
@@ -453,14 +550,16 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">启用同步</span>
               <span className="settings-row-desc">
-                同步全部数据（功能设置、日程任务、聊天记录、记忆画像等）到 WebDAV
-                上的 tables/*.json 散文件（云端附有使用说明.txt），变更自动增量同步；
+                同步全部数据（功能设置、日程任务、聊天记录、记忆画像等）到
+                WebDAV 上的 tables/*.json
+                散文件（云端附有使用说明.txt），变更自动增量同步；
                 快捷键与窗口布局等本机偏好（分辨率相关）不在其列。云端目录可随时
                 手动压成 zip，经下方「导入导出」恢复——设备丢失时的灾备路径
               </span>
               <span className="settings-row-desc sync-error">
-                云端业务数据为明文 JSON，包含聊天记录；专用凭证字段不会上传，请使用可信的
-                HTTPS 服务；本机定时任务执行记录不参与同步。
+                云端业务数据为明文
+                JSON，包含聊天记录；专用凭证字段不会上传，请使用可信的 HTTPS
+                服务；本机定时任务执行记录不参与同步。
               </span>
             </div>
             <div className="settings-row-control">
@@ -474,7 +573,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">服务器地址</span>
               <span className="settings-row-desc">
-                WebDAV 服务地址（可含子目录），如 https://dav.jianguoyun.com/dav/
+                WebDAV 服务地址（可含子目录），如
+                https://dav.jianguoyun.com/dav/
               </span>
             </div>
             <div className="settings-row-control">
@@ -494,7 +594,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">账号与密码</span>
               <span className="settings-row-desc">
-                用户名（匿名服务可留空）+ 应用密码（坚果云等请在服务端生成；仅本机 Windows 用户可解密）
+                用户名（匿名服务可留空）+
+                应用密码（坚果云等请在服务端生成；仅本机 Windows 用户可解密）
               </span>
             </div>
             <div className="settings-row-control sync-cred-group">
@@ -512,7 +613,9 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 type="password"
                 key={`${cfg.webdav_url}-${cfg.webdav_username}-${passwordRevision}`}
                 value=""
-                placeholder={cfg.webdav_password_set ? "已配置，输入可替换" : "密码"}
+                placeholder={
+                  cfg.webdav_password_set ? "已配置，输入可替换" : "密码"
+                }
                 maxLength={200}
                 onChange={(v) => save({ webdav_password: v || null })}
                 onDraft={(v) => {
@@ -520,10 +623,16 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 }}
               />
               {cfg.webdav_password_set && (
-                <button type="button" className="about-link" onClick={() => {
-                  draftRef.current.password = "";
-                  save({ webdav_password: null });
-                }}>清除密码</button>
+                <button
+                  type="button"
+                  className="about-link"
+                  onClick={() => {
+                    draftRef.current.password = "";
+                    save({ webdav_password: null });
+                  }}
+                >
+                  清除密码
+                </button>
               )}
             </div>
           </div>
@@ -534,7 +643,11 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 测试验证服务可达且账号有写权限；重置基线 = 清空本地同步快照
                 （同步被安全守卫拦下、或远端数据已整体更换时，用它重新对齐）
               </span>
-              {saveError && <span className="settings-row-desc sync-error">{saveError}</span>}
+              {saveError && (
+                <span className="settings-row-desc sync-error">
+                  {saveError}
+                </span>
+              )}
             </div>
             <div className="settings-row-control">
               <button
@@ -594,17 +707,21 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">导入数据</span>
               <span className="settings-row-desc">
-                从备份包导入：覆盖恢复 = 整库替换当前数据（自动留存副本，需重启后端
-                生效）；合并导入 = 保留双方、同条目冲突可选处理（无需重启）。备份
-                zip 与 WebDAV 同步目录压的 zip 均可
+                从备份包导入：覆盖恢复 =
+                整库替换当前数据（自动留存副本，需重启后端 生效）；合并导入 =
+                保留双方、同条目冲突可选处理（无需重启）。备份 zip 与 WebDAV
+                同步目录压的 zip 均可
               </span>
             </div>
             <div className="settings-row-control sync-io-control">
               <button
                 type="button"
                 className="settings-action-btn"
-                disabled={backup.kind === "busy" || backup.kind === "confirm"
-                  || cfg.syncing}
+                disabled={
+                  backup.kind === "busy" ||
+                  backup.kind === "confirm" ||
+                  cfg.syncing
+                }
                 onClick={async () => {
                   const path = await pickBackupZip();
                   if (path) setBackup({ kind: "confirm", path });
@@ -615,14 +732,25 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
               <button
                 type="button"
                 className="settings-action-btn"
-                disabled={merge.kind === "analyzing" || merge.kind === "applying"
-                  || cfg.syncing}
+                disabled={
+                  merge.kind === "analyzing" ||
+                  merge.kind === "applying" ||
+                  cfg.syncing
+                }
                 onClick={doAnalyze}
               >
-                {merge.kind === "analyzing" ? "分析中…" : merge.kind === "applying" ? "导入中…" : "合并导入"}
+                {merge.kind === "analyzing"
+                  ? "分析中…"
+                  : merge.kind === "applying"
+                    ? "导入中…"
+                    : "合并导入"}
               </button>
-              {merge.kind === "done" && <span className="settings-action-hint ok">{merge.text}</span>}
-              {merge.kind === "bad" && <span className="settings-action-hint bad">{merge.text}</span>}
+              {merge.kind === "done" && (
+                <span className="settings-action-hint ok">{merge.text}</span>
+              )}
+              {merge.kind === "bad" && (
+                <span className="settings-action-hint bad">{merge.text}</span>
+              )}
               {backupHint()}
             </div>
           </div>
@@ -642,7 +770,9 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 disabled={dataExport.kind === "busy"}
                 onClick={() => doDataExport("csv")}
               >
-                {dataExport.kind === "busy" && dataExport.fmt === "csv" ? "导出中…" : "导出 CSV"}
+                {dataExport.kind === "busy" && dataExport.fmt === "csv"
+                  ? "导出中…"
+                  : "导出 CSV"}
               </button>
               <button
                 type="button"
@@ -650,13 +780,19 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 disabled={dataExport.kind === "busy"}
                 onClick={() => doDataExport("ics")}
               >
-                {dataExport.kind === "busy" && dataExport.fmt === "ics" ? "导出中…" : "导出 .ics"}
+                {dataExport.kind === "busy" && dataExport.fmt === "ics"
+                  ? "导出中…"
+                  : "导出 .ics"}
               </button>
               {dataExport.kind === "ok" && (
-                <span className="settings-action-hint ok">{dataExport.text}</span>
+                <span className="settings-action-hint ok">
+                  {dataExport.text}
+                </span>
               )}
               {dataExport.kind === "bad" && (
-                <span className="settings-action-hint bad">{dataExport.text}</span>
+                <span className="settings-action-hint bad">
+                  {dataExport.text}
+                </span>
               )}
             </div>
           </div>
@@ -666,11 +802,14 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row">
               <div className="settings-row-info">
                 <span className="settings-row-name">
-                  分析结果：新增 {merge.result.new_count} 项 · 冲突 {merge.result.updated_count} 项
+                  分析结果：新增 {merge.result.new_count} 项 · 冲突{" "}
+                  {merge.result.updated_count} 项
                 </span>
                 <span className="settings-row-desc">
-                  {merge.result.protected_count > 0 && `其中 ${merge.result.protected_count} 条是你明确确认的偏好。选择覆盖将以备份版本为准。`}
-                  冲突 = 同一条目两侧内容不同（下表最多展示 50 条；无冲突时直接导入）
+                  {merge.result.protected_count > 0 &&
+                    `其中 ${merge.result.protected_count} 条是你明确确认的偏好。选择覆盖将以备份版本为准。`}
+                  冲突 = 同一条目两侧内容不同（下表最多展示 50
+                  条；无冲突时直接导入）
                 </span>
               </div>
               <div className="settings-row-control">
@@ -682,7 +821,11 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                   ]}
                   onChange={(v) => setMerge({ ...merge, strategy: v })}
                 />
-                <button type="button" className="settings-action-btn" onClick={doApply}>
+                <button
+                  type="button"
+                  className="settings-action-btn"
+                  onClick={doApply}
+                >
                   开始导入
                 </button>
                 <button
@@ -705,9 +848,19 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
                 {merge.result.conflicts.map((c, i) => (
                   <div className="sync-conflict-row" key={i}>
                     <span>{c.table}</span>
-                    <span title={c.protected_rule ?? c.pk}>{c.protected_rule ? `明确偏好：${c.protected_rule}` : c.pk}</span>
-                    <span>{c.local_updated_at?.slice(0, 19).replace("T", " ") || "—"}</span>
-                    <span>{c.backup_updated_at?.slice(0, 19).replace("T", " ") || "—"}</span>
+                    <span title={c.protected_rule ?? c.pk}>
+                      {c.protected_rule
+                        ? `明确偏好：${c.protected_rule}`
+                        : c.pk}
+                    </span>
+                    <span>
+                      {c.local_updated_at?.slice(0, 19).replace("T", " ") ||
+                        "—"}
+                    </span>
+                    <span>
+                      {c.backup_updated_at?.slice(0, 19).replace("T", " ") ||
+                        "—"}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -724,8 +877,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">启用自动备份</span>
               <span className="settings-row-desc">
-                每天 08:00 / 12:00 / 18:00 三次全量备份（错过顺延补跑），只保留最近
-                7 天的备份文件
+                每天 08:00 / 12:00 / 18:00
+                三次全量备份（错过顺延补跑），只保留最近 7 天的备份文件
               </span>
             </div>
             <div className="settings-row-control">
@@ -739,7 +892,8 @@ export default function SyncSettings({ refreshKey = 0 }: { refreshKey?: number }
             <div className="settings-row-info">
               <span className="settings-row-name">备份目录</span>
               <span className="settings-row-desc">
-                当前：{cfg.auto_backup_dir_resolved} · 最近备份 {fmtTime(cfg.auto_backup_last_at)}
+                当前：{cfg.auto_backup_dir_resolved} · 最近备份{" "}
+                {fmtTime(cfg.auto_backup_last_at)}
               </span>
             </div>
             <div className="settings-row-control">

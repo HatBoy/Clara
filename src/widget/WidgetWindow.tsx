@@ -22,7 +22,10 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { getCurrentWebviewWindow, WebviewWindow } from "@tauri-apps/api/webviewWindow";
+import {
+  getCurrentWebviewWindow,
+  WebviewWindow,
+} from "@tauri-apps/api/webviewWindow";
 import { availableMonitors, currentMonitor } from "@tauri-apps/api/window";
 import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import {
@@ -61,7 +64,12 @@ import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
-import { applyScheduleTime, carveSeriesRow, dropOrCarveTask, mergeTaskPatch } from "../lib/taskWrites";
+import {
+  applyScheduleTime,
+  carveSeriesRow,
+  dropOrCarveTask,
+  mergeTaskPatch,
+} from "../lib/taskWrites";
 import QuickAdd from "../components/QuickAdd";
 import ConfirmPopover from "../components/ConfirmPopover";
 import {
@@ -99,7 +107,12 @@ const readSavedPinned = (): boolean => {
 };
 
 // 记忆窗口矩形读取（坏数据容错返 null；旧格式只有 {x,y} → 尺寸取默认值）
-const readSavedRect = (): { x: number; y: number; w: number; h: number } | null => {
+const readSavedRect = (): {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+} | null => {
   try {
     const raw = localStorage.getItem(POS_KEY);
     if (!raw) return null;
@@ -188,7 +201,11 @@ function WidgetWindow() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   // —— 今日日程详情浮层（复刻 ScheduleCanvas）：锚点 = 任务 id + fixed 定位坐标 ——
-  const [detail, setDetail] = useState<{ id: string; left: number; top: number } | null>(null);
+  const [detail, setDetail] = useState<{
+    id: string;
+    left: number;
+    top: number;
+  } | null>(null);
   const [editingTitle, setEditingTitle] = useState(false);
   // —— 编辑草稿（收件箱与浮层共用一份：进入路径各自显式装载，两处互不同时活跃）——
   const [noteDraft, setNoteDraft] = useState("");
@@ -207,7 +224,8 @@ function WidgetWindow() {
 
   // 项目 id → name 映射（建任务时 toFrontendTask 转换用）
   const projectNameById = useMemo(
-    () => new Map(projects.flatMap((p) => (p.id ? [[p.id, p.name] as const] : []))),
+    () =>
+      new Map(projects.flatMap((p) => (p.id ? [[p.id, p.name] as const] : []))),
     [projects],
   );
 
@@ -226,7 +244,6 @@ function WidgetWindow() {
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reloadTick]);
 
   // 主题跟随（口径同 App：system 模式常挂 matchMedia 监听）；settings 载荷到达即变
@@ -280,14 +297,14 @@ function WidgetWindow() {
         taskStore.applyPeer(payload);
       }
     }).then((fn) => {
-      if (disposed) fn(); // 等待订阅期间组件已卸载：立即取消本次订阅
+      if (disposed)
+        fn(); // 等待订阅期间组件已卸载：立即取消本次订阅
       else unlisten = fn;
     });
     return () => {
       disposed = true;
       unlisten();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // —— 窗口几何（挂载一次，非 Tauri 跳过）：localStorage 记忆位置与尺寸（物理 ÷
@@ -399,7 +416,9 @@ function WidgetWindow() {
   // 路径也能恢复——闭包捕获的 onTop 即 lazy 初值 readSavedPinned 的结果）
   useEffect(() => {
     if (!isTauri() || !onTop) return;
-    void getCurrentWebviewWindow().setAlwaysOnTop(true).catch(() => {});
+    void getCurrentWebviewWindow()
+      .setAlwaysOnTop(true)
+      .catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -413,8 +432,7 @@ function WidgetWindow() {
   );
   const y = (hour: number) => (hour - START) * HOUR_HEIGHT;
   const axisHeight = (END - START) * HOUR_HEIGHT;
-  const nowTop =
-    (now.getHours() + now.getMinutes() / 60 - START) * HOUR_HEIGHT;
+  const nowTop = (now.getHours() + now.getMinutes() / 60 - START) * HOUR_HEIGHT;
   const nowLabel = `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
   const todayStart = new Date(
     now.getFullYear(),
@@ -537,9 +555,8 @@ function WidgetWindow() {
     patch: Partial<Task>,
     opts?: { mode: "this" | "following" | "all"; date: string },
   ) => {
-    taskStore.mapTask(
-      taskId,
-      (t) => (opts?.mode === "this" || opts?.mode === "following")
+    taskStore.mapTask(taskId, (t) =>
+      opts?.mode === "this" || opts?.mode === "following"
         ? carveSeriesRow(t, opts)
         : mergeTaskPatch(t, patch),
     );
@@ -547,14 +564,19 @@ function WidgetWindow() {
       // 派生变化（挖空/截断 + 新行）让主界面整窗重拉最简，取舍同 App
       notifyPeer("widget", { kind: "reload" });
       updateTask(taskId, toTaskPatch(patch), opts)
-        .then((created) => upsertTasks([toFrontendTask(created, projectNameById)]))
+        .then((created) =>
+          upsertTasks([toFrontendTask(created, projectNameById)]),
+        )
         .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
       return;
     }
     // all/无 opts：乐观合并后的整任务同步给主界面（清空重复规则连带清挖空，口径同上）
     const src = tasks.find((t) => t.id === taskId);
     if (src) {
-      notifyPeer("widget", { kind: "upsert", tasks: [mergeTaskPatch(src, patch)] });
+      notifyPeer("widget", {
+        kind: "upsert",
+        tasks: [mergeTaskPatch(src, patch)],
+      });
     }
     updateTask(taskId, toTaskPatch(patch)).catch((e) =>
       recoverFromWriteError("任务编辑写回后端失败", e),
@@ -574,7 +596,9 @@ function WidgetWindow() {
       "widget",
       keepRow ? { kind: "reload" } : { kind: "delete", taskIds: [taskId] },
     );
-    deleteTask(taskId, opts).catch((e) => recoverFromWriteError("任务删除写回后端失败", e));
+    deleteTask(taskId, opts).catch((e) =>
+      recoverFromWriteError("任务删除写回后端失败", e),
+    );
   };
 
   // —— 收件箱待办编辑（复刻 InboxPanel 编辑体系，写回走上方两个 handler）——
@@ -643,8 +667,14 @@ function WidgetWindow() {
   const openDetail = (id: string, rect: DOMRect) => {
     const task = todayEvents.find((ev) => ev.id === id);
     if (!task) return;
-    const left = Math.max(8, Math.min(rect.right + 8, window.innerWidth - DETAIL_W - 8));
-    const top = Math.min(Math.max(rect.top, 12), Math.max(window.innerHeight - 12 - 360, 12));
+    const left = Math.max(
+      8,
+      Math.min(rect.right + 8, window.innerWidth - DETAIL_W - 8),
+    );
+    const top = Math.min(
+      Math.max(rect.top, 12),
+      Math.max(window.innerHeight - 12 - 360, 12),
+    );
     setNoteDraft(task.note ?? "");
     setEditingTitle(false);
     setRecurrenceOpen(false);
@@ -730,7 +760,12 @@ function WidgetWindow() {
       origStart: event.start,
       origEnd,
     };
-    setDrag({ eventId: event.id, mode: "move", start: event.start, end: origEnd });
+    setDrag({
+      eventId: event.id,
+      mode: "move",
+      start: event.start,
+      end: origEnd,
+    });
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -749,7 +784,12 @@ function WidgetWindow() {
       origStart: event.start,
       origEnd,
     };
-    setDrag({ eventId: event.id, mode: "resize", start: event.start, end: origEnd });
+    setDrag({
+      eventId: event.id,
+      mode: "resize",
+      start: event.start,
+      end: origEnd,
+    });
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
@@ -781,7 +821,10 @@ function WidgetWindow() {
     // 纯点击（真实 pointerup 且位移 <4px）弹详情浮层（pointercancel 触摸打断不算；
     // 15 分钟吸附粒度 20px 远大于阈值，点击与拖动/拉伸写回天然互斥）
     if (e.type === "pointerup") {
-      const moved = Math.hypot(e.clientX - base.pointerX0, e.clientY - base.pointerY0);
+      const moved = Math.hypot(
+        e.clientX - base.pointerX0,
+        e.clientY - base.pointerY0,
+      );
       if (moved < 4) {
         openDetail(current.eventId, e.currentTarget.getBoundingClientRect());
         return;
@@ -886,6 +929,7 @@ function WidgetWindow() {
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointerDown);
+      // eslint-disable-next-line react-hooks/exhaustive-deps -- 滚动容器为常驻节点：重跑/卸载时 ref 仍指向同一节点（卸载序 cleanup 先于 ref 置空），无需快照
       scrollRef.current?.removeEventListener("scroll", onScroll);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -924,7 +968,9 @@ function WidgetWindow() {
     } catch {
       // 忽略——置顶记忆写失败
     }
-    void getCurrentWebviewWindow().setAlwaysOnTop(next).catch(() => {});
+    void getCurrentWebviewWindow()
+      .setAlwaysOnTop(next)
+      .catch(() => {});
   };
 
   // 关闭钮：Rust 写 visible=false + hide（不退出，窗口常驻复用；托盘"桌面小部件"
@@ -934,7 +980,9 @@ function WidgetWindow() {
     if (!isTauri()) return;
     hideWidgetPersisted().catch((e) => {
       console.error("hide_widget 命令失败，回落纯隐藏", e);
-      void getCurrentWebviewWindow().hide().catch(() => {});
+      void getCurrentWebviewWindow()
+        .hide()
+        .catch(() => {});
     });
   };
 
@@ -945,7 +993,9 @@ function WidgetWindow() {
   const onHeaderPointerDown = (e: ReactPointerEvent<HTMLElement>) => {
     if (!isTauri() || e.button !== 0) return;
     if ((e.target as HTMLElement).closest("button")) return;
-    void getCurrentWebviewWindow().startDragging().catch(() => {});
+    void getCurrentWebviewWindow()
+      .startDragging()
+      .catch(() => {});
   };
 
   // 边缘调整大小：热区 pointerdown → startResizeDragging 交给系统 resize loop
@@ -955,7 +1005,9 @@ function WidgetWindow() {
     dir: ResizeDir,
   ) => {
     if (!isTauri() || e.button !== 0) return;
-    void getCurrentWebviewWindow().startResizeDragging(dir).catch(() => {});
+    void getCurrentWebviewWindow()
+      .startResizeDragging(dir)
+      .catch(() => {});
   };
 
   return (
@@ -1004,7 +1056,11 @@ function WidgetWindow() {
             title={onTop ? "取消置顶" : "置顶小部件"}
             onClick={toggleOnTop}
           >
-            {onTop ? <PinOff size={13} strokeWidth={2} /> : <Pin size={13} strokeWidth={2} />}
+            {onTop ? (
+              <PinOff size={13} strokeWidth={2} />
+            ) : (
+              <Pin size={13} strokeWidth={2} />
+            )}
           </button>
           <button
             type="button"
@@ -1050,7 +1106,8 @@ function WidgetWindow() {
                           onChange={(e) => setTitleDraft(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === "Enter") finishTodoTitle(todo, true);
-                            else if (e.key === "Escape") finishTodoTitle(todo, false);
+                            else if (e.key === "Escape")
+                              finishTodoTitle(todo, false);
                           }}
                           onBlur={() => {
                             // Enter/Esc 已主动退出的卸载 blur 被吞掉，仅失焦路径走到这里（保存）
@@ -1095,7 +1152,8 @@ function WidgetWindow() {
                                 // 仅变更才写回（口径同 finishNote）：点卡内其他控件触发的
                                 // 失焦不发无效 PATCH
                                 const note = noteDraft.trim() || undefined;
-                                if (note !== todo.note) handleUpdateTask(todo.id, { note });
+                                if (note !== todo.note)
+                                  handleUpdateTask(todo.id, { note });
                               }}
                             />
                             <span className="inbox-todo-note-count">
@@ -1111,12 +1169,18 @@ function WidgetWindow() {
                               className="inbox-todo-repeat-bar"
                               onClick={() => setRecurrenceOpen((v) => !v)}
                             >
-                              <span className="inbox-todo-repeat-bar-label">重复</span>
+                              <span className="inbox-todo-repeat-bar-label">
+                                重复
+                              </span>
                               <span
                                 className={`inbox-todo-repeat-bar-value${todo.recurrence ? "" : " muted"}`}
                               >
                                 {todo.recurrence
-                                  ? recurrenceText(todo.recurrence, todo.dateOffset, "、")
+                                  ? recurrenceText(
+                                      todo.recurrence,
+                                      todo.dateOffset,
+                                      "、",
+                                    )
                                   : "不重复"}
                               </span>
                               <ChevronDown
@@ -1135,7 +1199,8 @@ function WidgetWindow() {
                                   // 存在）：提前收窄为 const，圆钮回调闭包里的 weekdays
                                   // 访问才有类型保障
                                   const weeklyRule =
-                                    opt.value === "weekly" && todo.recurrence?.freq === "weekly"
+                                    opt.value === "weekly" &&
+                                    todo.recurrence?.freq === "weekly"
                                       ? todo.recurrence
                                       : undefined;
                                   return (
@@ -1158,28 +1223,43 @@ function WidgetWindow() {
                                       </button>
                                       {weeklyRule && (
                                         <div className="inbox-todo-repeat-weekdays">
-                                          {RECURRENCE_WEEKDAY_LABELS.map((label, i) => {
-                                            const n = i + 1;
-                                            return (
-                                              <button
-                                                key={n}
-                                                type="button"
-                                                className={`inbox-todo-repeat-weekday${
-                                                  weeklyRule.weekdays.includes(n) ? " on" : ""
-                                                }`}
-                                                onClick={() => {
-                                                  // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
-                                                  const next = toggleWeekday(weeklyRule.weekdays, n);
-                                                  if (next)
-                                                    handleUpdateTask(todo.id, {
-                                                      recurrence: { freq: "weekly", weekdays: next },
-                                                    });
-                                                }}
-                                              >
-                                                {label}
-                                              </button>
-                                            );
-                                          })}
+                                          {RECURRENCE_WEEKDAY_LABELS.map(
+                                            (label, i) => {
+                                              const n = i + 1;
+                                              return (
+                                                <button
+                                                  key={n}
+                                                  type="button"
+                                                  className={`inbox-todo-repeat-weekday${
+                                                    weeklyRule.weekdays.includes(
+                                                      n,
+                                                    )
+                                                      ? " on"
+                                                      : ""
+                                                  }`}
+                                                  onClick={() => {
+                                                    // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
+                                                    const next = toggleWeekday(
+                                                      weeklyRule.weekdays,
+                                                      n,
+                                                    );
+                                                    if (next)
+                                                      handleUpdateTask(
+                                                        todo.id,
+                                                        {
+                                                          recurrence: {
+                                                            freq: "weekly",
+                                                            weekdays: next,
+                                                          },
+                                                        },
+                                                      );
+                                                  }}
+                                                >
+                                                  {label}
+                                                </button>
+                                              );
+                                            },
+                                          )}
                                         </div>
                                       )}
                                     </div>
@@ -1190,7 +1270,9 @@ function WidgetWindow() {
                           </div>
                           <div className="inbox-todo-edit-row">
                             <div className="inbox-todo-durations">
-                              <span className="inbox-todo-durations-label">耗时</span>
+                              <span className="inbox-todo-durations-label">
+                                耗时
+                              </span>
                               {DURATION_PRESETS.map((p) => (
                                 <button
                                   key={p.minutes}
@@ -1208,15 +1290,25 @@ function WidgetWindow() {
                               ))}
                             </div>
                             <div className="inbox-todo-prio">
-                              <span className="inbox-todo-prio-label">优先级</span>
-                              {(Object.keys(PRIORITY_COLORS) as Task["priority"][]).map((p) => (
+                              <span className="inbox-todo-prio-label">
+                                优先级
+                              </span>
+                              {(
+                                Object.keys(
+                                  PRIORITY_COLORS,
+                                ) as Task["priority"][]
+                              ).map((p) => (
                                 <button
                                   key={p}
                                   type="button"
                                   style={{ color: PRIORITY_COLORS[p] }}
                                   className={`inbox-todo-prio-item${todo.priority === p ? " on" : ""}`}
-                                  aria-label={{ high: "高", medium: "中", low: "低" }[p]}
-                                  onClick={() => handleUpdateTask(todo.id, { priority: p })}
+                                  aria-label={
+                                    { high: "高", medium: "中", low: "低" }[p]
+                                  }
+                                  onClick={() =>
+                                    handleUpdateTask(todo.id, { priority: p })
+                                  }
                                 >
                                   <i />
                                 </button>
@@ -1267,7 +1359,9 @@ function WidgetWindow() {
         <div className="widget-page">
           {/* 负载指示器（逐节点复刻主界面日视图，全套同名类；仅压掉对翻页器的缩进） */}
           <div className="schedule-load widget-load" aria-label="当日负载指示">
-            <div className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}>
+            <div
+              className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
+            >
               {(["high", "medium", "low"] as const).map((p) => (
                 <span
                   key={p}
@@ -1287,7 +1381,8 @@ function WidgetWindow() {
                 loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
               }`}
             >
-              {fmtLoadHours(prioHours.high)}/{fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
+              {fmtLoadHours(prioHours.high)}/{fmtLoadHours(loadTotal)}/
+              {fmtLoadHours(WORK_HOURS)}
               {loadRate > 1
                 ? `·已超载${fmtLoadHours(loadTotal - WORK_HOURS)}`
                 : ""}
@@ -1407,7 +1502,11 @@ function WidgetWindow() {
                     {detailTask.isException
                       ? "重复系列的单次例外"
                       : detailTask.recurrence
-                        ? recurrenceText(detailTask.recurrence, detailTask.dateOffset, "、")
+                        ? recurrenceText(
+                            detailTask.recurrence,
+                            detailTask.dateOffset,
+                            "、",
+                          )
                         : "不重复"}
                   </span>
                   {!detailTask.isException && (
@@ -1427,7 +1526,8 @@ function WidgetWindow() {
                       // 当前生效的 weekly 规则（仅在 weekly 档且已选中 weekly 时存在）：
                       // 提前收窄为 const，圆钮回调闭包里的 weekdays 访问才有类型保障
                       const weeklyRule =
-                        opt.value === "weekly" && detailTask.recurrence?.freq === "weekly"
+                        opt.value === "weekly" &&
+                        detailTask.recurrence?.freq === "weekly"
                           ? detailTask.recurrence
                           : undefined;
                       return (
@@ -1457,14 +1557,22 @@ function WidgetWindow() {
                                     key={n}
                                     type="button"
                                     className={`schedule-detail-repeat-weekday${
-                                      weeklyRule.weekdays.includes(n) ? " on" : ""
+                                      weeklyRule.weekdays.includes(n)
+                                        ? " on"
+                                        : ""
                                     }`}
                                     onClick={() => {
                                       // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
-                                      const next = toggleWeekday(weeklyRule.weekdays, n);
+                                      const next = toggleWeekday(
+                                        weeklyRule.weekdays,
+                                        n,
+                                      );
                                       if (next)
                                         handleUpdateTask(detailTask.id, {
-                                          recurrence: { freq: "weekly", weekdays: next },
+                                          recurrence: {
+                                            freq: "weekly",
+                                            weekdays: next,
+                                          },
                                         });
                                     }}
                                   >
@@ -1483,28 +1591,35 @@ function WidgetWindow() {
               <div className="schedule-detail-footer">
                 <div className="schedule-detail-prio">
                   <span className="schedule-detail-prio-label">优先级</span>
-                  {(Object.keys(PRIORITY_COLORS) as Task["priority"][]).map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      style={{ color: PRIORITY_COLORS[p] }}
-                      className={`schedule-detail-prio-item${detailTask.priority === p ? " on" : ""}`}
-                      aria-label={{ high: "高", medium: "中", low: "低" }[p]}
-                      onClick={() => {
-                        // 点已激活优先级不进三问缓冲（口径同 commitNote 的变更守卫）——
-                        // 否则"仅修改此日程"会实体化一条零变更例外行
-                        if (p !== detailTask.priority) queueEdit({ priority: p });
-                      }}
-                    >
-                      <i />
-                    </button>
-                  ))}
+                  {(Object.keys(PRIORITY_COLORS) as Task["priority"][]).map(
+                    (p) => (
+                      <button
+                        key={p}
+                        type="button"
+                        style={{ color: PRIORITY_COLORS[p] }}
+                        className={`schedule-detail-prio-item${detailTask.priority === p ? " on" : ""}`}
+                        aria-label={{ high: "高", medium: "中", low: "低" }[p]}
+                        onClick={() => {
+                          // 点已激活优先级不进三问缓冲（口径同 commitNote 的变更守卫）——
+                          // 否则"仅修改此日程"会实体化一条零变更例外行
+                          if (p !== detailTask.priority)
+                            queueEdit({ priority: p });
+                        }}
+                      >
+                        <i />
+                      </button>
+                    ),
+                  )}
                 </div>
                 {/* 删除日程：二次确认气泡（任务已删草稿无意义，确认后不走 closeDetail 提交
                     路径）；重复系列纵向三选——仅删本次 = 后端墓碑挖空该日实例（系列行保
                     留）、删及后续 = UNTIL 截断到被删日前一天、删除所有 = 整任务删 */}
                 <ConfirmPopover
-                  message={detailTask.recurrence ? "该日程属于重复系列" : "确认删除该日程？"}
+                  message={
+                    detailTask.recurrence
+                      ? "该日程属于重复系列"
+                      : "确认删除该日程？"
+                  }
                   actions={
                     detailTask.recurrence
                       ? [
@@ -1555,7 +1670,11 @@ function WidgetWindow() {
                   （锚点失效）；all 更新主记录本体、浮层保持打开即时联动；取消丢弃编辑并
                   回滚备注草稿 */}
               {pendingEdit && (
-                <div className="schedule-detail-apply" role="dialog" aria-label="选择修改应用范围">
+                <div
+                  className="schedule-detail-apply"
+                  role="dialog"
+                  aria-label="选择修改应用范围"
+                >
                   <p className="schedule-detail-apply-message">修改应用于？</p>
                   <div className="schedule-detail-apply-actions">
                     <button
