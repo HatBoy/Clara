@@ -10,10 +10,10 @@
   padding: 6px 18px;
   border-radius: 999px;
   border: 1px solid rgba(127, 127, 127, 0.3);
-  background: var(--glass-card, rgba(40, 40, 46, 0.92));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  color: var(--text-dim, #9a9a9a);
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-blur-card);
+  -webkit-backdrop-filter: var(--glass-blur-card);
+  color: var(--text-secondary);
   font-size: 12px;
   pointer-events: none;
 }

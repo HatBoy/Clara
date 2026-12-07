@@ -11,11 +11,11 @@
   max-width: min(560px, 80vw);
   padding: 8px 10px 8px 14px;
   border-radius: 10px;
-  background: var(--surface-2, #ffffff);
-  border: 1px solid var(--border-1, rgba(0, 0, 0, 0.08));
+  background: var(--surface);
+  border: 1px solid var(--grid-line);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
   font-size: 12px;
-  color: var(--text-2, #333);
+  color: var(--text-secondary);
   animation: undo-bar-in 160ms ease-out;
 }
 
@@ -34,18 +34,18 @@
   background: none;
   cursor: pointer;
   font-size: 12px;
-  color: var(--accent, #6c63ff);
+  color: var(--accent);
   padding: 3px 6px;
   border-radius: 6px;
 }
 
 .undo-bar-close {
-  color: var(--text-3, #888);
+  color: var(--text-muted);
 }
 
 .undo-bar-action:hover,
 .undo-bar-close:hover {
-  background: var(--hover, rgba(108, 99, 255, 0.1));
+  background: var(--accent-softer);
 }
 
 @keyframes undo-bar-in {
