@@ -124,7 +124,8 @@ export async function scenarioNowLineTick(page) {
   return { traceEvents, windows: await page.evaluate(() => window.__claraPerf.windows()) };
 }
 
-/** 场景 S4：统计问答流式输出（固定 32 帧假流驱动，逐帧 setState 的实测成本）。 */
+/** 场景 S4：统计问答流式输出（假流双口径：低频原口径 + 高频 rAF 合并窗口，
+ *  两窗口同页先后跑——窗口标签唯一防 Chrome 切片互覆（票 02 S2 教训）。） */
 export async function scenarioStatsChat(page) {
   await bootPage(page);
   await page.locator('.sidebar-nav-item').filter({ hasText: "统计报告" }).click();
@@ -136,20 +137,52 @@ export async function scenarioStatsChat(page) {
   await page.waitForTimeout(1500);
 
   const trace = await startTracing(page);
+  // 发一问并等假流尾段文本到达 + 最后一条消息气泡以 Markdown 态渲染（.stats-md
+  // 仅在 isStreaming 收尾后出现）——后者兼作完整性断言：reply 权威转正未完成或
+  // 流中断时气泡停留在纯文本流式态，等待超时（票 05 节流的运行中实证）。
+  // 注意 feed 末尾恒有 endRef 占位 div（还有瞬时「思考中…」节点），最后一条
+  // 消息不能靠 :last-child 锚定——按 .stats-msg 集合取末位。
+  const askAndWait = async (question) => {
+    await page.fill(".stats-chat-input textarea", question);
+    await page.click("button.stats-send");
+    await page.waitForFunction(
+      () => {
+        const feed = document.querySelector(".stats-chat-feed");
+        const msgs = feed && feed.querySelectorAll(":scope > .stats-msg");
+        const lastMd =
+          msgs && msgs.length
+            ? msgs[msgs.length - 1].querySelector(".stats-md")
+            : null;
+        return (
+          !!feed &&
+          !!feed.textContent &&
+          feed.textContent.includes("下午留给协作") &&
+          !!lastMd &&
+          !!lastMd.textContent &&
+          lastMd.textContent.includes("下午留给协作")
+        );
+      },
+      null,
+      { timeout: 30_000 },
+    );
+    await page.waitForTimeout(1200);
+  };
+
+  // 窗口 1：低频原口径（5 字/帧 × 70ms）——对照入库基线的既有形态
   await page.evaluate(() => window.__claraPerf.setStatsSseMock(true));
   await page.evaluate(() => window.__claraPerf.startWindow("s4-stats-stream"));
-  await page.fill(".stats-chat-input textarea", "本周时间使用情况如何");
-  await page.click("button.stats-send");
-  await page.waitForFunction(
-    () => {
-      const feed = document.querySelector(".stats-chat-feed");
-      return !!feed && !!feed.textContent && feed.textContent.includes("下午留给协作");
-    },
-    null,
-    { timeout: 30_000 },
-  );
-  await page.waitForTimeout(1200);
+  await askAndWait("本周时间使用情况如何");
   await page.evaluate(() => window.__claraPerf.endWindow());
+
+  // 窗口 2：高频口径（1 字/帧 × 5ms）——/clear 清屏让尾段等待条件对新流重新生效
+  await page.evaluate((p) => window.__claraPerf.setStatsSseMock(true, p), "hifreq");
+  await page.fill(".stats-chat-input textarea", "/clear");
+  await page.click("button.stats-send");
+  await page.waitForTimeout(400); // 清屏消息落定后再开窗（/clear 的 setMessages 不进窗口）
+  await page.evaluate(() => window.__claraPerf.startWindow("s4-stats-stream-hifreq"));
+  await askAndWait("本周时间使用情况如何");
+  await page.evaluate(() => window.__claraPerf.endWindow());
+
   const traceEvents = await trace.stop();
   return { traceEvents, windows: await page.evaluate(() => window.__claraPerf.windows()) };
 }

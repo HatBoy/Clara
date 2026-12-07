@@ -25,6 +25,7 @@
     active: null, // 进行中窗口
     lastCommitT: 0,
     mock: false, // 统计问答假流开关
+    mockProfile: "lo", // 假流口径（票 05 起：lo 低频原口径 / hifreq 高频窗口）
   };
 
   /** 组件显示名：函数组件直取；memo/forwardRef 等包装对象向内探一层。 */
@@ -107,8 +108,9 @@
     commitLog() {
       return state.commits;
     },
-    setStatsSseMock(on) {
+    setStatsSseMock(on, profile) {
       state.mock = !!on;
+      if (profile) state.mockProfile = profile;
     },
   };
 
@@ -136,15 +138,25 @@
     "- 高效时段：**上午 9-11 点**，完成了约六成的核心任务\n" +
     "- 待改进：**下午 14-16 点**，完成率仅 41%，任务多为会议打断\n\n" +
     "建议：把重要任务尽量安排在上午，下午留给协作沟通类事项。";
-  const FRAME_MS = 70; // 帧间隔：打字机逐帧 setState 的路径被完整走到
-  const FRAMES = [];
-  for (let i = 0; i < ANSWER.length; i += 5) {
-    FRAMES.push({ type: "delta", text: ANSWER.slice(i, i + 5) });
-  }
-  FRAMES.push({ type: "reply", content: ANSWER }, { type: "done" });
+  // 假流双口径（票 05）：lo = 基线原口径（5 字/帧 × 70ms——低频流逐帧 setState 的
+  //   完整路径）；hifreq = 高频代表（1 字/帧 × 5ms ≈ 200 chunk/s，后端逐 LLM chunk
+  //   直转 delta 的真实高频区间）——rAF 节流的「同帧合并」收益只有高频口径可测
+  //   （70ms 间隔低于合并阈值，rAF 后每帧 delta 到达时上一帧早已落定）
+  const STREAM_PROFILES = {
+    lo: { frameMs: 70, chunk: 5 },
+    hifreq: { frameMs: 5, chunk: 1 },
+  };
+  const mockProfile = () =>
+    STREAM_PROFILES[state.mockProfile] || STREAM_PROFILES.lo;
 
   function mockStream() {
     const enc = new TextEncoder();
+    const p = mockProfile();
+    const FRAMES = [];
+    for (let i = 0; i < ANSWER.length; i += p.chunk) {
+      FRAMES.push({ type: "delta", text: ANSWER.slice(i, i + p.chunk) });
+    }
+    FRAMES.push({ type: "reply", content: ANSWER }, { type: "done" });
     let i = 0;
     let closed = false;
     const stream = new ReadableStream({
@@ -161,7 +173,7 @@
               enc.encode("data: " + JSON.stringify(FRAMES[i]) + "\n\n"),
             );
             i++;
-            setTimeout(tick, FRAME_MS);
+            setTimeout(tick, p.frameMs);
           } catch {
             closed = true; // 读端取消等异常：静默停发
           }

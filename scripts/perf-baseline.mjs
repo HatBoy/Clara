@@ -158,7 +158,7 @@ const SCENARIO_META = [
   ["s1", "S1 任务数据提交（快捷录入 → taskStore.commit → 外壳重渲染）"],
   ["s2", "S2 日历视图切换（+7 天视角：周/月/日 ×2 交替）"],
   ["s3", "S3 「现在」红线 60s tick（周视图常驻 [50s,76s] 窗口）"],
-  ["s4", "S4 统计问答流式输出（32 帧固定假流 × 70ms）"],
+  ["s4", "S4 统计问答流式输出（假流双口径：低频 5 字/帧 × 70ms + 高频 1 字/帧 × 5ms）"],
 ];
 
 function pick(obj, dotted) {
@@ -188,7 +188,7 @@ function writeReports(runs, meta) {
     `- 前端：vite dev（React DEV 构建）@ 1420；浏览器：Chromium ${meta.chromium} headless 1600×900，无 CPU 节流`,
     `- React 侧：DevTools hook 替身按「actualStartTime > 上笔 commit」计每笔提交的重渲染范围（组件数/宿主节点数）`,
     `- Chrome 侧：CDP tracing 主线程 Paint/Layout/UpdateLayoutTree/RunTask(>50ms)；两源经 performance.mark 对齐时间轴`,
-    `- S4 为固定假流（30 delta 帧 + reply + done，间隔 70ms）——测流式渲染管线，与真实 LLM 解耦`,
+    `- S4 为固定假流双口径（低频 5 字/帧 × 70ms；高频 1 字/帧 × 5ms ≈ 200 chunk/s，代表后端逐 LLM chunk 直转 delta 的真实频率区间）——测流式渲染管线，与真实 LLM 解耦`,
     `- 已知偏置：探针每笔提交走整树 fiber 遍历，其耗时计入同笔任务（前后对比同为偏置）；headless 无真实合成器，Paint 为无头口径`,
     "- 数字用途：优化票「前/后」对比的**前**。绝对值不代表真机体验，相对变化才是信号",
   );

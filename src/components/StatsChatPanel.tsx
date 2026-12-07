@@ -9,7 +9,12 @@
 // UI 与日程助手（CopilotPanel）同规格统一：面板底/header/feed/气泡/一体胶囊
 // 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact（联想弹层）。
 import { memo, useEffect, useRef, useState } from "react";
-import { ArrowUp, MessageCircle, NotebookPen, PanelRightClose } from "lucide-react";
+import {
+  ArrowUp,
+  MessageCircle,
+  NotebookPen,
+  PanelRightClose,
+} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -51,15 +56,19 @@ function StatsChatPanel({
   days: 7 | 30 | 90;
   style?: React.CSSProperties;
 }) {
-  const [messages, setMessages] = useState<Message[]>([{
-    role: "assistant",
-    content: WELCOME,
-  }]);
+  const [messages, setMessages] = useState<Message[]>([
+    {
+      role: "assistant",
+      content: WELCOME,
+    },
+  ]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
   // 复盘引导模式（mode=review）；pendingFacts = 总结轮 facts 帧的沉淀候选
   const [reviewMode, setReviewMode] = useState(false);
-  const [pendingFacts, setPendingFacts] = useState<StatsFactCandidate[] | null>(null);
+  const [pendingFacts, setPendingFacts] = useState<StatsFactCandidate[] | null>(
+    null,
+  );
   const [factSaving, setFactSaving] = useState(false);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
@@ -74,7 +83,9 @@ function StatsChatPanel({
         if (cancelled || rows.length === 0) return;
         setMessages(rows.map((r) => ({ role: r.role, content: r.content })));
       })
-      .catch(() => {/* 后端未就绪由底座重试兜底；其他失败静默 */});
+      .catch(() => {
+        /* 后端未就绪由底座重试兜底；其他失败静默 */
+      });
     return () => {
       cancelled = true;
     };
@@ -101,46 +112,87 @@ function StatsChatPanel({
       setPendingFacts(null);
       setMessages([{ role: "assistant", content: WELCOME }]);
       // 持久化清空（物理删 → 同步删除传播多端清空）；失败本地仍清（下次再试删）
-      clearStatsMessages().catch(() => {/* 底座重试兜底 */});
+      clearStatsMessages().catch(() => {
+        /* 底座重试兜底 */
+      });
     } else if (name === "/stop") {
       abortRef.current?.abort(); // 流中止后部分回答保留
     } else if (name === "/compact") {
       setMessages((prev) => [
         ...prev,
-        { role: "assistant", content: "统计问答不保留历史记录（每轮仅携带最近几条对话），无需压缩。" },
+        {
+          role: "assistant",
+          content:
+            "统计问答不保留历史记录（每轮仅携带最近几条对话），无需压缩。",
+        },
       ]);
     }
   };
 
   /** 发送核心：question 已定形（handleSend 走输入框、startReview 走预设开场）；
    *  base 覆盖历史来源（复盘开场用空历史，不吃 setState 前的旧消息闭包）。 */
-  const send = async (question: string, mode: "ask" | "review", base?: Message[]) => {
+  const send = async (
+    question: string,
+    mode: "ask" | "review",
+    base?: Message[],
+  ) => {
     setIsStreaming(true);
     // 请求历史 = 已有消息尾部若干轮（排除欢迎语与本次占位）
     const history: StatsAskTurn[] = (base ?? messages)
-      .filter((m) => m.content && m.content !== WELCOME && m.content !== WELCOME_REVIEW)
+      .filter(
+        (m) =>
+          m.content && m.content !== WELCOME && m.content !== WELCOME_REVIEW,
+      )
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content }));
-    setMessages((prev) => [...prev, { role: "user", content: question }, { role: "assistant", content: "" }]);
+    setMessages((prev) => [
+      ...prev,
+      { role: "user", content: question },
+      { role: "assistant", content: "" },
+    ]);
 
     const controller = new AbortController();
     abortRef.current = controller;
     let acc = "";
+    // 流式 rAF 节流（2026-12-08 票 05，照抄 CopilotPanel 成熟机制）：delta 只累积
+    // 入 acc，setState 合并对齐动画帧——同一帧内到达的多路增量只落一笔提交，长回答
+    // 输出期间页面其余部分不掉帧；reply/error 权威帧取消 pending 立即落定。
+    let rafId: number | null = null;
+    const cancelFlush = () => {
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    };
     try {
-      await askStats(days, question, history, (ev) => {
-        if (ev.type === "delta" && ev.text) {
-          acc += ev.text;
-          updateLast(acc);
-        } else if (ev.type === "reply" && ev.content) {
-          acc = ev.content; // 权威整段覆盖 delta 累积（复盘尾部块已剥离）
-          updateLast(acc);
-        } else if (ev.type === "facts" && ev.candidates?.length) {
-          setPendingFacts(ev.candidates); // 沉淀候选 → 确认条
-        } else if (ev.type === "error") {
-          acc = ev.message;
-          updateLast(acc);
-        }
-      }, controller.signal, mode);
+      await askStats(
+        days,
+        question,
+        history,
+        (ev) => {
+          if (ev.type === "delta" && ev.text) {
+            acc += ev.text;
+            if (rafId === null) {
+              rafId = requestAnimationFrame(() => {
+                rafId = null;
+                updateLast(acc);
+              });
+            }
+          } else if (ev.type === "reply" && ev.content) {
+            cancelFlush();
+            acc = ev.content; // 权威整段覆盖 delta 累积（复盘尾部块已剥离）
+            updateLast(acc);
+          } else if (ev.type === "facts" && ev.candidates?.length) {
+            setPendingFacts(ev.candidates); // 沉淀候选 → 确认条
+          } else if (ev.type === "error") {
+            cancelFlush();
+            acc = ev.message;
+            updateLast(acc);
+          }
+        },
+        controller.signal,
+        mode,
+      );
       if (!acc) updateLast("未收到有效回复，请稍后重试。");
       // 持久化本轮一问一答（成功收尾才落库——中止/失败的半截回答不记）；
       // 顺序落 user→assistant 保持 created 升序稳定
@@ -148,7 +200,9 @@ function StatsChatPanel({
         try {
           await appendStatsMessage("user", question);
           await appendStatsMessage("assistant", acc);
-        } catch {/* 持久化失败不拦对话（下次同步前本机可见） */}
+        } catch {
+          /* 持久化失败不拦对话（下次同步前本机可见） */
+        }
       }
     } catch (e) {
       // /stop 中止（AbortError）：保留已生成的部分回答，静默收尾
@@ -156,6 +210,12 @@ function StatsChatPanel({
         if (!acc) updateLast("回答生成失败，请稍后重试。");
       }
     } finally {
+      if (rafId !== null) {
+        // 中止/异常退出时 pending 增量直落：部分回答保留到最后累积（rAF 若还在
+        // 等待中，此刻补落立即生效）；正常收尾 reply 已转正，此处零动作
+        cancelAnimationFrame(rafId);
+        updateLast(acc);
+      }
       setIsStreaming(false);
       abortRef.current = null;
     }
@@ -211,9 +271,10 @@ function StatsChatPanel({
       ...prev,
       {
         role: "assistant",
-        content: ok > 0
-          ? `已沉淀 ${ok} 条反思结论到长期记忆（设置 → 记忆画像可见，排期与教练也会参考）。`
-          : "保存失败，请稍后重试。",
+        content:
+          ok > 0
+            ? `已沉淀 ${ok} 条反思结论到长期记忆（设置 → 记忆画像可见，排期与教练也会参考）。`
+            : "保存失败，请稍后重试。",
       },
     ]);
   };
@@ -230,13 +291,18 @@ function StatsChatPanel({
     ? COMMANDS.filter((c) => c.name.startsWith(input.trim()) || !input.trim())
     : [];
 
-  const streaming = isStreaming && messages[messages.length - 1]?.role === "assistant";
+  const streaming =
+    isStreaming && messages[messages.length - 1]?.role === "assistant";
 
   return (
     <div className="stats-chat-panel" style={style}>
       <header className="stats-chat-header">
         <div className="stats-chat-title">
-          <MessageCircle size={16} strokeWidth={2} className="stats-chat-title-icon" />
+          <MessageCircle
+            size={16}
+            strokeWidth={2}
+            className="stats-chat-title-icon"
+          />
           <span className="stats-chat-title-text">统计问答</span>
           <span className="stats-chat-range">近 {days} 天</span>
         </div>
@@ -246,7 +312,11 @@ function StatsChatPanel({
             className={`stats-review-btn${reviewMode ? " active" : ""}`}
             onClick={toggleReview}
             disabled={isStreaming}
-            title={reviewMode ? "退出复盘引导" : "AI 引导复盘：最满意的一件事 / 最大卡点 / 下期想改进什么"}
+            title={
+              reviewMode
+                ? "退出复盘引导"
+                : "AI 引导复盘：最满意的一件事 / 最大卡点 / 下期想改进什么"
+            }
           >
             <NotebookPen size={14} strokeWidth={2} />
             <span>{reviewMode ? "复盘中" : "开始复盘"}</span>
@@ -268,10 +338,14 @@ function StatsChatPanel({
           const isLastStreaming = i === messages.length - 1 && streaming;
           return (
             <div key={i} className={`stats-msg ${msg.role}`}>
-              <div className={`stats-bubble${msg.role === "assistant" && isLastStreaming ? " streaming" : ""}`}>
+              <div
+                className={`stats-bubble${msg.role === "assistant" && isLastStreaming ? " streaming" : ""}`}
+              >
                 {msg.role === "assistant" && msg.content && !isLastStreaming ? (
                   <div className="stats-md">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>{msg.content}</ReactMarkdown>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {msg.content}
+                    </ReactMarkdown>
                   </div>
                 ) : (
                   msg.content
