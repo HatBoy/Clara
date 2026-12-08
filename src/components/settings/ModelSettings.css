@@ -186,6 +186,11 @@
   color: var(--text-secondary);
 }
 
+.model-card-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 .model-del-btn {
   opacity: 0;
   pointer-events: none;
@@ -225,6 +230,11 @@
   border-color: var(--accent-border);
   color: var(--accent-deep);
   background: var(--accent-softer);
+}
+
+.model-add-entry:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* —— 接入 / 编辑表单（.settings-card 变体：内距收窄为 16） —— */

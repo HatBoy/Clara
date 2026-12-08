@@ -20,12 +20,14 @@
   margin-right: 4px;
 }
 
+/* 时段切换分段：令牌语言对齐 .set-seg（轨道 radius 8 / 选中块 radius 6 +
+   glass-card 底 + 同款投影），非选中 hover 字色提深 */
 .ai-usage-range {
   display: flex;
   gap: 2px;
   margin-left: auto;
   background: var(--glass-track);
-  border-radius: 7px;
+  border-radius: 8px;
   padding: 2px;
 }
 
@@ -35,14 +37,23 @@
   color: var(--text-muted);
   font-size: 10.5px;
   padding: 2px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   cursor: pointer;
 }
 
-.ai-usage-range-btn.active {
-  background: var(--surface);
+.ai-usage-range-btn:hover:not(.active) {
   color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.ai-usage-range-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.ai-usage-range-btn.active {
+  background: var(--glass-card);
+  color: var(--text-primary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 /* 段容器：行级内边距 + 段间发丝线（与 .settings-row 分隔同款） */

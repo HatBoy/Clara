@@ -20,11 +20,12 @@
   color: var(--text-primary);
 }
 
-/* 版本号值：行值区右对齐，字重与行名同档偏重 */
+/* 版本号值：行值区右对齐，字重与行名同档偏重；数字等宽防闪烁 */
 .about-value {
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 开源地址：纯文字链接（无边框方框，用户拍板 2026-11-06）——accent 色 +
@@ -45,6 +46,12 @@
 
 .about-link:hover {
   text-decoration: underline;
+}
+
+.about-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* 数据备份行（批 A）：control 元素多（双钮 + 结果文案 + 确认/取消链），横排会
