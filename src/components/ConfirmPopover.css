@@ -52,6 +52,7 @@
   font-size: 12px;
   line-height: 1.6;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .confirm-pop-cancel {
@@ -84,6 +85,7 @@
   line-height: 1.6;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .confirm-pop-action:hover {
@@ -120,4 +122,14 @@
 
 .confirm-pop-ok:hover {
   background: var(--danger-deep);
+}
+
+/* 键盘焦点态（票 13 收件箱批带齐——卡内删除流属面板交互面；规格同全局按钮族；
+   侧栏/设置/画布共用气泡同步受益）：按钮皆在气泡 12px 内距内，offset 2 不裁剪 */
+.confirm-pop-cancel:focus-visible,
+.confirm-pop-alt:focus-visible,
+.confirm-pop-ok:focus-visible,
+.confirm-pop-action:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }

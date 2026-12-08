@@ -36,7 +36,8 @@
   text-decoration-color: var(--text-muted);
 }
 
-/* 勾选圆钮：14px 描边圆，勾选后实底绿 + 白勾（轻量复刻勾选语义，不引组件库） */
+/* 勾选圆钮：14px 描边圆，勾选后实底绿 + 白勾（轻量复刻勾选语义，不引组件库）；
+   hover 绿边反馈与 .inbox-todo-check 同语言（票 13 补齐——原无任何悬停反馈） */
 .subtask-check {
   width: 14px;
   height: 14px;
@@ -50,6 +51,18 @@
   cursor: pointer;
   flex-shrink: 0;
   color: #fff;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.subtask-check:hover {
+  border-color: var(--green);
+}
+
+.subtask-check:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .subtask-row.done .subtask-check {
@@ -98,6 +111,14 @@
   display: inline-flex;
   flex-shrink: 0;
   opacity: 0;
+  transition:
+    color 0.15s,
+    opacity 0.15s;
+}
+
+.subtask-del:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .subtask-row:hover .subtask-del,

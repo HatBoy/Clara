@@ -106,6 +106,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-collapse:hover {
@@ -126,6 +129,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-sort:hover {
@@ -135,6 +141,35 @@
 
 .inbox-sort.on {
   color: var(--accent);
+}
+
+/* —— 键盘焦点态（票 13 收件箱批；规格同全局按钮族 tokens.css：outline 2px
+   accent-border + offset 2——只影响 Tab 导航视觉，鼠标点击零变化。面板内全部
+   可聚焦控件一族收口；.inbox-todo-when 族惠及 WhenPicker 三处消费（收件箱/
+   数据源页/草案卡），.inbox-todo-icon 惠及数据源页卡组（票 11 灰区 3 预留） —— */
+.inbox-sort:focus-visible,
+.inbox-toggle:focus-visible,
+.inbox-collapse:focus-visible,
+.inbox-todo-icon:focus-visible,
+.inbox-todo-check:focus-visible,
+.inbox-todo-duration:focus-visible,
+.inbox-todo-prio-item:focus-visible,
+.inbox-todo-repeat-bar:focus-visible,
+.inbox-todo-repeat-option:focus-visible,
+.inbox-todo-repeat-weekday:focus-visible,
+.inbox-todo-when:focus-visible,
+.inbox-todo-when-nav button:focus-visible,
+.inbox-todo-when-day:focus-visible,
+.inbox-todo-when-time-item:focus-visible,
+.inbox-todo-when-time button:focus-visible,
+.inbox-est-hint button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.inbox-notice-undo:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 清单主区（白底，区别于 Copilot 的灰底主区） */
@@ -406,6 +441,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-icon:hover {
@@ -448,12 +486,12 @@
   flex-shrink: 0;
 }
 
-/* 项目标识（"所有待办"混排时标出归属）：项目色点 + 项目名小字 */
+/* 项目标识（"所有待办"混排时标出归属）：项目色点 + 项目名小字。与 meta 行其他
+   段同走容器 gap 6（票 13 收编 margin-left 4——原 6/6/10 不对称节奏） */
 .inbox-todo-project {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin-left: 4px;
   font-size: 11px;
 }
 
@@ -875,6 +913,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-repeat-option:hover {
@@ -933,6 +974,10 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-size: 11.5px;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-repeat-weekday:hover {
@@ -977,6 +1022,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-size: 15px;
   line-height: 1;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-when-nav button:hover {
@@ -1007,6 +1055,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-size: 12px;
   color: var(--text-primary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-when-day:hover:not(:disabled) {
@@ -1073,6 +1124,14 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   max-height: 168px;
   overflow-y: auto;
   scrollbar-width: thin;
+  /* Firefox 兜底同 .inbox-list 全规格（透明轨道悬停浮现）——scrollbar-color 是
+     继承属性，此前靠宿主 .inbox-list 的规则透传；草案卡（BulkScheduleModal）等
+     无该祖先的消费面在 FF 下会露出默认粗条，显式自带（票 13） */
+  scrollbar-color: transparent transparent;
+}
+
+.inbox-todo-when-time-col:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
 }
 
 .inbox-todo-when-time-col::-webkit-scrollbar {
@@ -1108,6 +1167,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-when-time-item:hover:not(:disabled) {
@@ -1136,6 +1198,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-size: 12px;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .inbox-todo-when-time button:hover {
@@ -1145,9 +1210,16 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 
 /* —— 一键智能安排（统一排期引擎，2026-10-20）—————————————————— */
 
-/* 卡片按钮组第三钮（CalendarClock）：复用 .inbox-todo-icon 盒子，仅在途态转圈 */
+/* 卡片按钮组第三钮（CalendarClock）：复用 .inbox-todo-icon 盒子，仅在途态转圈；
+   reduce 关动画（口径同 .search-spinning / .ds-refresh .spin——域内先例对齐） */
 .inbox-spin {
   animation: inbox-spin 1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .inbox-spin {
+    animation: none;
+  }
 }
 
 @keyframes inbox-spin {
@@ -1176,7 +1248,8 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   color: var(--danger);
 }
 
-/* 完成撤销钮（提示条右侧强调链接；4 秒窗口内可点） */
+/* 完成撤销钮（提示条右侧强调链接；4 秒窗口内可点）。4px 圆角柔化键盘描边方角
+   （票 09 裸链同款——本钮自身无圆角，描边直角贴行高生硬） */
 .inbox-notice-undo {
   padding: 0;
   border: none;
@@ -1184,6 +1257,8 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font: inherit;
   color: var(--accent);
   cursor: pointer;
+  border-radius: 4px;
+  transition: color 0.15s;
 }
 
 .inbox-notice-undo:hover {
@@ -1241,9 +1316,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   color: var(--accent-deep);
   padding: 1px 8px;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .inbox-est-hint button:hover {
   background: var(--accent-softer);
 }
-
