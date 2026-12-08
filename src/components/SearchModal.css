@@ -55,6 +55,13 @@
   }
 }
 
+/* reduced-motion 关转圈（口径同 .ds-refresh .spin 先例） */
+@media (prefers-reduced-motion: reduce) {
+  .search-spinning {
+    animation: none;
+  }
+}
+
 .search-clear {
   width: 20px;
   height: 20px;
@@ -75,12 +82,46 @@
   color: var(--text-secondary);
 }
 
-/* 结果区：内滚细滚动条（全局 5px 惯例） */
+/* 键盘焦点描边（票 09 规格单源） */
+.search-clear:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* 结果区：内滚细滚动条（全局 5px 惯例：透明轨道、thumb 悬停浮现 + 加深步） */
 .search-results {
   flex: 1;
   min-height: 120px;
   overflow-y: auto;
   padding: 8px;
+  /* Firefox 兜底（默认隐藏，悬停浮现） */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.search-results:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.search-results::-webkit-scrollbar {
+  width: 5px;
+}
+
+.search-results::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.search-results::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.search-results:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.search-results::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
 }
 
 .search-empty {
@@ -126,6 +167,12 @@
 .search-row:hover,
 .search-row.active {
   background: var(--grid-line);
+}
+
+/* 键盘 Tab 焦点描边（↑↓ 键盘高亮走 .active 底色，此处兜 Tab 链） */
+.search-row:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 已完成未排期：不可定位，整行降淡 */
@@ -249,4 +296,9 @@
 
 .search-range-tag button:hover {
   background: var(--grid-line);
+}
+
+.search-range-tag button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }

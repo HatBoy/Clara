@@ -56,7 +56,11 @@
   align-items: center;
   gap: 8px;
   padding: 4px 2px;
-  background: var(--glass-panel); /* 顶吸底色遮住下滚的卡片 */
+  /* 顶吸不透明底遮住下滚的卡片：半透明 glass-panel（0.62）会让卡片文字透出
+     重影（票 09 sync 粘性表头同款修复，surface 亮暗两套自动适配）；底部
+     hairline 给吸顶带一个分界（同款先例），静止态兼作组头下沿 */
+  background: var(--surface);
+  border-bottom: 1px solid var(--grid-line);
 }
 
 .ds-group-name {
@@ -98,6 +102,12 @@
   border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-softer);
+}
+
+/* 键盘焦点描边（票 09 规格单源：同全局按钮族 tokens.css 既有规格） */
+.ds-group-accept:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 建议卡：盒体/优先级色条/悬停操作组全部继承 .inbox-todo（本文件在
@@ -162,6 +172,11 @@
 .ds-trace-toggle:hover {
   background: var(--grid-line);
   color: var(--text-secondary);
+}
+
+.ds-trace-toggle:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .ds-trace-toggle svg {
@@ -232,6 +247,11 @@
 .ds-refresh:disabled:hover {
   background: transparent;
   color: var(--text-muted);
+}
+
+.ds-refresh:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 采集中转圈（RefreshCw 图标旋转）；reduced-motion 关动画（全局惯例同收入
