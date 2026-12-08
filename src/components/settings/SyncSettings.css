@@ -37,16 +37,15 @@
   border-bottom: 1px solid var(--grid-line);
 }
 
+/* 数字等宽走容器继承（时间列对齐比较；表名/条目列中文不受影响），
+   不用 nth-child 钩列序——列结构调整不静默失效 */
 .sync-conflict-row {
   border-bottom: 1px solid var(--grid-line);
   color: var(--text-body);
 }
 
-/* 时间列等宽（对齐比较） */
-.sync-conflict-head > span:nth-child(3),
-.sync-conflict-head > span:nth-child(4),
-.sync-conflict-row > span:nth-child(3),
-.sync-conflict-row > span:nth-child(4) {
+.sync-conflict-head,
+.sync-conflict-row {
   font-variant-numeric: tabular-nums;
 }
 
