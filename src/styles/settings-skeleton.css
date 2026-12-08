@@ -49,12 +49,12 @@
   background: var(--scrim);
 }
 
-/* 页头：标题 + 副标题 + 底部分隔线（右侧留白给悬浮的 X 钮） */
+/* 页头：标题 + 副标题 + 底部分隔线（右侧留白给悬浮的 X 钮；左缩进对齐组标题 2px） */
 .settings-page-head {
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 0 32px 16px 1px;
+  padding: 0 32px 16px 2px;
   border-bottom: 1px solid var(--grid-line);
 }
 
@@ -76,9 +76,13 @@
   gap: 8px;
 }
 
+/* 组标题（分区内层级锚点）：加字重与字距与行文拉开——规格对齐记忆页 .mem-slot-title
+   的分组标题语言（小字 + 600 + letter-spacing），全部设置分页共享 */
 .settings-group-title {
   padding-left: 2px;
   font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.3px;
   color: var(--text-secondary);
 }
 
@@ -146,6 +150,13 @@
 
 .settings-action-btn:hover {
   background: var(--accent-softer);
+}
+
+/* 键盘焦点态（规格同全局按钮族 tokens.css：2px accent 描边 + 外偏移；
+   focus-visible 只在 Tab 导航时出现，鼠标点击零视觉变化） */
+.settings-action-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .settings-action-hint {

@@ -94,6 +94,12 @@
   border-color: var(--border);
 }
 
+/* 键盘焦点态（规格同全局按钮族；基线 border transparent 恒在，焦点不跳动） */
+.settings-menu-item:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 .settings-menu-icon {
   color: var(--text-secondary);
   flex-shrink: 0;
@@ -142,6 +148,11 @@
 .settings-close:hover {
   background: var(--grid-line);
   color: var(--text-secondary);
+}
+
+.settings-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 空占位：当前分区名 + 开发中提示（父级改纵向布局后自居中） */

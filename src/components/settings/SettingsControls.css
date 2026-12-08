@@ -41,6 +41,12 @@
   cursor: not-allowed;
 }
 
+/* 键盘焦点态（规格同全局按钮族） */
+.set-toggle:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 /* —— 分段单选：灰底轨道（毛玻璃改版：半透明 track / 圆角 8 / padding 2）+ 选中块玻璃底圆角 6 凸起 —— */
 .set-seg {
   display: inline-flex;
@@ -67,6 +73,12 @@
 
 .set-seg-item:hover:not(.on) {
   color: var(--text-primary);
+  background: var(--glass-track);
+}
+
+.set-seg-item:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .set-seg-item.on {
@@ -114,6 +126,11 @@
 
 .set-select-trigger:disabled:hover {
   background: var(--glass-input);
+}
+
+.set-select-trigger:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .set-select-trigger.open {
@@ -197,6 +214,11 @@
 
 .set-select-option:hover:not(:disabled) {
   background: var(--grid-line);
+}
+
+.set-select-option:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px; /* 弹层选项内缩防裁剪 */
 }
 
 .set-select-option.on {
