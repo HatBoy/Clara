@@ -124,12 +124,12 @@ async function main() {
       await page.waitForTimeout(300);
     };
 
+    // 缺失即红不静默跳过（防选择器腐烂假绿）：全部成员走确定性 UI 路径可达；
+    // LLM 流程门控类（copilot-reject-input / copilot-edit-title / copilot-invite-input）
+    // 无 LLM 隔离环境不可触发，不进本清单——登记在票 06 批报告，不称「逐类断言」。
     const formSpec = async (selector, label) => {
       const el = await page.$(selector);
-      if (!el) {
-        check(`${label}（${selector}）`, true, "本页未渲染，跳过");
-        return;
-      }
+      if (!el) throw new Error(`${label}（${selector}）未渲染——选择器失效或页面结构变更`);
       const s = await el.evaluate((node) => {
         const cs = getComputedStyle(node);
         const hasPh = node.placeholder !== undefined && node.placeholder !== "";
@@ -145,8 +145,44 @@ async function main() {
       }
     };
 
+    // 多行分支：无固定高（各自 min-height），断盒视觉 + resize + 不套 28 基座
+    const multilineSpec = async (selector, label) => {
+      const el = await page.$(selector);
+      if (!el) throw new Error(`${label}（${selector}）未渲染——选择器失效或页面结构变更`);
+      const s = await el.evaluate((node) => {
+        const cs = getComputedStyle(node);
+        const hasPh = node.placeholder !== undefined && node.placeholder !== "";
+        const ph = hasPh ? getComputedStyle(node, "::placeholder").color : null;
+        return {
+          height: cs.height,
+          radius: cs.borderRadius,
+          font: cs.fontSize,
+          border: cs.borderColor,
+          bg: cs.backgroundColor,
+          resize: cs.resize,
+          hasPh,
+          ph,
+        };
+      });
+      const minH = parseFloat(s.height);
+      check(`${label} 高度 ≠ 28 基座（多行自定高）`, minH > 28, s.height);
+      check(`${label} 圆角 8px`, s.radius === "8px", s.radius);
+      check(`${label} 字号 12.5px`, s.font === "12.5px", s.font);
+      check(`${label} 边框 = --border`, s.border.includes("229, 231, 235"), s.border);
+      check(`${label} resize = vertical`, s.resize === "vertical", s.resize);
+      if (s.hasPh) {
+        check(`${label} placeholder = --text-muted`, s.ph.includes("156, 163, 175"), s.ph);
+      }
+    };
+
     await goto("通用偏好");
     await formSpec(".set-port-input", "设置域·端口输入");
+
+    await goto("个性化");
+    await multilineSpec(".set-textarea", "设置域·自定义哲学多行");
+
+    await goto("智能体");
+    await formSpec(".set-input", "设置域·SetInput（天气城市）");
 
     await goto("模型接入");
     await formSpec(".model-input", "模型接入·表单输入");
@@ -191,8 +227,28 @@ async function main() {
     // 关模态回设置页
     await page.keyboard.press("Escape");
 
+    // 页脚 geek 行「手动配置 MCP Server」→ 添加 MCP 服务模态：
+    // 默认表单模式 + stdio → mcp-args-textarea；切「JSON 配置」→ mcp-json-textarea
+    await page.locator("button").filter({ hasText: "手动配置 MCP Server" }).click();
+    await page.waitForSelector(".mcp-args-textarea", { timeout: 5000 });
+    await multilineSpec(".mcp-args-textarea", "MCP·stdio 参数多行");
+    await page.locator(".set-seg-item").filter({ hasText: "JSON 配置" }).click();
+    await page.waitForSelector(".mcp-json-textarea", { timeout: 5000 });
+    await multilineSpec(".mcp-json-textarea", "MCP·JSON 配置多行");
+    await page.keyboard.press("Escape");
+
     await goto("记忆画像");
     await formSpec(".mem-input", "设置域·记忆规则输入");
+    // 暗色级联第二类抽查（跨组件 css 文件）：mem-input 静息边框/底翻暗值——
+    // 与 model-input 首检互补，证族基座选择器组对暗色块级联的两文件样本
+    const dark2 = await page.evaluate(() => {
+      document.documentElement.setAttribute("data-theme", "dark");
+      const cs = getComputedStyle(document.querySelector(".mem-input"));
+      return { border: cs.borderColor, bg: cs.backgroundColor };
+    });
+    check("暗色第二类（mem-input）边框翻暗值", dark2.border.includes("58, 59, 66"), dark2.border);
+    check("暗色第二类（mem-input）底翻暗值", dark2.bg.includes("255, 255, 255, 0.05"), dark2.bg);
+    await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
 
     await browser.close();
   } finally {
