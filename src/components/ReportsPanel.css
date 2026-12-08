@@ -49,6 +49,13 @@
   padding: 3px 9px;
   border-radius: 6px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+/* hover 微底（:not(.active) 保护选中块 surface 底——票 09 分段项同款） */
+.report-range-btn:hover:not(.active) {
+  background: var(--glass-track);
+  color: var(--text-secondary);
 }
 
 .report-range-btn.active {
@@ -270,6 +277,15 @@
 @keyframes insightSpin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* —— reduced-motion：无限循环动画关（域内先例对齐——ds-refresh .spin /
+   search-spinning 同口径；countUp 一次性进场动画不动） —— */
+@media (prefers-reduced-motion: reduce) {
+  .report-loading,
+  .report-insight-refresh .spinning {
+    animation: none;
   }
 }
 
@@ -661,6 +677,7 @@
   font-weight: 500;
   color: var(--accent-deep);
   cursor: pointer;
+  transition: background 0.15s ease;
 }
 
 .report-gen-btn:hover:not(:disabled) {
@@ -687,6 +704,12 @@
   border-bottom: 1px solid var(--border);
 }
 
+/* 头行底线已分界——紧跟其后的打卡清单不再画顶线（相邻兄弟命中，10px 双
+   发丝线去重；无建议时头行与正文分界不受影响） */
+.report-latest-head + .report-advice {
+  border-top: none;
+}
+
 /* 历史留档折叠块（默认收起） */
 .report-history-block {
   display: flex;
@@ -708,6 +731,7 @@
   color: var(--text-muted);
   padding: 2px 0;
   cursor: pointer;
+  transition: color 0.15s ease;
 }
 
 .report-history-toggle:hover {
@@ -779,6 +803,7 @@
   border-radius: 6px;
   cursor: pointer;
   text-align: left;
+  transition: background 0.15s ease;
 }
 
 .report-item-toggle:hover {
@@ -797,6 +822,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .report-icon-btn:hover {
@@ -874,6 +900,12 @@
   padding: 12px 14px 14px;
   border-top: 1px solid var(--border);
   background: var(--glass-input);
+}
+
+/* 条头底线已分界——紧跟其后的展开正文不再画顶线（同款双线去重；浅底区块
+   自带上缘分界） */
+.report-item-head + .report-md {
+  border-top: none;
 }
 
 .report-md p {
@@ -1055,6 +1087,7 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
 .report-advice-ops button:hover:not(:disabled) {
@@ -1078,5 +1111,20 @@
   background: transparent;
   border-color: var(--danger);
   color: var(--danger);
+}
+
+/* —— 焦点态（票 09 规格单源）：outline 2px accent-border + offset 2，只影响
+   键盘 Tab 导航视觉，鼠标点击零变化（energy-* 两类的规则在 EnergyCurve.css） —— */
+.report-range-btn:focus-visible,
+.report-export-image:focus-visible,
+.report-ask-toggle:focus-visible,
+.report-insight-refresh:focus-visible,
+.report-gen-btn:focus-visible,
+.report-history-toggle:focus-visible,
+.report-item-toggle:focus-visible,
+.report-icon-btn:focus-visible,
+.report-advice-ops button:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 

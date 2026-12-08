@@ -161,6 +161,7 @@
   cursor: pointer;
   padding: 2px 4px;
   border-radius: 5px;
+  transition: background 0.15s ease, color 0.15s ease;
 }
 
 .energy-memory-link:hover {
@@ -204,4 +205,12 @@
 .energy-rule-empty {
   font-size: 11px;
   color: var(--text-muted);
+}
+
+/* —— 焦点态（票 09 规格单源）：Tab 导航描边（文字链基础规则自带 5px 圆角，
+   描边自然柔化，无需票 09 裸文字链的 4px 补角） —— */
+.energy-tab:focus-visible,
+.energy-memory-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
