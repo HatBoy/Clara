@@ -15,7 +15,8 @@
 }
 
 .data-icon.ticktick,
-.data-icon.ticktick-cn { /* 国内版与国际版同一品牌同一蓝 */
+.data-icon.ticktick-cn {
+  /* 国内版与国际版同一品牌同一蓝 */
   color: #4772fa;
 }
 
@@ -32,12 +33,14 @@
 }
 
 .data-icon.todoist,
-.data-icon.todoist-cli { /* CLI 卡复用同一品牌色 */
+.data-icon.todoist-cli {
+  /* CLI 卡复用同一品牌色 */
   color: #e44332;
 }
 
 .data-icon.dingtalk,
-.data-icon.dingtalk-cli { /* CLI 卡复用同一品牌色 */
+.data-icon.dingtalk-cli {
+  /* CLI 卡复用同一品牌色 */
   color: #0089ff;
 }
 
@@ -128,7 +131,8 @@ a.data-geek-link {
 }
 
 .data-key-input.mono {
-  font-family: ui-monospace, Consolas, monospace; /* 密钥为等宽字符串（惯例同 .model-input.mono） */
+  font-family:
+    ui-monospace, Consolas, monospace; /* 密钥为等宽字符串（惯例同 .model-input.mono） */
 }
 
 .data-key-eye {
@@ -149,6 +153,11 @@ a.data-geek-link {
 
 .data-key-eye:hover {
   color: var(--text-secondary);
+}
+
+.data-key-eye:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* "如何获取？"外链（desc 行内）：系统浏览器打开 Composio 控制台 */
@@ -212,6 +221,11 @@ a.data-key-link {
 
 .data-search-clear:hover {
   color: var(--text-secondary);
+}
+
+.data-search-clear:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* —— 非精选应用图标（已连接/搜索结果） —— */
@@ -299,6 +313,11 @@ a.data-key-link {
   background: var(--glass-track);
 }
 
+.local-folder-remove:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 /* "+ 添加目录"：行列表底部的轻量追加入口 */
 .local-folder-add {
   align-self: flex-start;
@@ -321,6 +340,12 @@ a.data-key-link {
   cursor: default;
 }
 
+.local-folder-add:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
 /* 页脚"手动配置 MCP Server"/"添加自定义只读命令"按钮化：外观与链接款一致；
    inline-flex + gap 供后者内置 Terminal 小图标与文字对齐 */
 button.data-geek-link {
@@ -337,6 +362,12 @@ button.data-geek-link {
 
 button.data-geek-link:hover {
   text-decoration: underline;
+}
+
+button.data-geek-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* —— CLI 工具接入（第四源）—— */

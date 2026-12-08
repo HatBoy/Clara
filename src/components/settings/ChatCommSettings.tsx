@@ -363,6 +363,8 @@ function PushHelpTip({ ready, wechat }: { ready: boolean; wechat: boolean }) {
         ref={ref}
         className="chatcomm-push-help"
         tabIndex={0}
+        role="button"
+        aria-label="推送激活条件说明"
         onMouseEnter={show}
         onMouseLeave={() => setStyle(null)}
         onFocus={show}
