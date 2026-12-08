@@ -110,8 +110,6 @@ async function main() {
     await page.waitForSelector(".schedule-quick-add", { timeout: 15_000 });
     await page.waitForTimeout(800); // 外壳拉取沉淀
 
-    const cs = (sel, root = document) => getComputedStyle((root).querySelector(sel));
-
     // —— 面 1：日程助手（schedule 视图默认可见）——
     const copi = await page.evaluate(() => {
       const panel = document.querySelector(".copilot");

@@ -18,14 +18,14 @@
 
 **两个新共享样式文件 + 两面板摘除 + 桥接补位（规则逐字迁移，类名与声明零变化）：**
 
-| 动作 | 文件 | 内容 |
-|---|---|---|
-| 新建 | `src/styles/charts.css` | 四图表组件类规则单源：.hbars 族（迁自 StatsCharts.css，**该文件删除**）+ .multi-line-* / .health-radar / .habit-heatmap-* 三族（迁自 ReportsPanel.css 尾部 192 行） |
-| 新建 | `src/styles/chat-common.css` | 两聊天面板同规格公共规则：面板底 / header / title / 折叠钮 / feed+滚动条七连 / 气泡三态 / 流式光标 + @keyframes / md 族 / typing / footer / 输入内芯公共核 / 发送钮五连——全部分组选择器（.copilot-X, .stats-X） |
-| 摘除 | CopilotPanel.css（824→492 行） | 迁出公共规则；残则：.copilot-msg gap 8px（stats 无堆叠子元素）、md 差集（li.task-list-item、pre 滚动条）；独有件（hints/建议卡系/编辑区/cmd-pop）原地不动 |
-| 摘除 | StatsChatPanel.css（496→159 行） | 迁出公共规则；残则：面板左缝+限高、textarea 自增高内芯；独有件（复盘条/facts 确认条/cmd-pop）原地不动 |
-| 桥接 | tokens.css 输入族胶囊壳 | 选择器组补 `.stats-chat-input`（基础+focus-within 两处）——stats 胶囊盒视觉从本地声明（逐字相同）转为家族单源 |
-| import | 四图表 tsx + 两面板 tsx | 显式 import 共享样式（依赖显式化——本票核心目的）；StatsCharts.tsx 改引并删旧 css |
+| 动作   | 文件                             | 内容                                                                                                                                                                                                            |
+| ------ | -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 新建   | `src/styles/charts.css`          | 四图表组件类规则单源：.hbars 族（迁自 StatsCharts.css，**该文件删除**）+ .multi-line-* / .health-radar / .habit-heatmap-* 三族（迁自 ReportsPanel.css 尾部 192 行）                                             |
+| 新建   | `src/styles/chat-common.css`     | 两聊天面板同规格公共规则：面板底 / header / title / 折叠钮 / feed+滚动条七连 / 气泡三态 / 流式光标 + @keyframes / md 族 / typing / footer / 输入内芯公共核 / 发送钮五连——全部分组选择器（.copilot-X, .stats-X） |
+| 摘除   | CopilotPanel.css（823→531 行）   | 迁出公共规则；残则：.copilot-msg gap 8px（stats 无堆叠子元素）、md 差集（li.task-list-item、pre 滚动条）；独有件（hints/建议卡系/编辑区/cmd-pop）原地不动                                                       |
+| 摘除   | StatsChatPanel.css（498→196 行） | 迁出公共规则；残则：面板左缝+限高、textarea 自增高内芯；独有件（复盘条/facts 确认条/cmd-pop）原地不动                                                                                                           |
+| 桥接   | tokens.css 输入族胶囊壳          | 选择器组补 `.stats-chat-input`（基础+focus-within 两处）——stats 胶囊盒视觉从本地声明（逐字相同）转为家族单源                                                                                                    |
+| import | 四图表 tsx + 两面板 tsx          | 显式 import 共享样式（依赖显式化——本票核心目的）；StatsCharts.tsx 改引并删旧 css                                                                                                                                |
 
 ### 级联顺序等价论证（票面硬约束）
 
@@ -50,3 +50,9 @@
 4. **stats-md pre 无滚动条规格**为原状（copilot 差集留本地），非遗漏
 5. **tech-debt 陈旧条目**：tech-debt.md 死代码清账段提及的 ReportsPanel.css 死样式 / StatsChatPanel 死动画（fadeInUp）在当前 HEAD 已不存在（早前批次已清），本批顺带核实——条目本身待 tech-debt 例行更新时勘正，不属本票动作
 6. **格式化噪音处置**：auto-format 钩子对 Edit 触及文件产生的 transition 拆行（CopilotPanel ×2、ReportsPanel ×3）与 tokens.css 整文件重排已用 node 字符串替换还原为 HEAD 形态——本笔 refactor 纯语义，无 chore(format) 笔（与票 07 两笔制差异的原因：噪音未混入提交）
+
+## 双轴审查与处置（2026-12-08，review 于 fc458cf^..626c436 两笔版）
+
+- **Standards 轴**：无硬违规。等价性独立核验通过（规则级程序化比对：图表域 38 条规则零缺失零差异；聊天域 51 条分组规则逐段核验两前缀段旧体相同；残则与共享基座属性正交；两 tooltip 原样迁移未踩毛玻璃红线；脚本无假绿通道含负向断言）。三条判断性意见处置：① main-layout.md §9 胶囊壳分支漏补 stats-chat-input【修】；② tech-debt 无当日条目——与票 05-07 同惯例（批报告留 .scratch），不改；③ 抽查脚本 cs 帮助函数死代码【修——删除后 45/45 复跑全绿】。
+- **Spec 轴**：无缺失、无 scope creep、无可疑实现（冻结线核验：6 tsx 仅 import 行；keyframes 合一属灰区「批报告显式登记」档合规；镜像规则无漏网——cmd-pop/header-actions gap 为真差异留本地与灰区一致）。一处失实自述【修】：批报告行数 CopilotPanel 824→492 / StatsChatPanel 496→159 系心算错，勘正为实测 823→531 / 498→196。
+- **审查后提交**：docs(main-layout) 本地不入库；处置笔 test(ui) 收脚本死代码清理与票据勘正。
