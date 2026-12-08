@@ -1,9 +1,11 @@
 /* 同步备份页自有样式（2026-11-14）：骨架复用 styles/settings-skeleton.css 的
-   .settings-* 族，这里只放合并导入冲突明细表与操作提示行等本页专属件。 */
+   .settings-* 族，这里只放合并导入冲突明细表与操作提示行等本页专属件。
+   2026-12-08 票 09：原文件误用未定义 token（--text-dim/--text-main/--bad/
+   --mono-font）靠 fallback 兜底且亮色下对比度失当，已收编进真实令牌。 */
 
 /* 合并导入分析卡（review 态第二张卡） */
 .sync-review-card {
-  border-color: var(--accent, #6c8cff);
+  border-color: var(--accent);
 }
 
 /* 冲突明细表：四列等宽小表（表/条目/两侧更新时间），滚动条遵循全局 5px 细条惯例 */
@@ -13,9 +15,9 @@
   max-height: 220px;
   overflow-y: auto;
   margin: 4px 14px 12px;
-  border-top: 1px solid var(--grid-line, rgba(127, 127, 127, 0.25));
+  border-top: 1px solid var(--grid-line);
   font-size: 11.5px;
-  font-family: var(--mono-font, ui-monospace, monospace);
+  font-family: ui-monospace, Consolas, monospace;
 }
 
 .sync-conflict-head,
@@ -26,22 +28,31 @@
   padding: 5px 8px;
 }
 
+/* 表头不透明底：sticky 随滚动时半透明会透出底下行（可读性） */
 .sync-conflict-head {
   position: sticky;
   top: 0;
-  color: var(--text-dim, #9a9a9a);
-  background: var(--glass-card, rgba(40, 40, 46, 0.92));
-  border-bottom: 1px solid var(--grid-line, rgba(127, 127, 127, 0.25));
+  color: var(--text-muted);
+  background: var(--surface);
+  border-bottom: 1px solid var(--grid-line);
 }
 
 .sync-conflict-row {
-  border-bottom: 1px solid var(--grid-line, rgba(127, 127, 127, 0.12));
-  color: var(--text-main, #d6d6d6);
+  border-bottom: 1px solid var(--grid-line);
+  color: var(--text-body);
 }
 
-/* 保存失败文案（行内第二行 desc，红） */
+/* 时间列等宽（对齐比较） */
+.sync-conflict-head > span:nth-child(3),
+.sync-conflict-head > span:nth-child(4),
+.sync-conflict-row > span:nth-child(3),
+.sync-conflict-row > span:nth-child(4) {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 保存失败文案（行内第二行 desc，与全站 hint.bad 同橙系） */
 .sync-error {
-  color: var(--bad, #e07a5f);
+  color: var(--orange);
 }
 
 /* 账号+密码双输入并排（2026-11-14 真机批：合一行省空间） */
@@ -57,8 +68,8 @@
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  padding: 10px 14px 12px;
-  border-top: 1px solid var(--grid-line, rgba(127, 127, 127, 0.18));
+  padding: 10px 16px 12px;
+  border-top: 1px solid var(--grid-line);
   min-height: 38px;
 }
 
