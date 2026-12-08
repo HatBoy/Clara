@@ -222,7 +222,6 @@ async function main() {
     await page.locator(".stats-msg.assistant").filter({ hasText: "已沉淀 1 条反思结论" }).waitFor({ timeout: 10_000 });
     await page.waitForSelector(".stats-facts-bar", { state: "detached", timeout: 5_000 });
     await waitBarGone();
-    check("「记住」→ 沉淀回执（真后端落库成功）", true);
     check("「记住」→ 自动退出", !(await barVisible()));
     rows = await rowsNow();
     check("复盘开启短语已持久化（含复盘模式）", rows.some((r) => r.role === "user" && r.content === "复盘模式"), rows.map((r) => r.content).join("|"));

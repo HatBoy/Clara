@@ -34,8 +34,10 @@ const WELCOME =
   "你好！我是统计复盘助手，已加载当前范围的数据、你的记忆画像与最近报告结论。\n\n可以问我：\n- **完成情况**怎么样\n- **时间**都花在哪了\n- 哪些**习惯**值得调整\n- **负载**是否健康\n\n或输入「**开始复盘**」进入 AI 引导复盘。输入 `/` 查看可用命令。";
 
 /** 复盘短语白名单（trim 后全等精确匹配，非子串/正则——含「复盘」的普通提问零误触）：
- *  进入集仅普通问答态生效（复盘中再发由 LLM 自然回应）、退出集仅复盘态生效（对称） */
-const REVIEW_ENTER = new Set(["开始复盘", "复盘模式"]);
+ *  进入集仅普通问答态生效（复盘中再发由 LLM 自然回应）、退出集仅复盘态生效（对称）；
+ *  REVIEW_OPENING = /review 命令进入时等效发出的短语 */
+const REVIEW_OPENING = "开始复盘";
+const REVIEW_ENTER = new Set([REVIEW_OPENING, "复盘模式"]);
 const REVIEW_EXIT = new Set(["退出复盘", "结束复盘"]);
 
 /** 斜杠命令（与日程助手同款交互形态；历史仅携带尾部 6 条入上下文，/compact 诚实提示） */
@@ -130,10 +132,9 @@ function StatsChatPanel({
       // 复盘引导 toggle：未复盘进入（同短语语义——AI 首轮引导回应即开场）、
       // 复盘中退出（静默切模式）
       if (reviewMode) {
-        setReviewMode(false);
+        exitReview();
       } else {
-        setReviewMode(true);
-        send("开始复盘", "review");
+        enterReview(REVIEW_OPENING);
       }
     }
   };
@@ -238,14 +239,13 @@ function StatsChatPanel({
     if (!reviewMode && REVIEW_ENTER.has(question)) {
       // 短语即消息：可见气泡、落库、进尾部 history——AI 首轮引导回应即开场
       setInput("");
-      setReviewMode(true);
-      send(question, "review");
+      enterReview(question);
       return;
     }
     if (reviewMode && REVIEW_EXIT.has(question)) {
       // 命令非消息：静默切模式，零 LLM 调用、零清屏
       setInput("");
-      setReviewMode(false);
+      exitReview();
       return;
     }
 
@@ -253,7 +253,15 @@ function StatsChatPanel({
     send(question, reviewMode ? "review" : "ask");
   };
 
-  /** 退出复盘引导（状态条「退出」链）：静默切模式——零 LLM 调用、零清屏 */
+  /** 进入复盘引导（进入短语与 /review 共用）：切模式并发首条消息——继承历史，
+   *  AI 首轮引导回应即开场 */
+  const enterReview = (question: string) => {
+    setReviewMode(true);
+    send(question, "review");
+  };
+
+  /** 退出复盘引导（状态条退出链 / 退出短语 / /review toggle / 确认条自动收尾共用）：
+   *  静默切模式——零 LLM 调用、零清屏 */
   const exitReview = () => setReviewMode(false);
 
   /** 沉淀确认：逐条落 Tier 2（后端同主题同结论印证不堆行），失败静默计成功数 */
@@ -271,7 +279,7 @@ function StatsChatPanel({
     }
     setFactSaving(false);
     setPendingFacts(null);
-    setReviewMode(false); // 自动收尾：确认即复盘终点（沉淀回执保留）
+    exitReview(); // 自动收尾：确认即复盘终点（沉淀回执保留）
     setMessages((prev) => [
       ...prev,
       {
@@ -390,7 +398,7 @@ function StatsChatPanel({
               className="stats-facts-skip"
               onClick={() => {
                 setPendingFacts(null);
-                setReviewMode(false); // 自动收尾：忽略同样是复盘终点
+                exitReview(); // 自动收尾：忽略同样是复盘终点
               }}
             >
               忽略
