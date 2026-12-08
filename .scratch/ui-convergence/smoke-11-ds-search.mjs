@@ -94,11 +94,7 @@ print("ok")`;
   check("粘性组头底部 hairline（同票 09 sync 表头）", headLight.bb.startsWith("1px"), headLight.bb);
 
   // hover 操作组四钮（确认/智能排期/删除/编辑）渲染守卫
-  const actions = await page.evaluate(() => {
-    const card = document.querySelector(".ds-card");
-    card.querySelector(".inbox-todo-actions").dispatchEvent(new Event("nothing"));
-    return card.querySelectorAll(".inbox-todo-actions button").length;
-  });
+  const actions = await page.evaluate(() => document.querySelector(".ds-card .inbox-todo-actions").querySelectorAll("button").length);
   check("卡内悬停操作组四钮结构", actions === 4, `${actions} 钮`);
 
   // 暗色粘性底
@@ -122,23 +118,34 @@ print("ok")`;
   const frost = await page.evaluate(() => getComputedStyle(document.querySelector(".data-modal"), "::before").backdropFilter);
   check("弹层骨架 frost 保持（blur 28px）", frost.includes("blur(28px)"), frost);
 
-  // Tab 链焦点描边 computed 实证：input → 清除钮 → 首个结果行
+  // Tab 链焦点描边 computed 实证：input → 清除钮 → 首个结果行（描边色经
+  // var(--accent-border) 探针对照，防令牌值变更误报——票 10 cmd-item.active 同法）
   await page.focus(".search-input");
   await page.keyboard.press("Tab");
   const clearFocus = await page.evaluate(() => {
     const el = document.activeElement;
     const cs = getComputedStyle(el);
-    return `${el.className.split(" ")[0]}|${cs.outlineStyle}|${cs.outlineWidth}|${cs.outlineColor}`;
+    const probe = document.createElement("div");
+    probe.style.outlineColor = "var(--accent-border)";
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).outlineColor;
+    probe.remove();
+    return `${el.className.split(" ")[0]}|${cs.outlineStyle}|${cs.outlineWidth}|${cs.outlineColor}|${accent}`;
   });
-  check("清除钮 Tab 焦点描边", clearFocus.startsWith("search-clear|") && clearFocus.includes("solid") && clearFocus.includes("2px") && clearFocus.includes("199, 210, 254"), clearFocus);
+  check("清除钮 Tab 焦点描边", clearFocus.startsWith("search-clear|") && clearFocus.includes("solid") && clearFocus.includes("2px") && clearFocus.split("|")[3] === clearFocus.split("|")[4], clearFocus);
 
   await page.keyboard.press("Tab");
   const rowFocus = await page.evaluate(() => {
     const el = document.activeElement;
     const cs = getComputedStyle(el);
-    return `${el.className}|${cs.outlineStyle}|${cs.outlineWidth}`;
+    const probe = document.createElement("div");
+    probe.style.outlineColor = "var(--accent-border)";
+    document.body.appendChild(probe);
+    const accent = getComputedStyle(probe).outlineColor;
+    probe.remove();
+    return `${el.className.split(" ")[0]}|${cs.outlineStyle}|${cs.outlineWidth}|${cs.outlineColor}|${accent}`;
   });
-  check("结果行 Tab 焦点描边", rowFocus.includes("search-row") && rowFocus.includes("solid") && rowFocus.includes("2px"), rowFocus);
+  check("结果行 Tab 焦点描边", rowFocus.startsWith("search-row") && rowFocus.includes("solid") && rowFocus.includes("2px") && rowFocus.split("|")[3] === rowFocus.split("|")[4], rowFocus);
 
   // 结果区滚动条规格：Firefox 兜底 computed + webkit 规则扫描（含加深步）
   const resultsScroll = await page.evaluate(() => getComputedStyle(document.querySelector(".search-results")).scrollbarWidth);
