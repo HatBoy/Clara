@@ -15,8 +15,8 @@
 
 /* 常用语句弹层：absolute 叶子（无 fixed 后代），直接挂 frost（ConfirmPopover 先例）；
    ::before 透明桥覆盖按钮→弹层 8px 间隙，hover 移入不闪断。
-   背景不用 --glass-pop（0.78 观感近实色）——局部 0.55 更透，玻璃感明显（用户定，
-   不动全局变量防牵连其他浮层） */
+   底色 --glass-pop-soft 透感弹层档（0.55 局部更透、玻璃感明显——用户定稿，
+   票 10 与指令弹层一同收编 token；--glass-pop 0.78 观感近实色不借用） */
 .copilot-hints-pop {
   position: absolute;
   top: calc(100% + 8px);
@@ -26,16 +26,12 @@
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--glass-pop-soft);
   backdrop-filter: var(--glass-blur-pop);
   box-shadow: var(--glass-rim), var(--shadow-pop);
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-html[data-theme="dark"] .copilot-hints-pop {
-  background: rgba(32, 33, 38, 0.55);
 }
 
 .copilot-hints-pop::before {

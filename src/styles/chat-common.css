@@ -343,6 +343,11 @@
   background: var(--scrim-soft);
 }
 
+.copilot-md pre::-webkit-scrollbar-thumb:hover,
+.stats-md pre::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
+}
+
 .copilot-md blockquote,
 .stats-md blockquote {
   margin: 6px 0;
@@ -402,8 +407,8 @@
 /* —— 指令联想弹层（票 10 由两份平行 CSS 收编单源）：输入 / 前缀过滤、
    向上弹的 absolute 叶子挂 frost（毛玻璃弹层红线）。左右 18px 精确对齐
    胶囊壳外缘（= footer 侧向内距，旧 copilot 14 / stats 0 各自漂移）；
-   背景 0.55 局部透 + blur-pop（同 copilot 问号语句弹层的用户定稿语言，
-   --glass-pop 0.78 观感近实色不借用） —— */
+   底色 --glass-pop-soft 透感弹层档（0.55 局部透 + blur-pop，同问号语句
+   弹层的用户定稿语言；--glass-pop 0.78 观感近实色不借用） —— */
 .copilot-cmd-pop,
 .stats-cmd-pop {
   position: absolute;
@@ -414,17 +419,12 @@
   padding: 6px;
   border: 1px solid var(--border);
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.55);
+  background: var(--glass-pop-soft);
   backdrop-filter: var(--glass-blur-pop);
   box-shadow: var(--glass-rim), var(--shadow-pop);
   display: flex;
   flex-direction: column;
   gap: 2px;
-}
-
-html[data-theme="dark"] .copilot-cmd-pop,
-html[data-theme="dark"] .stats-cmd-pop {
-  background: rgba(32, 33, 38, 0.55);
 }
 
 .copilot-cmd-item,
@@ -442,9 +442,8 @@ html[data-theme="dark"] .stats-cmd-pop {
   cursor: pointer;
 }
 
-/* 键盘高亮（copilot ↑↓ 移动 .active）与悬停同底色 */
+/* 键盘高亮（copilot ↑↓ 移动 .active，stats 无键盘导航不预置）与悬停同底色 */
 .copilot-cmd-item.active,
-.stats-cmd-item.active,
 .copilot-cmd-item:hover,
 .stats-cmd-item:hover {
   background: var(--grid-line);

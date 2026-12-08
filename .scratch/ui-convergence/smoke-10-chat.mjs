@@ -196,6 +196,27 @@ try {
     check("stats pre 代码块 5px 细滚动条规格", statsMd.preSbw === "thin" && statsMd.preSbc === "rgba(0, 0, 0, 0) rgba(0, 0, 0, 0)", `${statsMd.preSbw}|${statsMd.preSbc}`);
   }
 
+  // webkit 5px 伪元素滚动条规则扫描（Firefox 兜底属性之外，防删规则假绿——
+  // 扫选择器分段并验 cssText 含 height: 5px 与 thumb:hover 加深步）
+  const webkitRule = await page.evaluate(() => {
+    const flags = { bar: false, deepen: false };
+    const scan = (rules) => {
+      for (const r of rules) {
+        if (r.selectorText) {
+          const segs = r.selectorText.split(",").map((s) => s.trim());
+          if (segs.includes(".copilot-md pre::-webkit-scrollbar") && segs.includes(".stats-md pre::-webkit-scrollbar") && r.cssText.includes("height: 5px")) flags.bar = true;
+          if (segs.includes(".copilot-md pre::-webkit-scrollbar-thumb:hover") && segs.includes(".stats-md pre::-webkit-scrollbar-thumb:hover") && r.cssText.includes("var(--scrim)")) flags.deepen = true;
+        }
+        if (r.cssRules) scan(r.cssRules);
+      }
+    };
+    for (const sheet of document.styleSheets) {
+      try { scan(sheet.cssRules); } catch { /* 跨域忽略 */ }
+    }
+    return flags;
+  });
+  check("pre webkit 滚动条 5px + thumb:hover 加深步规则（两面板分组）", webkitRule.bar && webkitRule.deepen, JSON.stringify(webkitRule));
+
   // stats cmd-pop + 镜像相等
   await page.fill(".stats-input-text", "/");
   await page.waitForSelector(".stats-cmd-pop", { timeout: 5000 });
@@ -254,11 +275,8 @@ try {
   await page.evaluate(() => document.documentElement.removeAttribute("data-theme"));
   await page.waitForTimeout(200);
 
-  // stats 发送钮焦点态（清输入使 send disabled 无妨——disabled 按钮仍可聚焦有焦点态；
-  // 实测 WebView 下 disabled button 不进 Tab 序，先填入文本保证 enabled）
+  // stats 发送钮焦点态（填非斜杠文本：联想弹层关闭 + send enabled，Tab 链干净）
   await page.fill(".stats-input-text", "测试");
-  await page.fill(".stats-input-text", "/");
-  await page.keyboard.press("Escape"); // stats 无 Esc 关闭语义——fill 重置即可；此处直接 Tab
   await page.focus(".stats-input-text");
   await page.keyboard.press("Tab");
   const statsSendFocus = await page.evaluate(() => {
@@ -288,7 +306,7 @@ try {
         if (r.selectorText) {
           for (const s of r.selectorText.split(",")) {
             const t = s.trim();
-            if (wanted.includes(t) && r.cssText.includes("outline: 2px")) found.add(t);
+            if (wanted.includes(t) && r.cssText.includes("outline: 2px") && r.cssText.includes("var(--accent-border)") && r.cssText.includes("outline-offset")) found.add(t);
           }
         }
         if (r.cssRules) scan(r.cssRules);

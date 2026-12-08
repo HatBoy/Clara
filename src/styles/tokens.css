@@ -87,6 +87,7 @@
   --glass-card: rgba(255, 255, 255, 0.72);
   --glass-card-compact: rgba(255, 255, 255, 0.8);
   --glass-pop: rgba(255, 255, 255, 0.78);
+  --glass-pop-soft: rgba(255, 255, 255, 0.55); /* 透感弹层档：聊天指令/语句弹层（0.78 近实色，用户定更透） */
   --glass-input: rgba(255, 255, 255, 0.5);
   --glass-track: rgba(17, 24, 39, 0.06);
   --glass-widget: rgba(255, 255, 255, calc(0.93 - var(--widget-transparency, 0.2)));
@@ -161,6 +162,7 @@ html[data-theme="dark"] {
   --glass-card-compact: rgba(44, 45, 52, 0.72);
   --glass-widget: rgba(30, 31, 36, calc(1 - var(--widget-transparency, 0.2)));
   --glass-pop: rgba(41, 42, 48, 0.78);
+  --glass-pop-soft: rgba(32, 33, 38, 0.55);
   --glass-input: rgba(255, 255, 255, 0.05);
   --glass-track: rgba(255, 255, 255, 0.07);
   --lunch-glass: rgba(18, 41, 29, 0.6);

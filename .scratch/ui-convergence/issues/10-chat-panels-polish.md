@@ -6,36 +6,42 @@
 
 **Blocked by:** 06, 07, 08（批 2 验收关）
 
-**Status:** done（自动侧闭环 2026-12-08，style 一笔 7462f31；**人工侧待用户真机验收**。批报告见下方）
+**Status:** done（自动侧闭环 2026-12-08，style 7462f31 + 审查处置一笔；**人工侧待用户真机验收**。批报告见下方）
 
 - [ ] 用户真机验收通过（视觉与手感，含流式输出中的观感）——**待用户**（验收点：两面板 / 指令联想弹层输入 / 触发对比、问号语句弹层、键盘 Tab 焦点描边、建议卡头元信息小字、stats 复盘条/确认条按钮、暗色模式整体）
-- [x] 手工测试清单中聊天域对应条目通过（行为零回归）——自动侧：纯 CSS 零 JSX 零 SSE 接触（git diff 证实 3 文件全 .css），S-1/S-6（打字机/md 切换/指令系统）、S-4（切页不断流）等条目无波及面，真机按需抽查
+- [x] 手工测试清单中聊天域对应条目通过（行为零回归）——自动侧依据：纯 CSS 零 JSX 零 SSE 接触（git diff 证实 3 文件全 .css），S-1/S-6（打字机/md 切换/指令系统）、S-4（切页不断流）等条目无波及面；**真机清单实际执行归人工侧验收**（票 09 同口径）
 - [x] 02 同法复测渲染计数无劣化（含流式场景）——React 计数类 80 项（含 S4 流式双口径 34/477/1536 + 60/841/2706）与批前基线**逐值零差**；CDP 侧 Paint/Layout ±1 与 GC 波动均在 pre-10 自身 run1/run2 内方差同形态（已登记噪声带）；对照件 baseline.pre-10.{md,json} 留档
-- [x] 静态门全绿；灰区登记；commit（style）——lint（--max-warnings 0）+ tsc --noEmit 过闸；一笔 style 提交（7462f31）
+- [x] 静态门全绿；灰区登记；commit（style）——lint（--max-warnings 0）+ tsc --noEmit 过闸；style 提交 7462f31 + 审查处置笔（见下）
 
 ## 批报告（2026-12-08）
 
-### 改了什么（一笔 style，三个 CSS 文件）
+### 改了什么（style 一笔三文件 + 审查处置笔）
 
-| 主题 | 内容 |
-| --- | --- |
-| cmd-pop 族收编单源（票 08 灰区 2 裁决） | 两份平行 CSS 合入 chat-common.css 分组选择器；**宽度裁决**：左右 18px 精确对齐胶囊壳外缘（= footer 侧向内距；旧 copilot 左缩 14 / stats 贴边 0 各自漂移）；**底色裁决**：0.55 局部透 + blur-pop（同 copilot 问号弹层用户定稿语言；stats 旧 --glass-pop 0.78 观感近实色弃用）；item 统一 6px 10px / 圆角 8 / 12.5px baseline；name 13px·600 accent-deep；desc 12px 灰；`.active`（copilot ↑↓ 键盘高亮）与 `:hover` 对称双面板生效（stats 无键盘导航，`.active` 规则无害预置） |
-| md 差集升公共（票 08 残则清理） | GFM 任务列表去符号 + pre 代码块 5px 细滚动条惯例入 chat-common.css——stats 侧此前缺规格：任务列表出双重符号、代码块走浏览器默认粗条（违反滚动条全局约定红线） |
-| header-actions gap 统一（票 08 灰区 3 裁决） | copilot 6 / stats 8 → 统一 6 入公共文件 |
-| 焦点态补齐（票 09 规格单源） | `outline: 2px solid var(--accent-border)`；弹层选项与小钮内缩 -2px 防裁剪（同 set-select-option 先例）。新增 11 类：发送钮（两面板）/折叠钮（两面板）/指令项（两面板）/语句项/编辑区删除钮/溯源展开钮/复盘退出链/facts 双钮 |
-| 悬停微过渡 | 折叠钮/发送钮/语句项/复盘退出链/facts 双钮补 0.15s（背景/字色/边色），对齐应用微反馈惯例 |
-| 建议卡头元信息 | `.copilot-proposal-head` 补 gap 8 防挤压；`<small>`（workflow_label / 待处理计数）此前**无任何样式**（字号色值随浏览器默认）→ 11px·400 灰，层级让位 kind 徽标 |
+| 主题                                         | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cmd-pop 族收编单源（票 08 灰区 2 裁决）      | 两份平行 CSS 合入 chat-common.css 分组选择器；**宽度裁决**：左右 18px 精确对齐胶囊壳外缘（= footer 侧向内距；旧 copilot 左缩 14 / stats 贴边 0 各自漂移）；**底色裁决**：新增 token `--glass-pop-soft`（亮 0.55 / 暗 rgba(32,33,38,0.55)——审查处置批由 cmd-pop 亮暗 ×2 与问号弹层亮暗 ×2 共四处平行硬编码归一，值逐位相等）+ blur-pop（用户定稿语言；--glass-pop 0.78 观感近实色不借用）；item 统一 6px 10px / 圆角 8 / 12.5px baseline；name 13px·600 accent-deep；desc 12px 灰；`.active`（copilot ↑↓ 键盘高亮，stats 无键盘导航**不预置**——审查处置）与 `:hover` 双面板生效 |
+| md 差集升公共（票 08 残则清理）              | GFM 任务列表去符号 + pre 代码块 5px 细滚动条惯例（含 thumb:hover 加深步，审查处置补齐对齐 feed 全规格）入 chat-common.css——stats 侧此前缺规格：任务列表出双重符号、代码块走浏览器默认粗条（违反滚动条全局约定红线）                                                                                                                                                                                                                                                                                                                 |
+| header-actions gap 统一（票 08 灰区 3 裁决） | copilot 6 / stats 8 → 统一 6 入公共文件                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 焦点态补齐（票 09 规格单源）                 | `outline: 2px solid var(--accent-border)`；弹层选项与小钮内缩 -2px 防裁剪（同 set-select-option 先例）。新增 **8 组规则 / 12 个选择器**（审查勘正：原稿「11 类」口径失实）：发送钮（两面板）/折叠钮（两面板）/指令项（两面板）/语句项/编辑区删除钮/溯源展开钮/复盘退出链/facts 双钮                                                                                                                                                                                                                                                  |
+| 悬停微过渡                                   | 折叠钮/发送钮/语句项/复盘退出链/facts 双钮补 0.15s（背景/字色/边色），对齐应用微反馈惯例                                                                                                                                                                                                                                                                                                                                                                                     |
+| 建议卡头元信息                               | `.copilot-proposal-head` 补 gap 8 防挤压；`<small>`（workflow_label / 待处理计数）此前**无任何样式**（字号色值随浏览器默认）→ 11px·400 灰，层级让位 kind 徽标                                                                                                                                                                                                                                                                                                                |
 
 ### 验证结果
 
-- **冒烟**（.scratch/ui-convergence/smoke-10-chat.mjs，可复跑）：隔离环境 → 25/25 全绿零页面错误——cmd-pop 两面板逐面断言（对齐 Δ=0 / 18px / 0.55+frost / 圆角边框 / item 规格四件套 / active 底色探针对照）+ 镜像相等 5 对 + md 差集 stats live（播种 GFM 任务列表与代码块）+ 发送钮 Tab 焦点描边 computed 实证（两面板）+ 焦点态规则 9 类样式表扫描 + header-actions gap 双面板 6px + `<small>` 注入断言 + 问号弹层 frost 回归守卫 + 暗色 cmd-pop 底色级联
-- **静态门**：npm run lint（--max-warnings 0）+ npx tsc --noEmit 全绿
-- **性能复测**：npm run perf:baseline 复跑，React 计数类（提交数/组件数/峰值/宿主节点）**80 项逐值零差**，S4 流式双口径含内；CDP 侧 S1 Paint 12→13 / Layout 4→5 与 pre-10 自身 run1↔run2 内方差完全同形态（该文件 S1 行 run1/run2 本就是 12/13、4/5）——噪声带内判定无劣化
+- **冒烟**（.scratch/ui-convergence/smoke-10-chat.mjs，可复跑）：隔离环境 → 首跑 25/25 全绿；审查收紧断言后复跑 **26/26** 全绿零页面错误——cmd-pop 两面板逐面断言（对齐 Δ=0 / 18px / 0.55+frost / 圆角边框 / item 规格四件套 / active 底色探针对照）+ 镜像相等 5 对 + md 差集 stats live（播种 GFM 任务列表与代码块）+ pre webkit 5px 规则与 thumb:hover 加深步扫描（审查补）+ 发送钮 Tab 焦点描边 computed 实证（两面板）+ 焦点态规则 9 类样式表扫描（审查收紧：验 accent-border + outline-offset 非仅 outline 2px）+ header-actions gap 双面板 6px + `<small>` 注入断言 + 问号弹层 frost 回归守卫 + 暗色 cmd-pop 底色级联
+- **静态门**：npm run lint（--max-warnings 0）+ npx tsc --noEmit 全绿（处置批复跑双绿）
+- **性能复测**：npm run perf:baseline 复跑，React 计数类（提交数/组件数/峰值/宿主节点）**80 项逐值零差**，S4 流式双口径含内；CDP 侧 S1 Paint 12→13 / Layout 4→5 与 pre-10 自身 run1↔run2 内方差完全同形态（该文件 S1 行 run1/run2 本就是 12/13、4/5）——噪声带内判定无劣化。审查处置笔为 token 间接化（计算值逐位相等）+ 死选择器摘除 + hover 伪类补充，无渲染面变化不重跑
 
 ### 灰区登记
 
-1. **cmd-pop 视觉裁决三处**（宽度 14/0→18 对齐、stats 底色 --glass-pop→0.55 局部透、item 7px→6px）：全部落在展示层自由面且正是票面「工具条/输入区质感统一」本体；08 灰区 2「统一与否留票 10 裁决」的落地裁决，前后值全列
-2. **stats cmd-pop 增益**：`.active` 规则预置（stats TSX 无键盘导航，规则暂无命中面——分组选择器对称写法是共享文件既有惯例，非死代码搬运）
-3. **格式化钩子噪音**：CopilotPanel.css 两处既有 transition 单行被 prettier 拆多行（trace-toggle / edit-del——均在同批追加焦点态的规则块内，随笔入册）
+1. **cmd-pop 视觉裁决三处**（宽度 14/0→18 对齐、stats 底色 --glass-pop→0.55 透感档、item 7px→6px）：全部落在展示层自由面且正是票面「工具条/输入区质感统一」本体；08 灰区 2「统一与否留票 10 裁决」的落地裁决，前后值全列
+2. **copilot cmd-item 新增 `:hover` 底色**：旧版仅 `.active` 键盘高亮无悬停态——对称化副产品（stats 版本有 hover），随笔入册
+3. **格式化钩子噪音**：CopilotPanel.css 两处既有 transition 单行被 prettier 拆多行（trace-toggle / edit-del——均在同批追加焦点态的规则块内，随笔入册）；tokens.css 整文件重排已照票 07/08 先例用 node 字符串替换还原 HEAD 形态仅植入 2 行 token
 4. **JSX 零触碰**：与票 06/07 不同，本批零 .tsx 改动（08 灰区 5 的 ChatCommSettings aria-label 类改动不涉及）
-5. **不动项**：气泡三态/流式光标/胶囊壳/发送钮尺寸（08 已定稿规格零动）、stats 空流式气泡+「思考中…」并存形态（现状即打字等待反馈，非缺陷）、facts 双钮 26px 高与实底 accent 主钮（在 accent-softer 确认条上家族 primary 会失去对比度，保留本地规格只补焦点态）、`prefers-reduced-motion`（同票 09 裁决——全站统一策略另立决定）
+5. **不动项**：气泡三态/流式光标/胶囊壳/发送钮尺寸（08 已定稿规格零动——票面「消息气泡层级、流式光标」经查 08 已收编公共并冒烟覆盖，本票收窄为弹层/焦点/元信息三线，观感终判归用户真机验收项）、stats 空流式气泡+「思考中…」并存形态（现状即打字等待反馈，非缺陷）、facts 双钮 26px 高与实底 accent 主钮（在 accent-softer 确认条上家族 primary 会失去对比度，保留本地规格只补焦点态）、`prefers-reduced-motion`（同票 09 裁决——全站统一策略另立决定）
+
+## 双轴审查与处置（2026-12-08，review 于 1f1458e..40ef640 两笔版）
+
+- **Standards 轴**：三项硬核验通过（冻结线零 .tsx、共享样式级联序「common 先于面板 css」、文档同步）。四条判断性意见全处置——① rgba 0.55 对散布两文件四处【修——新增 `--glass-pop-soft` token（亮暗双套）收编，hints-pop 与 cmd-pop 同引，计算值逐位相等（冒烟暗色断言含内）】；② `.stats-cmd-item.active` 死选择器（stats 无键盘导航）【修——摘除，active 回归 copilot-only，灰区 2 同步勘正】；③ pre 滚动条缺 thumb:hover 加深步与文档惯例不全一致【修——补 `--scrim` 加深步，与 feed 全规格对齐】；④ 冒烟三处假绿/脆断言【修——stats pre 补 webkit 5px 规则扫描（累计双标记防首中即返）、ruleHits 收紧到 accent-border+outline-offset、stats Tab 断言前清弹层】。
+- **Spec 轴**：冻结面零触碰、票 08 三项遗留（灰区 2/3/4）裁决到位、声称与实据吻合度高（80 项计数复算全等、镜像 5 对、md 无孤儿残留均独立复核）。两发现处置——① 批报告「新增 11 类焦点态」计数失实【修——勘正为 8 组规则 / 12 个选择器】；② 验收项 2 勾选依据为「无波及面」推理非清单实际执行【修——票面措辞改两段式：自动侧依据 + 真机清单实际执行归人工侧（票 09 同口径）】。scope 侧确认：悬停微过渡与 cmd-item hover 属「质感统一打磨」伞内已登记，copilot item 对齐 center→baseline 为 08 授权统一裁决的可见微变（非缺陷，提请真机验收留意）。
+- **审查后提交**：style 处置一笔（token 收编 + 死选择器摘除 + 加深步）+ 本票据勘正。
