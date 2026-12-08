@@ -21,7 +21,9 @@ from models import ModelProvider
 from services import llm
 
 
-def _patch_completion(monkeypatch, content="你好", tool_calls=None, reasoning=None) -> dict:
+def _patch_completion(
+    monkeypatch, content="你好", tool_calls=None, reasoning=None
+) -> dict:
     """把 litellm.completion 换成返回固定 dict 响应的替身，返回捕获 dict。"""
     seen: dict = {}
 
@@ -163,7 +165,9 @@ def test_call_llm_max_tokens_tightens_budget(monkeypatch):
     _activate(context_length=8192)
     _patch_completion(monkeypatch)
     messages = [{"role": "user", "content": "字" * 5_000}]  # 估算约 2508 token
-    assert llm.call_llm(messages) != ""  # 默认预留 1024：2508 < 8192*0.9-1024=6348，放行
+    assert (
+        llm.call_llm(messages) != ""
+    )  # 默认预留 1024：2508 < 8192*0.9-1024=6348，放行
     try:
         llm.call_llm(messages, max_tokens=6_000)  # 预算 7372-6000=1372 < 2508，拦截
         raise AssertionError("应抛 ContextOverflowError")
@@ -194,7 +198,10 @@ def test_estimate_tokens_missing_content():
 
 def test_estimate_tokens_langchain_messages():
     # ClaraChatModel 路径传消息对象，同样公式粗估
-    assert llm.estimate_tokens([HumanMessage("你好世界")]) == 2 + llm._MESSAGE_OVERHEAD_TOKENS
+    assert (
+        llm.estimate_tokens([HumanMessage("你好世界")])
+        == 2 + llm._MESSAGE_OVERHEAD_TOKENS
+    )
 
 
 # —— init_llm 工厂 ——
@@ -266,7 +273,9 @@ def test_generate_dict_input_roundtrip(monkeypatch):
     # dict 直塞 invoke（基类 coercion）同样落 OpenAI dict——call_llm 路径的往返幂等哨兵，
     # 防 langchain-core 升级静默破坏 coercion 契约
     seen = _patch_completion(monkeypatch)
-    _model().invoke([{"role": "system", "content": "s"}, {"role": "user", "content": "u"}])
+    _model().invoke(
+        [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}]
+    )
     assert seen["kwargs"]["messages"] == [
         {"role": "system", "content": "s"},
         {"role": "user", "content": "u"},
@@ -278,10 +287,18 @@ def test_generate_tool_calls_to_langchain_format(monkeypatch):
     _patch_completion(
         monkeypatch,
         content="",
-        tool_calls=[{"id": "call_1", "type": "function", "function": {"name": "add", "arguments": '{"a": 1}'}}],
+        tool_calls=[
+            {
+                "id": "call_1",
+                "type": "function",
+                "function": {"name": "add", "arguments": '{"a": 1}'},
+            }
+        ],
     )
     r = _model().invoke([HumanMessage("算 1+1")])
-    assert r.tool_calls == [{"name": "add", "args": {"a": 1}, "id": "call_1", "type": "tool_call"}]
+    assert r.tool_calls == [
+        {"name": "add", "args": {"a": 1}, "id": "call_1", "type": "tool_call"}
+    ]
 
 
 def test_generate_reasoning_content_extracted(monkeypatch):
@@ -364,15 +381,23 @@ def test_stream_aggregates_tool_call_fragments(monkeypatch):
             {
                 "role": "assistant",
                 "tool_calls": [
-                    {"index": 0, "id": "call_1", "type": "function",
-                     "function": {"name": "add", "arguments": '{"a"'}}
+                    {
+                        "index": 0,
+                        "id": "call_1",
+                        "type": "function",
+                        "function": {"name": "add", "arguments": '{"a"'},
+                    }
                 ],
             },
             {
                 "role": "assistant",
                 "tool_calls": [
-                    {"index": 0, "id": None, "type": None,
-                     "function": {"name": None, "arguments": ": 1}"}}
+                    {
+                        "index": 0,
+                        "id": None,
+                        "type": None,
+                        "function": {"name": None, "arguments": ": 1}"},
+                    }
                 ],
             },
         ],
@@ -380,7 +405,9 @@ def test_stream_aggregates_tool_call_fragments(monkeypatch):
     acc = None
     for chunk in _model().stream([HumanMessage("调工具")]):
         acc = chunk if acc is None else acc + chunk
-    assert acc.tool_calls == [{"name": "add", "args": {"a": 1}, "id": "call_1", "type": "tool_call"}]
+    assert acc.tool_calls == [
+        {"name": "add", "args": {"a": 1}, "id": "call_1", "type": "tool_call"}
+    ]
 
 
 # —— call_llm_stream（流式便捷口：on_chunk 只收正文增量，聚合返回全文） ——
@@ -401,7 +428,9 @@ def test_call_llm_stream_calls_on_chunk_and_returns_full(monkeypatch):
         ],
     )
     got: list[str] = []
-    out = llm.call_llm_stream([{"role": "user", "content": "今天有什么"}], on_chunk=got.append)
+    out = llm.call_llm_stream(
+        [{"role": "user", "content": "今天有什么"}], on_chunk=got.append
+    )
     assert got == ["今天", "有 3 件事"]  # 空段不回调、思考不进回调
     assert out == "今天有 3 件事"
 
@@ -442,9 +471,33 @@ def test_call_llm_stream_exception_propagates(monkeypatch):
     ("model_name", "expected_fragment"),
     [
         # anthropic 族：thinking + budget，且 max_tokens 抬升到 > budget
-        ("anthropic/claude-sonnet-5", {"thinking": {"type": "enabled", "budget_tokens": llm._THINKING_BUDGET_TOKENS}}),
-        ("vertex_ai/claude-sonnet-5", {"thinking": {"type": "enabled", "budget_tokens": llm._THINKING_BUDGET_TOKENS}}),
-        ("bedrock/us.anthropic.claude", {"thinking": {"type": "enabled", "budget_tokens": llm._THINKING_BUDGET_TOKENS}}),
+        (
+            "anthropic/claude-sonnet-5",
+            {
+                "thinking": {
+                    "type": "enabled",
+                    "budget_tokens": llm._THINKING_BUDGET_TOKENS,
+                }
+            },
+        ),
+        (
+            "vertex_ai/claude-sonnet-5",
+            {
+                "thinking": {
+                    "type": "enabled",
+                    "budget_tokens": llm._THINKING_BUDGET_TOKENS,
+                }
+            },
+        ),
+        (
+            "bedrock/us.anthropic.claude",
+            {
+                "thinking": {
+                    "type": "enabled",
+                    "budget_tokens": llm._THINKING_BUDGET_TOKENS,
+                }
+            },
+        ),
         # qwen 族：OpenAI 兼容 extra_body
         ("qwen/qwen3-max", {"extra_body": {"enable_thinking": True}}),
         ("dashscope/qwen3-max", {"extra_body": {"enable_thinking": True}}),
@@ -477,12 +530,14 @@ def test_thinking_params_small_max_tokens_skipped():
     # 2026-10-26 修订：qwen 族显式 enable_thinking=False 压平台默认（不传≠关，
     # 平台默认开思考时照样思考）；其余协议族默认不思考维持空 dict
     assert llm._thinking_params("qwen/qwen3-max", True, 800) == {
-        "extra_body": {"enable_thinking": False}}
+        "extra_body": {"enable_thinking": False}
+    }
     assert llm._thinking_params("anthropic/claude-sonnet-5", True, 800) == {}
     # 2026-11-16 优化批 2：DeepSeek reasoner 默认思考且与小预算共享输出预算，
     # 小调用须显式压掉（原断言 {} 是缺陷行为）。
     assert llm._thinking_params("deepseek/deepseek-reasoner", True, 800) == {
-        "extra_body": {"thinking": {"type": "disabled"}}}
+        "extra_body": {"thinking": {"type": "disabled"}}
+    }
 
 
 def test_call_llm_stream_filters_leading_think_inline(monkeypatch):
@@ -511,7 +566,8 @@ def test_call_llm_stream_unclosed_think_drops_all(monkeypatch):
     _use_test_db(monkeypatch)
     _activate()
     _patch_completion_stream(
-        monkeypatch, [{"role": "assistant", "content": "<think>一直思考没闭合"}])
+        monkeypatch, [{"role": "assistant", "content": "<think>一直思考没闭合"}]
+    )
     got: list[str] = []
     out = llm.call_llm_stream([{"role": "user", "content": "hi"}], on_chunk=got.append)
     assert got == []
@@ -524,11 +580,15 @@ def test_call_llm_stream_plain_text_zero_buffer(monkeypatch):
     _activate()
     _patch_completion_stream(
         monkeypatch,
-        [{"role": "assistant", "content": "今"},
-         {"role": "assistant", "content": "天有 3 件事"}],
+        [
+            {"role": "assistant", "content": "今"},
+            {"role": "assistant", "content": "天有 3 件事"},
+        ],
     )
     got: list[str] = []
-    out = llm.call_llm_stream([{"role": "user", "content": "今天"}], on_chunk=got.append)
+    out = llm.call_llm_stream(
+        [{"role": "user", "content": "今天"}], on_chunk=got.append
+    )
     assert got == ["今", "天有 3 件事"]
     assert out == "今天有 3 件事"
 
@@ -542,14 +602,18 @@ def test_call_llm_stream_plain_steady_frames_stay_incremental(monkeypatch):
     _activate()
     _patch_completion_stream(
         monkeypatch,
-        [{"role": "assistant", "content": "今天是"},
-         {"role": "assistant", "content": " **"},
-         {"role": "assistant", "content": "11"},
-         {"role": "assistant", "content": "月"},
-         {"role": "assistant", "content": "1 日"}],
+        [
+            {"role": "assistant", "content": "今天是"},
+            {"role": "assistant", "content": " **"},
+            {"role": "assistant", "content": "11"},
+            {"role": "assistant", "content": "月"},
+            {"role": "assistant", "content": "1 日"},
+        ],
     )
     got: list[str] = []
-    out = llm.call_llm_stream([{"role": "user", "content": "今天"}], on_chunk=got.append)
+    out = llm.call_llm_stream(
+        [{"role": "user", "content": "今天"}], on_chunk=got.append
+    )
     assert got == ["今天是", " **", "11", "月", "1 日"]
     assert out == "今天是 **11月1 日"
 
@@ -558,10 +622,13 @@ def test_thinking_params_zero_thinking_branches_press_qwen_default():
     # thinking_mode=False / 小 max_tokens 两分支都显式压 qwen 族平台默认思考
     # （2026-10-26：不传≠关——平台默认开思考时照样思考，qa/smalltalk 流式首字
     # 延迟根因）；其余协议族默认不思考维持空 dict
-    for kw in ({"thinking": False, "max_tokens": None},
-               {"thinking": True, "max_tokens": 2000}):
+    for kw in (
+        {"thinking": False, "max_tokens": None},
+        {"thinking": True, "max_tokens": 2000},
+    ):
         assert llm._thinking_params("qwen/qwen3-max", **kw) == {
-            "extra_body": {"enable_thinking": False}}
+            "extra_body": {"enable_thinking": False}
+        }
         assert llm._thinking_params("deepseek/deepseek-chat", **kw) == {}
 
 
@@ -579,13 +646,16 @@ def test_thinking_params_json_mode_short_circuit():
     # thinking_mode 无关——此前靠"小调用不注入"间接保证，大 max_tokens 的 json_mode
     # 调用仍会踩思考吃光输出 / enable_thinking×response_format 不兼容；qwen 族
     # 额外显式关平台默认思考（qwen3 开源部署默认开且 <think> 内联进 content）
+    assert (
+        llm._thinking_params("anthropic/claude-sonnet-5", True, 20_000, json_mode=True)
+        == {}
+    )
+    assert llm._thinking_params("qwen/qwen3-max", True, None, json_mode=True) == {
+        "extra_body": {"enable_thinking": False}
+    }
     assert llm._thinking_params(
-        "anthropic/claude-sonnet-5", True, 20_000, json_mode=True) == {}
-    assert llm._thinking_params(
-        "qwen/qwen3-max", True, None, json_mode=True) == {"extra_body": {"enable_thinking": False}}
-    assert llm._thinking_params(
-        "deepseek/deepseek-reasoner", True, 800, json_mode=True) == {
-        "extra_body": {"thinking": {"type": "disabled"}}}
+        "deepseek/deepseek-reasoner", True, 800, json_mode=True
+    ) == {"extra_body": {"thinking": {"type": "disabled"}}}
 
 
 def test_thinking_params_disabled_empty():
@@ -639,22 +709,26 @@ def test_is_qwen_model_relay_and_prefix_forms():
     assert llm._is_qwen_model("dashscope/qwen-plus")
     assert not llm._is_qwen_model("openai/gpt-4o-mini")
     assert not llm._is_qwen_model("deepseek/deepseek-chat")
-    assert not llm._is_qwen_model("ollama/qwen3")     # 走 think 参数族
+    assert not llm._is_qwen_model("ollama/qwen3")  # 走 think 参数族
     assert not llm._is_qwen_model("anthropic/qwen-x")  # 走 budget 族
 
 
 def test_no_thinking_presses_qwen_relay_default():
     # 三个"零思考"分支对 openai/qwen 中转形态同样显式压平台默认——
     # json_mode / thinking 关 / 小 max_tokens，不传 ≠ 关
-    for kw in ({"thinking": False, "max_tokens": None},
-               {"thinking": True, "max_tokens": 2000},
-               {"thinking": True, "max_tokens": None, "json_mode": True}):
+    for kw in (
+        {"thinking": False, "max_tokens": None},
+        {"thinking": True, "max_tokens": 2000},
+        {"thinking": True, "max_tokens": None, "json_mode": True},
+    ):
         assert llm._thinking_params("openai/qwen3-235b", **kw) == {
-            "extra_body": {"enable_thinking": False}}
+            "extra_body": {"enable_thinking": False}
+        }
     # thinking_mode=True 的大调用经名字启发式走 enable_thinking=True
-    #（旧版落默认 reasoning_effort 分支，中转站后面的 qwen 收不到）
+    # （旧版落默认 reasoning_effort 分支，中转站后面的 qwen 收不到）
     assert llm._thinking_params("openai/qwen3-235b", True, None) == {
-        "extra_body": {"enable_thinking": True}}
+        "extra_body": {"enable_thinking": True}
+    }
 
 
 def test_no_thinking_presses_glm_default():
@@ -662,16 +736,20 @@ def test_no_thinking_presses_glm_default():
     # 共享 max_tokens（真机 qa 流式 2000 预算被思考吃光正文零帧的根因，
     # 2026-11-01 真机批）——三个零思考分支统一压 thinking.type=disabled
     for name in ("zai/glm-5.3-flash", "openai/glm-4.5-air"):
-        for kw in ({"thinking": False, "max_tokens": None},
-                   {"thinking": True, "max_tokens": 2000},
-                   {"thinking": True, "max_tokens": None, "json_mode": True}):
+        for kw in (
+            {"thinking": False, "max_tokens": None},
+            {"thinking": True, "max_tokens": 2000},
+            {"thinking": True, "max_tokens": None, "json_mode": True},
+        ):
             assert llm._thinking_params(name, **kw) == {
-                "extra_body": {"thinking": {"type": "disabled"}}}, name
+                "extra_body": {"thinking": {"type": "disabled"}}
+            }, name
         # 非 glm 名字不误伤；thinking_mode=True 大调用维持默认分支（端点默认
         # 开思考即用户所愿，reasoning_effort 静默丢弃——不开 enabled 显式干预）
         assert llm._no_thinking("openai/gpt-4o-mini") == {}
         assert llm._thinking_params("zai/glm-5.3-flash", True, None) == {
-            "reasoning_effort": llm._REASONING_EFFORT}
+            "reasoning_effort": llm._REASONING_EFFORT
+        }
 
 
 # —— 轻量助手槽（优化批 9，解禁 7）———————————————————————————————————————
@@ -682,10 +760,13 @@ def test_call_llm_aux_delegates_when_unset(monkeypatch):
     _use_test_db(monkeypatch)
     _activate()
     calls: list[str] = []
-    monkeypatch.setattr(llm, "call_llm",
-                        lambda msgs, **kw: calls.append(msgs[0]["content"]) or "ok")
-    out = llm.call_llm_aux([{"role": "system", "content": "s"},
-                            {"role": "user", "content": "u"}], json_mode=True)
+    monkeypatch.setattr(
+        llm, "call_llm", lambda msgs, **kw: calls.append(msgs[0]["content"]) or "ok"
+    )
+    out = llm.call_llm_aux(
+        [{"role": "system", "content": "s"}, {"role": "user", "content": "u"}],
+        json_mode=True,
+    )
     assert out == "ok" and calls == ["s"]
 
 
@@ -694,8 +775,14 @@ def test_call_llm_aux_routes_to_aux_row(monkeypatch):
     _use_test_db(monkeypatch)
     _patch_completion(monkeypatch, content="aux-ok")
     with TestingSessionLocal() as db:
-        db.add(ModelProvider(name="aux小模型", model_name="ollama/qwen3:0.6b",
-                             is_active=False, is_aux=True))
+        db.add(
+            ModelProvider(
+                name="aux小模型",
+                model_name="ollama/qwen3:0.6b",
+                is_active=False,
+                is_aux=True,
+            )
+        )
         db.commit()
     out = llm.call_llm_aux([{"role": "user", "content": "hi"}], max_tokens=100)
     assert out == "aux-ok"
@@ -741,8 +828,7 @@ def test_call_llm_aux_falls_back_to_main_on_failure(monkeypatch, blank):
                 raise RuntimeError("aux down")
             return AIMessage(content="main-ok")
 
-    monkeypatch.setattr(llm, "init_llm",
-                        lambda **kw: FakeModel(kw.get("role", "main")))
+    monkeypatch.setattr(llm, "init_llm", lambda **kw: FakeModel(kw.get("role", "main")))
     out = llm.call_llm_aux([{"role": "user", "content": "u"}], json_mode=True)
     assert out == "main-ok" and roles == ["aux", "main"]
 
