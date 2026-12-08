@@ -27,6 +27,7 @@ import { PRIORITY_COLORS } from "../data/tasks";
 // 档位复用共享组件 / 常量，优先级圆点复用 inbox-todo-prio-item 类族（CSS 单源）
 import WhenPicker from "./WhenPicker";
 import { DURATION_PRESETS } from "./InboxPanel";
+import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
 import "./CopilotPanel.css";
 
 // 面板内消息（后端 AiMessage 的消费子集；发送中的气泡无后端 id 用递增临时键）

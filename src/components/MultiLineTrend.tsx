@@ -4,6 +4,7 @@
 // 浮层 tooltip 显示当日三值。
 import { useEffect, useRef, useState } from "react";
 import { chartVar } from "./StatsCharts";
+import "../styles/charts.css"; // 图表组件共享样式（.multi-line-* 族单源 · 票 08）
 
 type DataPoint = {
   date: string;

@@ -4,6 +4,7 @@
 // （done = --accent 族、defer = --danger 族）。
 import { useEffect, useRef, useState } from "react";
 import { chartRgb, chartVar } from "./StatsCharts";
+import "../styles/charts.css"; // 图表组件共享样式（.habit-heatmap-* 族单源 · 票 08）
 
 type HabitHeatmapProps = {
   data: number[][]; // 7×24 二维数组，[weekday][hour]

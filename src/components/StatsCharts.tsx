@@ -1,7 +1,7 @@
 // 统计页轻量图表：纯 div/flex 自绘 + Canvas 组件共用取色工具，零图表库依赖
 // ——项目风格统一（毛玻璃手作感）且量级极小。配色走 tokens 设计变量。
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import "./StatsCharts.css";
+import "../styles/charts.css"; // 图表组件共享样式（.hbars 族单源 · 票 08）
 
 /** 读设计颜色变量（缺省回落传入值，防变量未注入时图表无色）。Canvas 绘制用。 */
 export const chartVar = (name: string, fallback: string) => {

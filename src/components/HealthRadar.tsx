@@ -2,6 +2,7 @@
 // 颜色走 --accent / --text-secondary 设计变量。
 import { useEffect, useRef } from "react";
 import { chartRgb, chartVar } from "./StatsCharts";
+import "../styles/charts.css"; // 图表组件共享样式（.health-radar 族单源 · 票 08）
 
 type HealthRadarProps = {
   dimensions: {

@@ -23,6 +23,7 @@ import {
   type StatsAskTurn,
   type StatsFactCandidate,
 } from "../lib/api";
+import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
 import "./StatsChatPanel.css";
 
 type Message = {

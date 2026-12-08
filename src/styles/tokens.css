@@ -355,8 +355,10 @@ html[data-theme="dark"] body {
    · data-key-input / data-search（数据接入：密钥框与筛选小舱）
    · copilot-reject-input / copilot-edit-title / copilot-invite-input
      （日程助手建议卡：拒绝理由 / 编辑标题行 / 会前邀请纪要多行）
-   · copilot-input / schedule-quick-add（聊天舱与快捷录入的胶囊壳——
-     高度随内嵌组合件自定，边框/圆角/玻璃底/焦点态同源）
+   · copilot-input / stats-chat-input / schedule-quick-add（日程助手与
+     统计问答两聊天舱 + 快捷录入的胶囊壳——高度随内嵌组合件自定，
+     边框/圆角/玻璃底/焦点态同源；两舱公共规格其余部分在
+     styles/chat-common.css）
    设计语言（与按钮族、.set-select-trigger 同标尺）：玻璃内嵌底 + 细线框
    8 圆角，紧凑 28 高 12.5px；聚焦只换描边色不加投影；亮暗双态全走
    token 自动同步。
@@ -440,6 +442,7 @@ html[data-theme="dark"] body {
 
 /* —— 胶囊壳：聊天舱（44px 含发送钮）与快捷录入头部（42px），圆角 12 —— */
 .copilot-input,
+.stats-chat-input,
 .schedule-quick-add {
   border: 1px solid var(--border);
   border-radius: 12px;
@@ -447,6 +450,7 @@ html[data-theme="dark"] body {
 }
 
 .copilot-input:focus-within,
+.stats-chat-input:focus-within,
 .schedule-quick-add:focus-within {
   border-color: var(--accent-border);
 }

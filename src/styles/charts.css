@@ -1,0 +1,265 @@
+/* 统计页图表组件共享样式（显式共享单源 · 2026-12-08 票 08 归位）
+   ------------------------------------------------------------
+   四个图表组件的类规则单源（类名与规则零变化，仅文件组织）：
+   - .hbars 族：StatsCharts 的 HBars 横条组（迁自 StatsCharts.css，文件已删）
+   - .multi-line-* 族：MultiLineTrend 多维度趋势折线（迁自 ReportsPanel.css）
+   - .health-radar 族：HealthRadar 健康度雷达（迁自 ReportsPanel.css）
+   - .habit-heatmap-* 族：HabitHeatmap 习惯热力图（迁自 ReportsPanel.css）
+   消费方（显式 import 本文件）：StatsCharts / MultiLineTrend / HealthRadar /
+   HabitHeatmap 四组件 tsx；EnergyCurve 自有 EnergyCurve.css 不走本文件。
+   报表侧对图表的布局覆写仍在 ReportsPanel.css（.report-duo >
+   section:first-child .multi-line-trend 高特异度覆写、.report-capturing
+   捕获态 backdrop 关闭），与本文件无同特异度冲突，级联与归位前等价。 */
+
+/* —— HBars 横条组：纯 div/flex 自绘 —— */
+.hbars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.hbar-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 下钻行（HBars onRowClick）：可点 + hover 反馈（label 变 accent、条提亮） */
+.hbar-row.clickable {
+  cursor: pointer;
+}
+
+.hbar-row.clickable:hover .hbar-label {
+  color: var(--accent-deep);
+}
+
+.hbar-row.clickable:hover .hbar-fill {
+  opacity: 1;
+}
+
+.hbar-label {
+  flex-shrink: 0;
+  /* 列宽由组件按组内最长标签动态给定（inline style），贴卡片左缘 */
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-primary);
+  text-align: left;
+}
+
+.hbar-track {
+  flex: 1;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--glass-track);
+  overflow: hidden;
+}
+
+.hbar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  opacity: 0.85;
+}
+
+.hbar-value {
+  flex-shrink: 0;
+  min-width: 38px;
+  font-size: 12px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* —— 多维度折线（MultiLineTrend）—— */
+.multi-line-trend {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.multi-line-trend canvas {
+  display: block;
+  cursor: crosshair;
+}
+
+.multi-line-tooltip {
+  position: absolute;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font-size: 11px;
+  pointer-events: none;
+  transform: translate(-50%, -100%) translateY(-8px);
+  z-index: 10;
+  box-shadow: var(--shadow-pop);
+}
+
+.multi-line-tooltip-date {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-bottom: 4px;
+  text-align: center;
+}
+
+.multi-line-tooltip-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-primary);
+  margin: 2px 0;
+}
+
+.multi-line-tooltip-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.multi-line-tooltip-dot.c1 {
+  background: var(--chart-1);
+}
+
+.multi-line-tooltip-dot.c2 {
+  background: var(--chart-2);
+}
+
+.multi-line-tooltip-dot.c3 {
+  background: var(--chart-3);
+}
+
+.multi-line-legend {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.multi-line-legend-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.multi-line-legend-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.multi-line-legend-dot.c1 {
+  background: var(--chart-1);
+}
+
+.multi-line-legend-dot.c2 {
+  background: var(--chart-2);
+}
+
+.multi-line-legend-dot.c3 {
+  background: var(--chart-3);
+}
+
+/* —— 健康度雷达（HealthRadar）—— */
+.health-radar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.health-radar canvas {
+  display: block;
+}
+
+.health-radar-score {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+}
+
+.health-radar-score-label {
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.health-radar-score-value {
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--accent-deep);
+  line-height: 1;
+}
+
+/* —— 习惯热力图（HabitHeatmap）—— */
+.habit-heatmap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+}
+
+.habit-heatmap canvas {
+  display: block;
+  cursor: crosshair;
+}
+
+.habit-heatmap-tip {
+  position: absolute;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  color: var(--text-primary);
+  pointer-events: none;
+  transform: translate(-50%, -100%) translateY(-6px);
+  z-index: 10;
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}
+
+.habit-heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.habit-heatmap-legend-label {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+/* 图例行前缀说明（替代卡内小标题，减少一层文字） */
+.habit-heatmap-legend-label.lead {
+  margin-right: 8px;
+  color: var(--text-secondary);
+}
+
+.habit-heatmap-legend-bar {
+  width: 80px;
+  height: 8px;
+  border-radius: 4px;
+}
+
+.habit-heatmap-legend-bar.done {
+  background: linear-gradient(to right, var(--accent-softer), var(--accent));
+}
+
+.habit-heatmap-legend-bar.defer {
+  background: linear-gradient(to right, var(--danger-softer), var(--danger));
+}
