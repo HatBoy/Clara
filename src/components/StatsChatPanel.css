@@ -59,43 +59,45 @@
   color: var(--text-secondary);
 }
 
-/* 头部右侧动作组：复盘引导钮 + 折叠钮 */
+/* 头部右侧动作组：折叠钮 */
 .stats-chat-header-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-/* 开始复盘（描边小钮，同 report-gen-btn 描边惯例；active = 复盘中 accent 态） */
-.stats-review-btn {
+/* 复盘模式常驻状态条（mode=review）：消息流与输入框之间的精简模式条——
+   「复盘引导中」+「退出」文字链；非消息不落库（与 facts 确认条短暂同框正确） */
+.stats-review-bar {
   display: flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
-  cursor: pointer;
-  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
-}
-
-.stats-review-btn:hover:not(:disabled) {
-  border-color: var(--accent-border);
-  color: var(--accent-deep);
-}
-
-.stats-review-btn.active {
-  border-color: var(--accent-border);
+  justify-content: space-between;
+  margin: 0 18px 10px;
+  padding: 6px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 10px;
   background: var(--accent-softer);
+}
+
+.stats-review-bar-label {
+  font-size: 12px;
+  font-weight: 500;
   color: var(--accent-deep);
 }
 
-.stats-review-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
+.stats-review-bar-exit {
+  border: none;
+  background: transparent;
+  padding: 2px 4px;
+  font-size: 12px;
+  font-family: inherit;
+  color: var(--text-muted);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.stats-review-bar-exit:hover {
+  color: var(--accent-deep);
 }
 
 /* 复盘沉淀确认条（facts 帧）：feed 与输入框之间的提示卡——确认制不自动落库 */

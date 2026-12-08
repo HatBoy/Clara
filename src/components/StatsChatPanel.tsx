@@ -4,17 +4,14 @@
 // display:none 切换），折叠不丢对话。历史持久化于 stats_messages 表
 // （2026-11-16 真机批七：此前纯内存态切页即清；现挂载拉取、每轮落库、
 // /clear 物理删——随 WebDAV 同步多端一致，对端 /clear 经删除传播生效）。
-// 复盘模式（mode=review）：AI 引导「最满意 → 最大卡点 → 下期改进」
-// 逐项反思，总结轮的沉淀候选经 facts 帧到达，确认条一键落 Tier 2 记忆。
+// 复盘引导会话（mode=review）是「对话上的透镜」而非清屏仪式（2026-12
+// stats-review-inplace 批）：输入「开始复盘」等短语进入——对话原样继承、短语
+// 本身即消息；AI 引导「最满意 → 最大卡点 → 下期改进」逐项反思，总结轮沉淀
+// 候选经 facts 帧到达，确认条一键落 Tier 2 记忆、确认后自动退出。
 // UI 与日程助手（CopilotPanel）同规格统一：面板底/header/feed/气泡/一体胶囊
-// 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact（联想弹层）。
+// 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact /review（联想弹层）。
 import { memo, useEffect, useRef, useState } from "react";
-import {
-  ArrowUp,
-  MessageCircle,
-  NotebookPen,
-  PanelRightClose,
-} from "lucide-react";
+import { ArrowUp, MessageCircle, PanelRightClose } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -34,16 +31,19 @@ type Message = {
 };
 
 const WELCOME =
-  "你好！我是统计复盘助手，已加载当前范围的数据、你的记忆画像与最近报告结论。\n\n可以问我：\n- **完成情况**怎么样\n- **时间**都花在哪了\n- 哪些**习惯**值得调整\n- **负载**是否健康\n\n或点右上「**开始复盘**」进入 AI 引导复盘。输入 `/` 查看可用命令。";
+  "你好！我是统计复盘助手，已加载当前范围的数据、你的记忆画像与最近报告结论。\n\n可以问我：\n- **完成情况**怎么样\n- **时间**都花在哪了\n- 哪些**习惯**值得调整\n- **负载**是否健康\n\n或输入「**开始复盘**」进入 AI 引导复盘。输入 `/` 查看可用命令。";
 
-const WELCOME_REVIEW =
-  "进入复盘引导——我会围绕「本期最满意的一件事 → 最大卡点 → 下期想改进什么」逐项和你聊聊（每轮一问，会用数据呼应你的回答），结束后可把反思结论沉淀为长期记忆。";
+/** 复盘短语白名单（trim 后全等精确匹配，非子串/正则——含「复盘」的普通提问零误触）：
+ *  进入集仅普通问答态生效（复盘中再发由 LLM 自然回应）、退出集仅复盘态生效（对称） */
+const REVIEW_ENTER = new Set(["开始复盘", "复盘模式"]);
+const REVIEW_EXIT = new Set(["退出复盘", "结束复盘"]);
 
 /** 斜杠命令（与日程助手同款交互形态；历史仅携带尾部 6 条入上下文，/compact 诚实提示） */
 const COMMANDS: { name: string; desc: string }[] = [
   { name: "/clear", desc: "清空当前对话（多端同步）" },
   { name: "/stop", desc: "停止生成" },
   { name: "/compact", desc: "压缩上下文（统计问答仅携带最近几条，无需压缩）" },
+  { name: "/review", desc: "进入 / 退出复盘引导" },
 ];
 
 function StatsChatPanel({
@@ -126,23 +126,25 @@ function StatsChatPanel({
             "统计问答不保留历史记录（每轮仅携带最近几条对话），无需压缩。",
         },
       ]);
+    } else if (name === "/review") {
+      // 复盘引导 toggle：未复盘进入（同短语语义——AI 首轮引导回应即开场）、
+      // 复盘中退出（静默切模式）
+      if (reviewMode) {
+        setReviewMode(false);
+      } else {
+        setReviewMode(true);
+        send("开始复盘", "review");
+      }
     }
   };
 
-  /** 发送核心：question 已定形（handleSend 走输入框、startReview 走预设开场）；
-   *  base 覆盖历史来源（复盘开场用空历史，不吃 setState 前的旧消息闭包）。 */
-  const send = async (
-    question: string,
-    mode: "ask" | "review",
-    base?: Message[],
-  ) => {
+  /** 发送核心：question 已定形（handleSend 统一分派——普通消息与复盘短语同路）；
+   *  复盘继承语义：进/出均不清空消息流，历史照常携带尾部若干轮。 */
+  const send = async (question: string, mode: "ask" | "review") => {
     setIsStreaming(true);
     // 请求历史 = 已有消息尾部若干轮（排除欢迎语与本次占位）
-    const history: StatsAskTurn[] = (base ?? messages)
-      .filter(
-        (m) =>
-          m.content && m.content !== WELCOME && m.content !== WELCOME_REVIEW,
-      )
+    const history: StatsAskTurn[] = messages
+      .filter((m) => m.content && m.content !== WELCOME)
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content }));
     setMessages((prev) => [
@@ -225,7 +227,7 @@ function StatsChatPanel({
     const question = input.trim();
     if (!question || isStreaming) return;
 
-    // 斜杠命令优先（单匹配直接执行）
+    // 分派顺序：斜杠命令（既有）→ 复盘短语白名单 → 普通发送
     if (question.startsWith("/")) {
       const hit = COMMANDS.find((c) => c.name === question);
       if (hit) {
@@ -233,24 +235,26 @@ function StatsChatPanel({
         return;
       }
     }
+    if (!reviewMode && REVIEW_ENTER.has(question)) {
+      // 短语即消息：可见气泡、落库、进尾部 history——AI 首轮引导回应即开场
+      setInput("");
+      setReviewMode(true);
+      send(question, "review");
+      return;
+    }
+    if (reviewMode && REVIEW_EXIT.has(question)) {
+      // 命令非消息：静默切模式，零 LLM 调用、零清屏
+      setInput("");
+      setReviewMode(false);
+      return;
+    }
 
     setInput("");
     send(question, reviewMode ? "review" : "ask");
   };
 
-  /** 开始/退出复盘引导：进入即清屏发预设开场（空历史）；复盘中再点退出回普通问答 */
-  const toggleReview = () => {
-    if (isStreaming) return;
-    setPendingFacts(null);
-    if (reviewMode) {
-      setReviewMode(false);
-      setMessages([{ role: "assistant", content: WELCOME }]);
-      return;
-    }
-    setReviewMode(true);
-    setMessages([{ role: "assistant", content: WELCOME_REVIEW }]);
-    send("开始复盘", "review", []);
-  };
+  /** 退出复盘引导（状态条「退出」链）：静默切模式——零 LLM 调用、零清屏 */
+  const exitReview = () => setReviewMode(false);
 
   /** 沉淀确认：逐条落 Tier 2（后端同主题同结论印证不堆行），失败静默计成功数 */
   const saveFacts = async () => {
@@ -267,6 +271,7 @@ function StatsChatPanel({
     }
     setFactSaving(false);
     setPendingFacts(null);
+    setReviewMode(false); // 自动收尾：确认即复盘终点（沉淀回执保留）
     setMessages((prev) => [
       ...prev,
       {
@@ -309,20 +314,6 @@ function StatsChatPanel({
         <div className="stats-chat-header-actions">
           <button
             type="button"
-            className={`stats-review-btn${reviewMode ? " active" : ""}`}
-            onClick={toggleReview}
-            disabled={isStreaming}
-            title={
-              reviewMode
-                ? "退出复盘引导"
-                : "AI 引导复盘：最满意的一件事 / 最大卡点 / 下期想改进什么"
-            }
-          >
-            <NotebookPen size={14} strokeWidth={2} />
-            <span>{reviewMode ? "复盘中" : "开始复盘"}</span>
-          </button>
-          <button
-            type="button"
             className="stats-chat-close-btn"
             onClick={onCollapse}
             aria-label="折叠统计问答面板"
@@ -360,6 +351,22 @@ function StatsChatPanel({
         <div ref={messagesEndRef} />
       </div>
 
+      {/* 复盘模式常驻状态条（mode=review）：钉在消息流与输入框之间——模式可见性
+          与一键退出；非消息（不进组件消息状态、不落库、不进 history 过滤），
+          facts 确认条处理完前两者短暂同框属正确状态（确认即复盘收尾） */}
+      {reviewMode && (
+        <div className="stats-review-bar">
+          <span className="stats-review-bar-label">复盘引导中</span>
+          <button
+            type="button"
+            className="stats-review-bar-exit"
+            onClick={exitReview}
+          >
+            退出
+          </button>
+        </div>
+      )}
+
       {/* 复盘总结轮的沉淀候选确认条（facts 帧；确认制——不自动落库） */}
       {pendingFacts && pendingFacts.length > 0 && (
         <div className="stats-facts-bar">
@@ -381,7 +388,10 @@ function StatsChatPanel({
             <button
               type="button"
               className="stats-facts-skip"
-              onClick={() => setPendingFacts(null)}
+              onClick={() => {
+                setPendingFacts(null);
+                setReviewMode(false); // 自动收尾：忽略同样是复盘终点
+              }}
             >
               忽略
             </button>
@@ -410,7 +420,7 @@ function StatsChatPanel({
             className="stats-input-text"
             placeholder={
               reviewMode
-                ? "复盘进行中——按 AI 引导逐项回答…"
+                ? "按 AI 引导逐项回答…（输入「退出复盘」结束）"
                 : `问我关于近 ${days} 天数据的问题…（/ 查看命令）`
             }
             value={input}
