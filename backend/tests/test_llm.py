@@ -538,6 +538,12 @@ def test_thinking_params_small_max_tokens_skipped():
     assert llm._thinking_params("deepseek/deepseek-reasoner", True, 800) == {
         "extra_body": {"thinking": {"type": "disabled"}}
     }
+    # 2026-12-08 压缩空正文真机批：DeepSeek 2026 线（flash/v4-pro）全族默认思考
+    # 且与正文共享 max_tokens——compact 的 900 预算被思考全吃、正文 0 字
+    # （CompactPartialError 每轮重试的根因），族级匹配后小调用显式压掉。
+    assert llm._thinking_params("deepseek/deepseek-flash", True, 900) == {
+        "extra_body": {"thinking": {"type": "disabled"}}
+    }
 
 
 def test_call_llm_stream_filters_leading_think_inline(monkeypatch):
@@ -621,7 +627,9 @@ def test_call_llm_stream_plain_steady_frames_stay_incremental(monkeypatch):
 def test_thinking_params_zero_thinking_branches_press_qwen_default():
     # thinking_mode=False / 小 max_tokens 两分支都显式压 qwen 族平台默认思考
     # （2026-10-26：不传≠关——平台默认开思考时照样思考，qa/smalltalk 流式首字
-    # 延迟根因）；其余协议族默认不思考维持空 dict
+    # 延迟根因）；deepseek 族级压思考（2026-12-08：deepseek-chat 负例退役——该
+    # 模型已下线，2026 线 flash/v4-pro 真机探针全默认思考且接受 disabled）；
+    # 其余协议族默认不思考维持空 dict
     for kw in (
         {"thinking": False, "max_tokens": None},
         {"thinking": True, "max_tokens": 2000},
@@ -629,7 +637,10 @@ def test_thinking_params_zero_thinking_branches_press_qwen_default():
         assert llm._thinking_params("qwen/qwen3-max", **kw) == {
             "extra_body": {"enable_thinking": False}
         }
-        assert llm._thinking_params("deepseek/deepseek-chat", **kw) == {}
+        assert llm._thinking_params("deepseek/deepseek-flash", **kw) == {
+            "extra_body": {"thinking": {"type": "disabled"}}
+        }
+        assert llm._thinking_params("openai/gpt-4o-mini", **kw) == {}
 
 
 def test_timeout_tiers_by_max_tokens():
@@ -792,18 +803,22 @@ def test_call_llm_aux_routes_to_aux_row(monkeypatch):
 
 
 def test_no_thinking_covers_reasoning_model_families():
-    """DeepSeek reasoner / OpenAI o 系列与 gpt-5 / Gemini 2.5 / Grok 3-4 默认思考
-    且与正文共享 max_tokens（2026-11-16 优化批 2）——小调用须显式压掉。"""
+    """DeepSeek 全族 / OpenAI o 系列与 gpt-5 / Gemini 2.5 / Grok 3-4 默认思考
+    且与正文共享 max_tokens（2026-11-16 优化批 2 增族；2026-12-08 DeepSeek 按
+    名收窄放宽为族级——2026 官方线 flash/v4-pro 真机探针全默认思考且接受
+    disabled）——小调用须显式压掉。"""
     disabled = {"extra_body": {"thinking": {"type": "disabled"}}}
     assert llm._no_thinking("deepseek/deepseek-reasoner") == disabled
+    assert llm._no_thinking("deepseek/deepseek-flash") == disabled
+    assert llm._no_thinking("deepseek/deepseek-v4-pro") == disabled
     assert llm._no_thinking("gemini/gemini-2.5-flash") == disabled
     minimal = {"reasoning_effort": "minimal"}
     assert llm._no_thinking("openai/o3-mini") == minimal
     assert llm._no_thinking("openai/gpt-5") == minimal
     assert llm._no_thinking("xai/grok-3-mini") == minimal
-    # 普通对话族不误伤
+    # 普通对话族不误伤；anthropic/ollama 宿主形态不吃 extra_body 不算 deepseek 族
     assert llm._no_thinking("openai/gpt-4o-mini") == {}
-    assert llm._no_thinking("deepseek/deepseek-chat") == {}
+    assert llm._no_thinking("ollama/deepseek-r1") == {}
 
 
 @pytest.mark.parametrize("blank", [True, False])

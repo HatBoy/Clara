@@ -165,11 +165,18 @@ def _is_glm_model(model: str) -> bool:
     return "glm" in model.lower()
 
 
-def _is_deepseek_reasoner(model: str) -> bool:
-    """DeepSeek 推理族（reasoner / r1）：默认思考且无法完全关闭，但 litellm 会把
-    reasoning_effort 透传为低思考档；小调用至少避免思考吃光 max_tokens。"""
-    name = model.lower()
-    return "deepseek" in name and ("reasoner" in name or "r1" in name)
+def _is_deepseek_thinking(model: str) -> bool:
+    """DeepSeek 全族默认思考（2026-12-08 族级放宽，压缩空正文真机批）：官方
+    2026 线（GET /models 实测 deepseek-flash / deepseek-v4-pro）平台默认开思考
+    且思考与正文共享 max_tokens——compact 的 900 预算被思考全吃、正文 0 字
+    （CompactPartialError 每轮重试的根因）；「不传参数 ≠ 关闭」与 glm/qwen
+    同型。关闭参数 extra_body.thinking.type=disabled 全线接受（真机探针验证）。
+    旧口径只认 reasoner/r1 名单（2026-11-16 优化批 2），漏掉 2026 新线，故改
+    族级匹配；anthropic/ollama 宿主形态不吃 extra_body，先排除（同 _is_glm_model）。"""
+    prefix = model.split("/", 1)[0]
+    if prefix in _BUDGET_THINKING_PREFIXES or prefix in _THINKING_THINK_PREFIXES:
+        return False
+    return "deepseek" in model.lower()
 
 
 def _is_openai_reasoning(model: str) -> bool:
@@ -201,17 +208,18 @@ def _no_thinking(model: str) -> dict:
     供"明确不该思考"的三种调用统一走：json_mode 短路 / 用户关 thinking_mode /
     小 max_tokens 闸。
 
-    2026-11-16 优化批 2 扩族：DeepSeek reasoner / OpenAI o 系列与 gpt-5 /
+    2026-11-16 优化批 2 扩族：DeepSeek / OpenAI o 系列与 gpt-5 /
     Gemini 2.5 / Grok 3-4 同样默认思考且与正文共享 max_tokens——此前只覆盖
     qwen/glm，这些小调用会出现空 content/半截 JSON。做法按各家 litellm 参数：
-    - extra_body.thinking.type=disabled（DeepSeek/Gemini 的 OpenAI 兼容形态）
+    - extra_body.thinking.type=disabled（DeepSeek/Gemini 的 OpenAI 兼容形态；
+      DeepSeek 2026-12-08 由 reasoner/r1 名单放宽为族级匹配，见 _is_deepseek_thinking）
     - reasoning_effort=minimal（OpenAI o/gpt-5、xai 的统一下压档）
     provider 不认时由 model_kwargs 里的 drop_params=True 静默丢弃。"""
     if _is_qwen_model(model):
         return {"extra_body": {"enable_thinking": False}}
     if _is_glm_model(model):
         return {"extra_body": {"thinking": {"type": "disabled"}}}
-    if _is_deepseek_reasoner(model) or _is_gemini_thinking(model):
+    if _is_deepseek_thinking(model) or _is_gemini_thinking(model):
         return {"extra_body": {"thinking": {"type": "disabled"}}}
     if _is_openai_reasoning(model) or _is_xai_reasoning(model):
         return {"reasoning_effort": "minimal"}
