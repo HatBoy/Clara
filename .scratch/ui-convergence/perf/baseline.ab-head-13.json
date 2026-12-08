@@ -1,0 +1,971 @@
+{
+  "meta": {
+    "generatedAt": "2026/12/9 00:58:40",
+    "node": "v25.4.0",
+    "chromium": "159.0.8154.6",
+    "cpu": "12th Gen Intel(R) Core(TM) i5-12600KF",
+    "seed": {
+      "scheduled": 255,
+      "inbox": 15,
+      "projects": 2
+    }
+  },
+  "runs": [
+    {
+      "run": 1,
+      "scenarios": {
+        "s1": {
+          "windows": [
+            {
+              "label": "s1-task-commit",
+              "react": {
+                "commits": 5,
+                "components": 87,
+                "perCommitMax": 43,
+                "hosts": 205,
+                "byName": {
+                  "Anonymous": 22,
+                  "ErrorBoundary": 5,
+                  "App": 5,
+                  "Sidebar": 5,
+                  "ScheduleCanvas": 5,
+                  "CopilotPanel": 5,
+                  "StatsChatPanel": 5,
+                  "ReminderToast": 5,
+                  "QuickAdd": 5,
+                  "Plus": 5,
+                  "CornerDownLeft": 4,
+                  "ConfirmPopover": 2
+                }
+              },
+              "chrome": {
+                "paint": 13,
+                "layout": 5,
+                "style": 7,
+                "layerize": 6,
+                "tasks": 80,
+                "taskTotalMs": 31,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 83,
+            "FunctionCall": 25,
+            "EventDispatch": 13,
+            "Paint": 13,
+            "UserTiming::Measure": 9,
+            "UpdateLayoutTree": 7,
+            "PrePaint": 6,
+            "Layerize": 6,
+            "Commit": 6,
+            "UpdateLayer": 6,
+            "Layout": 5,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": 4,
+            "HitTest": 2,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 2,
+            "MinorGC": 2,
+            "V8.GC_HEAP_PROLOGUE": 2,
+            "V8.GC_SCAVENGER": 2,
+            "V8.GC_SCAVENGER_SCAVENGE": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY": 2,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_ROOTS": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS": 2,
+            "ClearWeaknessProcessor start": 2,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_FINALIZE": 2,
+            "V8.GC_SCAVENGER_FREE_REMEMBERED_SET": 2,
+            "V8.GC_HEAP_EPILOGUE_SAFEPOINT": 2,
+            "V8.GC_HEAP_EPILOGUE": 2
+          }
+        },
+        "s2": {
+          "windows": [
+            {
+              "label": "s2-week-r1",
+              "react": {
+                "commits": 2,
+                "components": 93,
+                "perCommitMax": 86,
+                "hosts": 446,
+                "byName": {
+                  "Anonymous": 39,
+                  "Clock": 35,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1
+                }
+              },
+              "chrome": {
+                "paint": 77,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 251,
+                "taskTotalMs": 116,
+                "borderTasks": 0,
+                "longTasks": 1,
+                "longTotalMs": 56,
+                "longMaxMs": 56
+              }
+            },
+            {
+              "label": "s2-month-r1",
+              "react": {
+                "commits": 2,
+                "components": 23,
+                "perCommitMax": 16,
+                "hosts": 1033,
+                "byName": {
+                  "Anonymous": 4,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1,
+                  "ChevronRight": 1
+                }
+              },
+              "chrome": {
+                "paint": 338,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 43,
+                "taskTotalMs": 197.5,
+                "borderTasks": 0,
+                "longTasks": 2,
+                "longTotalMs": 185.8,
+                "longMaxMs": 112.2
+              }
+            },
+            {
+              "label": "s2-day-r1",
+              "react": {
+                "commits": 2,
+                "components": 35,
+                "perCommitMax": 28,
+                "hosts": 135,
+                "byName": {
+                  "Anonymous": 10,
+                  "Clock": 5,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "Coffee": 1,
+                  "QuickAdd": 1,
+                  "Plus": 1
+                }
+              },
+              "chrome": {
+                "paint": 39,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 46,
+                "taskTotalMs": 24.8,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            },
+            {
+              "label": "s2-week-r2",
+              "react": {
+                "commits": 2,
+                "components": 93,
+                "perCommitMax": 86,
+                "hosts": 446,
+                "byName": {
+                  "Anonymous": 39,
+                  "Clock": 35,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1
+                }
+              },
+              "chrome": {
+                "paint": 77,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 46,
+                "taskTotalMs": 90.7,
+                "borderTasks": 0,
+                "longTasks": 1,
+                "longTotalMs": 51.7,
+                "longMaxMs": 51.7
+              }
+            },
+            {
+              "label": "s2-month-r2",
+              "react": {
+                "commits": 2,
+                "components": 23,
+                "perCommitMax": 16,
+                "hosts": 1033,
+                "byName": {
+                  "Anonymous": 4,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1,
+                  "ChevronRight": 1
+                }
+              },
+              "chrome": {
+                "paint": 338,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 44,
+                "taskTotalMs": 185,
+                "borderTasks": 0,
+                "longTasks": 2,
+                "longTotalMs": 175.1,
+                "longMaxMs": 97.9
+              }
+            },
+            {
+              "label": "s2-day-r2",
+              "react": {
+                "commits": 2,
+                "components": 35,
+                "perCommitMax": 28,
+                "hosts": 135,
+                "byName": {
+                  "Anonymous": 10,
+                  "Clock": 5,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "Coffee": 1,
+                  "QuickAdd": 1,
+                  "Plus": 1
+                }
+              },
+              "chrome": {
+                "paint": 39,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 45,
+                "taskTotalMs": 29.3,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "Paint": 908,
+            "RunTask": 487,
+            "FunctionCall": 276,
+            "EventDispatch": 120,
+            "UserTiming::Measure": 110,
+            "PrePaint": 90,
+            "HitTest": 65,
+            "UpdateLayer": 64,
+            "V8.GC_MC_INCREMENTAL": 54,
+            "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING": 53,
+            "Major concurrent marking rescheduled": 40,
+            "UpdateLayoutTree": 24,
+            "Layerize": 18,
+            "Commit": 18,
+            "FireAnimationFrame": 12,
+            "Layout": 6,
+            "Responsiveness.Renderer.UserInteraction": 6,
+            "ClearStringTableJob started": 6,
+            "V8.GC_TIME_TO_SAFEPOINT": 5,
+            "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING": 5,
+            "V8.GC_MC_MARK_EMBEDDER_TRACING": 5,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 4,
+            "V8.GC_HEAP_PROLOGUE": 4,
+            "V8.GC_HEAP_PROLOGUE_SAFEPOINT": 4,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": 4,
+            "V8.GC_HEAP_EPILOGUE_SAFEPOINT": 4,
+            "V8.GC_HEAP_EPILOGUE": 4,
+            "V8.GC_HEAP_EXTERNAL_EPILOGUE": 4,
+            "V8.GC_MC_SWEEP": 4,
+            "MinorGC": 3
+          }
+        },
+        "s3": {
+          "windows": [
+            {
+              "label": "s3-nowline",
+              "react": {
+                "commits": 1,
+                "components": 8,
+                "perCommitMax": 8,
+                "hosts": 12,
+                "byName": {
+                  "ErrorBoundary": 1,
+                  "App": 1,
+                  "Sidebar": 1,
+                  "ScheduleCanvas": 1,
+                  "CopilotPanel": 1,
+                  "StatsChatPanel": 1,
+                  "ReminderToast": 1,
+                  "NowLine": 1
+                }
+              },
+              "chrome": {
+                "paint": 1,
+                "layout": 1,
+                "style": 1,
+                "layerize": 1529,
+                "tasks": 3204,
+                "taskTotalMs": 745.9,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 3207,
+            "FunctionCall": 1567,
+            "PrePaint": 1561,
+            "FireAnimationFrame": 1560,
+            "Commit": 1560,
+            "Layerize": 1529,
+            "HitTest": 27,
+            "TimerFire": 3,
+            "UserTiming::Measure": 1,
+            "UpdateLayoutTree": 1,
+            "Layout": 1,
+            "Paint": 1
+          }
+        },
+        "s4": {
+          "windows": [
+            {
+              "label": "s4-stats-stream",
+              "react": {
+                "commits": 34,
+                "components": 477,
+                "perCommitMax": 15,
+                "hosts": 1536,
+                "byName": {
+                  "Anonymous": 102,
+                  "Markdown": 35,
+                  "ErrorBoundary": 34,
+                  "App": 34,
+                  "Sidebar": 34,
+                  "ScheduleCanvas": 34,
+                  "CopilotPanel": 34,
+                  "StatsChatPanel": 34,
+                  "ReminderToast": 34,
+                  "ArrowUp": 34,
+                  "PanelRightClose": 34,
+                  "MessageCircle": 34
+                }
+              },
+              "chrome": {
+                "paint": 103,
+                "layout": 34,
+                "style": 174,
+                "layerize": 159,
+                "tasks": 1458,
+                "taskTotalMs": 470.1,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            },
+            {
+              "label": "s4-stats-stream-hifreq",
+              "react": {
+                "commits": 84,
+                "components": 1177,
+                "perCommitMax": 15,
+                "hosts": 3786,
+                "byName": {
+                  "Anonymous": 252,
+                  "Markdown": 85,
+                  "ErrorBoundary": 84,
+                  "App": 84,
+                  "Sidebar": 84,
+                  "ScheduleCanvas": 84,
+                  "CopilotPanel": 84,
+                  "StatsChatPanel": 84,
+                  "ReminderToast": 84,
+                  "ArrowUp": 84,
+                  "PanelRightClose": 84,
+                  "MessageCircle": 84
+                }
+              },
+              "chrome": {
+                "paint": 255,
+                "layout": 85,
+                "style": 102,
+                "layerize": 93,
+                "tasks": 1232,
+                "taskTotalMs": 599.5,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 2813,
+            "FunctionCall": 1208,
+            "PrePaint": 416,
+            "Paint": 368,
+            "FireAnimationFrame": 361,
+            "UpdateLayoutTree": 292,
+            "Commit": 264,
+            "Layerize": 259,
+            "UserTiming::Measure": 243,
+            "UpdateLayer": 242,
+            "TimerFire": 182,
+            "HitTest": 150,
+            "EventDispatch": 123,
+            "Layout": 123,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": 26,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 20,
+            "MinorGC": 20,
+            "V8.GC_SCAVENGER": 20,
+            "V8.GC_SCAVENGER_SCAVENGE": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY": 20,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_ROOTS": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS": 20,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_FINALIZE": 20,
+            "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED": 20,
+            "V8.GC_SCAVENGER_FREE_REMEMBERED_SET": 20,
+            "V8.GC_HEAP_EPILOGUE_SAFEPOINT": 20
+          }
+        }
+      },
+      "wallMs": 113597
+    },
+    {
+      "run": 2,
+      "scenarios": {
+        "s1": {
+          "windows": [
+            {
+              "label": "s1-task-commit",
+              "react": {
+                "commits": 5,
+                "components": 87,
+                "perCommitMax": 43,
+                "hosts": 205,
+                "byName": {
+                  "Anonymous": 22,
+                  "ErrorBoundary": 5,
+                  "App": 5,
+                  "Sidebar": 5,
+                  "ScheduleCanvas": 5,
+                  "CopilotPanel": 5,
+                  "StatsChatPanel": 5,
+                  "ReminderToast": 5,
+                  "QuickAdd": 5,
+                  "Plus": 5,
+                  "CornerDownLeft": 4,
+                  "ConfirmPopover": 2
+                }
+              },
+              "chrome": {
+                "paint": 13,
+                "layout": 5,
+                "style": 7,
+                "layerize": 7,
+                "tasks": 85,
+                "taskTotalMs": 33.4,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 88,
+            "FunctionCall": 27,
+            "EventDispatch": 14,
+            "Paint": 13,
+            "UserTiming::Measure": 9,
+            "UpdateLayoutTree": 7,
+            "PrePaint": 7,
+            "Layerize": 7,
+            "Commit": 7,
+            "UpdateLayer": 6,
+            "Layout": 5,
+            "HitTest": 2,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 2,
+            "MinorGC": 2,
+            "V8.GC_HEAP_PROLOGUE": 2,
+            "V8.GC_SCAVENGER": 2,
+            "V8.GC_HEAP_PROLOGUE_SAFEPOINT": 2,
+            "V8.GC_SCAVENGER_SCAVENGE": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY": 2,
+            "ComputeWeaknessProcessor start": 2,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_ROOTS": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS": 2,
+            "ClearWeaknessProcessor start": 2,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_FINALIZE": 2,
+            "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED": 2,
+            "V8.GC_SCAVENGER_FREE_REMEMBERED_SET": 2
+          }
+        },
+        "s2": {
+          "windows": [
+            {
+              "label": "s2-week-r1",
+              "react": {
+                "commits": 2,
+                "components": 93,
+                "perCommitMax": 86,
+                "hosts": 446,
+                "byName": {
+                  "Anonymous": 39,
+                  "Clock": 35,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1
+                }
+              },
+              "chrome": {
+                "paint": 77,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 265,
+                "taskTotalMs": 126.8,
+                "borderTasks": 1,
+                "longTasks": 1,
+                "longTotalMs": 55.3,
+                "longMaxMs": 55.3
+              }
+            },
+            {
+              "label": "s2-month-r1",
+              "react": {
+                "commits": 2,
+                "components": 23,
+                "perCommitMax": 16,
+                "hosts": 1033,
+                "byName": {
+                  "Anonymous": 4,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1,
+                  "ChevronRight": 1
+                }
+              },
+              "chrome": {
+                "paint": 338,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 44,
+                "taskTotalMs": 195.9,
+                "borderTasks": 0,
+                "longTasks": 2,
+                "longTotalMs": 179.5,
+                "longMaxMs": 105.2
+              }
+            },
+            {
+              "label": "s2-day-r1",
+              "react": {
+                "commits": 2,
+                "components": 35,
+                "perCommitMax": 28,
+                "hosts": 135,
+                "byName": {
+                  "Anonymous": 10,
+                  "Clock": 5,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "Coffee": 1,
+                  "QuickAdd": 1,
+                  "Plus": 1
+                }
+              },
+              "chrome": {
+                "paint": 39,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 46,
+                "taskTotalMs": 26.9,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            },
+            {
+              "label": "s2-week-r2",
+              "react": {
+                "commits": 2,
+                "components": 93,
+                "perCommitMax": 86,
+                "hosts": 446,
+                "byName": {
+                  "Anonymous": 39,
+                  "Clock": 35,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1
+                }
+              },
+              "chrome": {
+                "paint": 77,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 47,
+                "taskTotalMs": 97.5,
+                "borderTasks": 0,
+                "longTasks": 1,
+                "longTotalMs": 52.5,
+                "longMaxMs": 52.5
+              }
+            },
+            {
+              "label": "s2-month-r2",
+              "react": {
+                "commits": 2,
+                "components": 23,
+                "perCommitMax": 16,
+                "hosts": 1033,
+                "byName": {
+                  "Anonymous": 4,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "QuickAdd": 1,
+                  "Plus": 1,
+                  "CornerDownLeft": 1,
+                  "ChevronRight": 1
+                }
+              },
+              "chrome": {
+                "paint": 338,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 45,
+                "taskTotalMs": 191.9,
+                "borderTasks": 0,
+                "longTasks": 2,
+                "longTotalMs": 174.1,
+                "longMaxMs": 97.8
+              }
+            },
+            {
+              "label": "s2-day-r2",
+              "react": {
+                "commits": 2,
+                "components": 35,
+                "perCommitMax": 28,
+                "hosts": 135,
+                "byName": {
+                  "Anonymous": 10,
+                  "Clock": 5,
+                  "ErrorBoundary": 2,
+                  "App": 2,
+                  "Sidebar": 2,
+                  "ScheduleCanvas": 2,
+                  "CopilotPanel": 2,
+                  "StatsChatPanel": 2,
+                  "ReminderToast": 2,
+                  "Coffee": 1,
+                  "QuickAdd": 1,
+                  "Plus": 1
+                }
+              },
+              "chrome": {
+                "paint": 39,
+                "layout": 1,
+                "style": 4,
+                "layerize": 3,
+                "tasks": 44,
+                "taskTotalMs": 37.7,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "Paint": 908,
+            "RunTask": 502,
+            "FunctionCall": 276,
+            "EventDispatch": 120,
+            "UserTiming::Measure": 108,
+            "PrePaint": 90,
+            "V8.GC_MC_INCREMENTAL": 66,
+            "HitTest": 65,
+            "UpdateLayer": 65,
+            "V8.GC_MC_INCREMENTAL_EMBEDDER_TRACING": 65,
+            "Major concurrent marking rescheduled": 55,
+            "UpdateLayoutTree": 24,
+            "Layerize": 18,
+            "Commit": 18,
+            "FireAnimationFrame": 12,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": 9,
+            "V8.GC_MC_MARK_WEAK_CLOSURE_EPHEMERON_MARKING": 7,
+            "V8.GC_MC_MARK_EMBEDDER_TRACING": 7,
+            "Layout": 6,
+            "Responsiveness.Renderer.UserInteraction": 6,
+            "V8.GC_TIME_TO_SAFEPOINT": 5,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 4,
+            "V8.GC_HEAP_PROLOGUE": 4,
+            "V8.GC_HEAP_PROLOGUE_SAFEPOINT": 4,
+            "V8.GC_HEAP_EPILOGUE_SAFEPOINT": 4,
+            "V8.GC_HEAP_EPILOGUE": 4,
+            "V8.GC_HEAP_EXTERNAL_EPILOGUE": 4,
+            "V8.GC_MC_SWEEP": 4,
+            "MinorGC": 3,
+            "V8.GC_SCAVENGER": 3
+          }
+        },
+        "s3": {
+          "windows": [
+            {
+              "label": "s3-nowline",
+              "react": {
+                "commits": 1,
+                "components": 8,
+                "perCommitMax": 8,
+                "hosts": 12,
+                "byName": {
+                  "ErrorBoundary": 1,
+                  "App": 1,
+                  "Sidebar": 1,
+                  "ScheduleCanvas": 1,
+                  "CopilotPanel": 1,
+                  "StatsChatPanel": 1,
+                  "ReminderToast": 1,
+                  "NowLine": 1
+                }
+              },
+              "chrome": {
+                "paint": 1,
+                "layout": 1,
+                "style": 1,
+                "layerize": 1521,
+                "tasks": 3205,
+                "taskTotalMs": 765.1,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 3208,
+            "FunctionCall": 1567,
+            "PrePaint": 1561,
+            "FireAnimationFrame": 1560,
+            "Commit": 1560,
+            "Layerize": 1521,
+            "HitTest": 27,
+            "TimerFire": 3,
+            "UserTiming::Measure": 1,
+            "UpdateLayoutTree": 1,
+            "Layout": 1,
+            "Paint": 1
+          }
+        },
+        "s4": {
+          "windows": [
+            {
+              "label": "s4-stats-stream",
+              "react": {
+                "commits": 34,
+                "components": 477,
+                "perCommitMax": 15,
+                "hosts": 1536,
+                "byName": {
+                  "Anonymous": 102,
+                  "Markdown": 35,
+                  "ErrorBoundary": 34,
+                  "App": 34,
+                  "Sidebar": 34,
+                  "ScheduleCanvas": 34,
+                  "CopilotPanel": 34,
+                  "StatsChatPanel": 34,
+                  "ReminderToast": 34,
+                  "ArrowUp": 34,
+                  "PanelRightClose": 34,
+                  "MessageCircle": 34
+                }
+              },
+              "chrome": {
+                "paint": 103,
+                "layout": 34,
+                "style": 173,
+                "layerize": 160,
+                "tasks": 1453,
+                "taskTotalMs": 424,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            },
+            {
+              "label": "s4-stats-stream-hifreq",
+              "react": {
+                "commits": 100,
+                "components": 1401,
+                "perCommitMax": 15,
+                "hosts": 4506,
+                "byName": {
+                  "Anonymous": 300,
+                  "Markdown": 101,
+                  "ErrorBoundary": 100,
+                  "App": 100,
+                  "Sidebar": 100,
+                  "ScheduleCanvas": 100,
+                  "CopilotPanel": 100,
+                  "StatsChatPanel": 100,
+                  "ReminderToast": 100,
+                  "ArrowUp": 100,
+                  "PanelRightClose": 100,
+                  "MessageCircle": 100
+                }
+              },
+              "chrome": {
+                "paint": 302,
+                "layout": 101,
+                "style": 121,
+                "layerize": 111,
+                "tasks": 1427,
+                "taskTotalMs": 640,
+                "borderTasks": 0,
+                "longTasks": 0,
+                "longTotalMs": 0,
+                "longMaxMs": 0
+              }
+            }
+          ],
+          "histogram": {
+            "RunTask": 3028,
+            "FunctionCall": 1306,
+            "PrePaint": 452,
+            "Paint": 417,
+            "FireAnimationFrame": 395,
+            "UpdateLayoutTree": 313,
+            "Commit": 285,
+            "Layerize": 282,
+            "UpdateLayer": 278,
+            "UserTiming::Measure": 276,
+            "TimerFire": 182,
+            "HitTest": 165,
+            "Layout": 139,
+            "EventDispatch": 123,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL": 30,
+            "V8.GC_HEAP_EXTERNAL_PROLOGUE": 22,
+            "MinorGC": 22,
+            "V8.GC_SCAVENGER": 22,
+            "V8.GC_SCAVENGER_SCAVENGE": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_IDENTIFY": 22,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_COMPUTE_WEAKNESS_PARALLEL": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_COLLECT_OLD_TO_NEW_PAGES": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_PARALLEL_PHASE": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_ROOTS": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_WEAK_GLOBAL_HANDLES_PROCESS": 22,
+            "V8.GC_SCAVENGER_TRACED_HANDLES_RESET_PARALLEL": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_FINALIZE": 22,
+            "V8.GC_SCAVENGER_SCAVENGE_RESTORE_AND_QUARANTINE_PINNED": 22,
+            "V8.GC_SCAVENGER_FREE_REMEMBERED_SET": 22,
+            "V8.GC_SCAVENGER_SWEEP_ARRAY_BUFFERS": 22
+          }
+        }
+      },
+      "wallMs": 113945
+    }
+  ]
+}
