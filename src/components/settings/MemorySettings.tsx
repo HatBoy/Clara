@@ -79,7 +79,11 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   const [creating, setCreating] = useState(false);
   // 行内编辑态（editingId = null 为无）
   const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<RowDraft>({ category: "", content: "", evidence: "" });
+  const [draft, setDraft] = useState<RowDraft>({
+    category: "",
+    content: "",
+    evidence: "",
+  });
   // 冲突确认挂起（非空 = 有疑似冲突待裁决）
   const [conflict, setConflict] = useState<ConflictPending | null>(null);
 
@@ -90,7 +94,9 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         setError(null);
       })
       .catch(() => setError("加载记忆规则失败"));
-    void fetchEpisodicFacts().then(setFacts).catch(() => undefined);
+    void fetchEpisodicFacts()
+      .then(setFacts)
+      .catch(() => undefined);
   }, [refreshKey]);
 
   // 错误信息归一：后端 422 detail 优先直显（"已达上限 120 条"等中文引导本可直出），
@@ -106,7 +112,11 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   const doCreate = (d: RowDraft) => {
     setCreating(true);
     setError(null);
-    createMemoryRule({ category: d.category, content: d.content, evidence: d.evidence || null })
+    createMemoryRule({
+      category: d.category,
+      content: d.content,
+      evidence: d.evidence || null,
+    })
       .then((row) => {
         setRules((prev) => [...prev, row]);
         setNc("");
@@ -114,13 +124,19 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         setNe("");
         setConflict(null);
       })
-      .catch((e) => errText(e, "创建失败：分类 1–30 字、内容 1–200 字，或已达 120 条上限"))
+      .catch((e) =>
+        errText(e, "创建失败：分类 1–30 字、内容 1–200 字，或已达 120 条上限"),
+      )
       .finally(() => setCreating(false));
   };
 
   const doEdit = (id: string, d: RowDraft) => {
     setError(null);
-    updateMemoryRule(id, { category: d.category, content: d.content, evidence: d.evidence || null })
+    updateMemoryRule(id, {
+      category: d.category,
+      content: d.content,
+      evidence: d.evidence || null,
+    })
       .then((row) => {
         setRules((prev) => prev.map((r) => (r.id === id ? row : r)));
         setEditingId(null);
@@ -133,7 +149,11 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   const doMergeOver = (targetId: string, d: RowDraft) => {
     setCreating(true);
     setError(null);
-    updateMemoryRule(targetId, { category: d.category, content: d.content, evidence: d.evidence || null })
+    updateMemoryRule(targetId, {
+      category: d.category,
+      content: d.content,
+      evidence: d.evidence || null,
+    })
       .then((row) => {
         setRules((prev) => prev.map((r) => (r.id === targetId ? row : r)));
         setNc("");
@@ -160,12 +180,20 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   };
 
   const saveEdit = (id: string) => {
-    const d = { category: draft.category.trim(), content: draft.content.trim(), evidence: draft.evidence.trim() };
+    const d = {
+      category: draft.category.trim(),
+      content: draft.content.trim(),
+      evidence: draft.evidence.trim(),
+    };
     if (!d.category || !d.content) {
       setError("分类与内容不能为空");
       return;
     }
-    checkRuleConflicts({ category: d.category, content: d.content, exclude_id: id })
+    checkRuleConflicts({
+      category: d.category,
+      content: d.content,
+      exclude_id: id,
+    })
       .then(({ conflicts }) => {
         if (conflicts.length > 0) {
           setConflict({ mode: "edit", editId: id, draft: d, conflicts });
@@ -199,15 +227,17 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">记忆画像</span>
-        <span className="settings-page-sub">AI 对你作息与偏好的长期记忆，注入每次对话</span>
+        <span className="settings-page-sub">
+          AI 对你作息与偏好的长期记忆，注入每次对话
+        </span>
       </div>
 
-      {error && (
-        <div className="mem-error">{error}</div>
-      )}
+      {error && <div className="mem-error">{error}</div>}
 
       <div className="settings-group">
-        <span className="settings-group-title">新增规则（手动规则注入优先级最高）</span>
+        <span className="settings-group-title">
+          新增规则（手动规则注入优先级最高）
+        </span>
         <div className="settings-card">
           <div className="mem-form">
             <input
@@ -244,8 +274,10 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
           {conflict && (
             <div className="mem-conflict">
               <div className="mem-conflict-text">
-                与已有规则疑似重复（相似度 {Math.round(conflict.conflicts[0].similarity * 100)}%）：
-                「{conflict.conflicts[0].content.slice(0, 30)}」——合并覆盖会以新内容替换它。
+                与已有规则疑似重复（相似度{" "}
+                {Math.round(conflict.conflicts[0].similarity * 100)}%）： 「
+                {conflict.conflicts[0].content.slice(0, 30)}
+                」——合并覆盖会以新内容替换它。
               </div>
               <div className="mem-conflict-ops">
                 {conflict.mode === "create" ? (
@@ -254,7 +286,9 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                       type="button"
                       className="mem-btn primary"
                       disabled={creating}
-                      onClick={() => doMergeOver(conflict.conflicts[0].id, conflict.draft)}
+                      onClick={() =>
+                        doMergeOver(conflict.conflicts[0].id, conflict.draft)
+                      }
                     >
                       合并覆盖
                     </button>
@@ -272,7 +306,10 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                     <button
                       type="button"
                       className="mem-btn primary"
-                      onClick={() => conflict.editId && doEdit(conflict.editId, conflict.draft)}
+                      onClick={() =>
+                        conflict.editId &&
+                        doEdit(conflict.editId, conflict.draft)
+                      }
                     >
                       仍要保存
                     </button>
@@ -296,7 +333,11 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
           已有规则（{rules.length}/120，超出容量的低置信规则会被淘汰）
         </span>
         <div className="settings-card mem-list">
-          {rules.length === 0 && <div className="mem-empty">暂无记忆规则——AI 归纳与你手动添加的规则都会出现在这里</div>}
+          {rules.length === 0 && (
+            <div className="mem-empty">
+              暂无记忆规则——AI 归纳与你手动添加的规则都会出现在这里
+            </div>
+          )}
           {grouped.map((g) =>
             g.rows.length > 0 ? (
               <div key={g.key} className="mem-slot-group">
@@ -308,20 +349,26 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                         className="mem-input mem-input-cat"
                         maxLength={30}
                         value={draft.category}
-                        onChange={(e) => setDraft({ ...draft, category: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, category: e.target.value })
+                        }
                       />
                       <input
                         className="mem-input mem-input-content"
                         maxLength={200}
                         value={draft.content}
-                        onChange={(e) => setDraft({ ...draft, content: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, content: e.target.value })
+                        }
                       />
                       <input
                         className="mem-input mem-input-evidence"
                         maxLength={200}
                         placeholder="证据（选填）"
                         value={draft.evidence}
-                        onChange={(e) => setDraft({ ...draft, evidence: e.target.value })}
+                        onChange={(e) =>
+                          setDraft({ ...draft, evidence: e.target.value })
+                        }
                       />
                       <div className="mem-ops">
                         <button
@@ -347,16 +394,27 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                       <span className="mem-cat">{r.category}</span>
                       <div className="mem-body">
                         <span className="mem-content">{r.content}</span>
-                        {r.evidence && <span className="mem-evidence">证据：{r.evidence}</span>}
+                        {r.evidence && (
+                          <span className="mem-evidence">
+                            证据：{r.evidence}
+                          </span>
+                        )}
                       </div>
                       <div className="mem-meta">
                         {r.structured_anchor && (
-                          <span className="mem-anchor" title="该规则已解析为避让窗，排期引擎硬性避让">
+                          <span
+                            className="mem-anchor"
+                            title="该规则已解析为避让窗，排期引擎硬性避让"
+                          >
                             硬约束
                           </span>
                         )}
                         <span className={`mem-source ${r.source}`}>
-                          {r.source === "user_manual" ? "手动" : r.source === "chat" ? "对话设置" : "AI 归纳"}
+                          {r.source === "user_manual"
+                            ? "手动"
+                            : r.source === "chat"
+                              ? "对话设置"
+                              : "AI 归纳"}
                         </span>
                         <span
                           className={`mem-tier ${tierOf(r).key}`}
@@ -366,15 +424,33 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                         </span>
                       </div>
                       <div className="mem-ops">
-                        <button type="button" className="mem-icon-btn" style={{width:"auto"}}
+                        <button
+                          type="button"
+                          className="mem-icon-btn"
+                          style={{ width: "auto" }}
                           title="仅暂停该规则至本周日，不修改原文和置信度"
                           onClick={async () => {
-                            const pause = !(r.pause_until && r.pause_until >= dateKeyOfOffset(0));
+                            const pause = !(
+                              r.pause_until &&
+                              r.pause_until >= dateKeyOfOffset(0)
+                            );
                             try {
-                              const next = await request<AiMemoryRule>("POST", `/api/strategy/rules/${r.id}/pause?pause=${pause}`);
-                              setRules(prev => prev.map(x => x.id === r.id ? next : x));
-                            } catch(e) { errText(e, "更新本周例外失败"); }
-                          }}>{r.pause_until && r.pause_until >= dateKeyOfOffset(0) ? `已暂停至 ${r.pause_until} · 恢复` : "本周例外"}</button>
+                              const next = await request<AiMemoryRule>(
+                                "POST",
+                                `/api/strategy/rules/${r.id}/pause?pause=${pause}`,
+                              );
+                              setRules((prev) =>
+                                prev.map((x) => (x.id === r.id ? next : x)),
+                              );
+                            } catch (e) {
+                              errText(e, "更新本周例外失败");
+                            }
+                          }}
+                        >
+                          {r.pause_until && r.pause_until >= dateKeyOfOffset(0)
+                            ? `已暂停至 ${r.pause_until} · 恢复`
+                            : "本周例外"}
+                        </button>
                         <button
                           type="button"
                           className="mem-icon-btn"
@@ -406,9 +482,15 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
       </div>
 
       <div className="settings-group">
-        <span className="settings-group-title">情节事实（AI 从对话与复盘中记下的近期状态，到期自动失效）</span>
+        <span className="settings-group-title">
+          情节事实（AI 从对话与复盘中记下的近期状态，到期自动失效）
+        </span>
         <div className="settings-card mem-list">
-          {facts.length === 0 && <div className="mem-empty">暂无近期事实——「这周感冒」「下周出差」这类临时状态会记在这里</div>}
+          {facts.length === 0 && (
+            <div className="mem-empty">
+              暂无近期事实——「这周感冒」「下周出差」这类临时状态会记在这里
+            </div>
+          )}
           {facts.map((f) => (
             <div key={f.id} className="mem-row">
               <span className="mem-cat">{f.topic}</span>
@@ -417,7 +499,9 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                 <span className="mem-evidence">{expiresIn(f.expires_at)}</span>
               </div>
               <div className="mem-meta">
-                <span className="mem-source chat">{f.source === "chat" ? "对话" : "复盘"}</span>
+                <span className="mem-source chat">
+                  {f.source === "chat" ? "对话" : "复盘"}
+                </span>
               </div>
               <div className="mem-ops">
                 <ConfirmPopover

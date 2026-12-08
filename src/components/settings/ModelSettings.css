@@ -25,7 +25,9 @@
 }
 
 .model-card:hover:not(.active) {
-  border-color: var(--accent-border); /* 可点击意向；active 态由紫边 + 紫底表达 */
+  border-color: var(
+    --accent-border
+  ); /* 可点击意向；active 态由紫边 + 紫底表达 */
 }
 
 .model-card.active {

@@ -3,7 +3,14 @@
 // （弹层开合等局部态在各控件内部）。唯一例外"服务端口"行：真源在 Tauri 侧配置
 // 文件（不进 SQLite），组件内自治读写（同 ModelSettings 自管理先例）。
 import { useEffect, useState } from "react";
-import { Calendar, CalendarDays, CalendarRange, Monitor, Moon, Sun } from "lucide-react";
+import {
+  Calendar,
+  CalendarDays,
+  CalendarRange,
+  Monitor,
+  Moon,
+  Sun,
+} from "lucide-react";
 import type {
   CloseAction,
   DefaultView,
@@ -32,7 +39,11 @@ const CLOSE_OPTIONS: SegmentOption<CloseAction>[] = [
 ];
 
 const THEME_OPTIONS: SegmentOption<ThemeMode>[] = [
-  { value: "system", label: "跟随系统", icon: <Monitor size={14} strokeWidth={2} /> },
+  {
+    value: "system",
+    label: "跟随系统",
+    icon: <Monitor size={14} strokeWidth={2} />,
+  },
   { value: "light", label: "浅色", icon: <Sun size={14} strokeWidth={2} /> },
   { value: "dark", label: "深色", icon: <Moon size={14} strokeWidth={2} /> },
 ];
@@ -40,8 +51,16 @@ const THEME_OPTIONS: SegmentOption<ThemeMode>[] = [
 // 启动默认视图（格式同外观模式：三段带图标；与中栏"日/周/月"分段控件同值域）
 const VIEW_OPTIONS: SegmentOption<DefaultView>[] = [
   { value: "day", label: "日", icon: <Calendar size={14} strokeWidth={2} /> },
-  { value: "week", label: "周", icon: <CalendarDays size={14} strokeWidth={2} /> },
-  { value: "month", label: "月", icon: <CalendarRange size={14} strokeWidth={2} /> },
+  {
+    value: "week",
+    label: "周",
+    icon: <CalendarDays size={14} strokeWidth={2} />,
+  },
+  {
+    value: "month",
+    label: "月",
+    icon: <CalendarRange size={14} strokeWidth={2} />,
+  },
 ];
 
 const NOTIFY_OPTIONS: SegmentOption<NotifyStyle>[] = [
@@ -51,10 +70,12 @@ const NOTIFY_OPTIONS: SegmentOption<NotifyStyle>[] = [
 ];
 
 // 每日工作时长档（小时）
-const WORK_HOUR_OPTIONS: SelectOption<number>[] = [4, 6, 7, 8, 9, 10, 12].map((h) => ({
-  value: h,
-  label: `${h} 小时`,
-}));
+const WORK_HOUR_OPTIONS: SelectOption<number>[] = [4, 6, 7, 8, 9, 10, 12].map(
+  (h) => ({
+    value: h,
+    label: `${h} 小时`,
+  }),
+);
 
 // 提醒档（null = 不提醒；0 = 准时）
 const REMINDER_OPTIONS: SelectOption<number | null>[] = [
@@ -114,7 +135,9 @@ function GeneralSettings({
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">通用偏好</span>
-        <span className="settings-page-sub">管理系统行为、外观表现与日历基础规则</span>
+        <span className="settings-page-sub">
+          管理系统行为、外观表现与日历基础规则
+        </span>
       </div>
 
       <div className="settings-group">
@@ -123,10 +146,15 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">开机自启动</span>
-              <span className="settings-row-desc">登录系统后自动在后台运行 Clara</span>
+              <span className="settings-row-desc">
+                登录系统后自动在后台运行 Clara
+              </span>
             </div>
             <div className="settings-row-control">
-              <SetToggle checked={s.autoStart} onChange={(v) => onUpdate({ autoStart: v })} />
+              <SetToggle
+                checked={s.autoStart}
+                onChange={(v) => onUpdate({ autoStart: v })}
+              />
             </div>
           </div>
           <div className="settings-row">
@@ -157,7 +185,9 @@ function GeneralSettings({
                 inputMode="numeric"
                 maxLength={5}
                 value={portDraft}
-                onChange={(e) => setPortDraft(e.target.value.replace(/\D/g, "").slice(0, 5))}
+                onChange={(e) =>
+                  setPortDraft(e.target.value.replace(/\D/g, "").slice(0, 5))
+                }
                 onBlur={commitPort}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") e.currentTarget.blur();
@@ -186,7 +216,9 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">启动默认视图</span>
-              <span className="settings-row-desc">应用启动时日历默认打开的视图</span>
+              <span className="settings-row-desc">
+                应用启动时日历默认打开的视图
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSegmented
@@ -199,7 +231,9 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">小部件透明度</span>
-              <span className="settings-row-desc">桌面小部件窗口的透出程度，越大越透</span>
+              <span className="settings-row-desc">
+                桌面小部件窗口的透出程度，越大越透
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSlider
@@ -256,7 +290,9 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">每日工作时长</span>
-              <span className="settings-row-desc">负载指示与工作量统计的基准</span>
+              <span className="settings-row-desc">
+                负载指示与工作量统计的基准
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSelect
@@ -288,7 +324,9 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">通知形式</span>
-              <span className="settings-row-desc">仅作用于日程提醒（助手消息在日程助手聊天框查看）</span>
+              <span className="settings-row-desc">
+                仅作用于日程提醒（助手消息在日程助手聊天框查看）
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSegmented
@@ -301,7 +339,9 @@ function GeneralSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">提示音</span>
-              <span className="settings-row-desc">日程开始时播放的音效（"不提醒"档仍准时播放）</span>
+              <span className="settings-row-desc">
+                日程开始时播放的音效（"不提醒"档仍准时播放）
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSelect
@@ -318,7 +358,9 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">会议前后缓冲块</span>
               <span className="settings-row-desc">
-                重要会议前后空隙不足时，在日历上以虚线块提示「会前 10 分钟 / 会后 15 分钟」；纯展示不写库，单块可隐藏。AI 排期同样避开会议前 10 分钟
+                重要会议前后空隙不足时，在日历上以虚线块提示「会前 10 分钟 /
+                会后 15 分钟」；纯展示不写库，单块可隐藏。AI 排期同样避开会议前
+                10 分钟
               </span>
             </div>
             <div className="settings-row-control">
@@ -332,7 +374,9 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">助手消息轻提示音</span>
               <span className="settings-row-desc">
-                晨报 / 夜报 / 过载预警等助手消息到达时轻响一次（用上方所选音色）；关闭则完全静默，未读仅以日程页 ✨ 按钮角标提示（右栏折叠时可见）
+                晨报 / 夜报 /
+                过载预警等助手消息到达时轻响一次（用上方所选音色）；关闭则完全静默，未读仅以日程页
+                ✨ 按钮角标提示（右栏折叠时可见）
               </span>
             </div>
             <div className="settings-row-control">

@@ -13,9 +13,14 @@ const RANGES = [7, 30, 90] as const;
 type RangeDays = (typeof RANGES)[number];
 
 const fmtTokens = (n: number) =>
-  n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : `${n}`;
+  n >= 1_000_000
+    ? `${(n / 1_000_000).toFixed(2)}M`
+    : n >= 1000
+      ? `${(n / 1000).toFixed(1)}k`
+      : `${n}`;
 
-const fmtDay = (key: string) => `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`;
+const fmtDay = (key: string) =>
+  `${Number(key.slice(5, 7))}/${Number(key.slice(8, 10))}`;
 
 export default function AiUsageCard() {
   const [days, setDays] = useState<RangeDays>(30);
@@ -44,7 +49,11 @@ export default function AiUsageCard() {
       const d = new Date();
       d.setDate(d.getDate() - (days - 1 - i));
       const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      return { date: key, calls: map.get(key)?.calls ?? 0, tokens: map.get(key)?.tokens ?? 0 };
+      return {
+        date: key,
+        calls: map.get(key)?.calls ?? 0,
+        tokens: map.get(key)?.tokens ?? 0,
+      };
     });
   })();
   const maxCalls = Math.max(1, ...bars.map((b) => b.calls));
@@ -59,8 +68,8 @@ export default function AiUsageCard() {
       <div className="settings-card ai-usage-card">
         <div className="ai-usage-head">
           <span className="settings-row-name">
-            <Activity size={13} strokeWidth={2} className="ai-usage-ico" />
-            近 {days} 天调用统计
+            <Activity size={13} strokeWidth={2} className="ai-usage-ico" />近{" "}
+            {days} 天调用统计
           </span>
           <div className="ai-usage-range">
             {RANGES.map((r) => (
@@ -78,7 +87,12 @@ export default function AiUsageCard() {
 
         {error ? (
           <div className="ai-usage-section">
-            <EmptyState compact tone="error" title="用量加载失败" description={error} />
+            <EmptyState
+              compact
+              tone="error"
+              title="用量加载失败"
+              description={error}
+            />
           </div>
         ) : !data ? (
           <div className="ai-usage-section ai-usage-loading">加载中…</div>
@@ -98,7 +112,9 @@ export default function AiUsageCard() {
                 <span className="ai-usage-kpi-label">调用次数</span>
               </div>
               <div className="ai-usage-kpi">
-                <span className="ai-usage-kpi-value">{fmtTokens(data.total_tokens)}</span>
+                <span className="ai-usage-kpi-value">
+                  {fmtTokens(data.total_tokens)}
+                </span>
                 <span
                   className="ai-usage-kpi-label"
                   title={`输入 ${fmtTokens(data.prompt_tokens)} / 输出 ${fmtTokens(data.completion_tokens)}`}
@@ -107,7 +123,9 @@ export default function AiUsageCard() {
                 </span>
               </div>
               <div className="ai-usage-kpi">
-                <span className="ai-usage-kpi-value">{(data.calls / days).toFixed(1)}</span>
+                <span className="ai-usage-kpi-value">
+                  {(data.calls / days).toFixed(1)}
+                </span>
                 <span className="ai-usage-kpi-label">日均调用</span>
               </div>
             </div>
@@ -119,7 +137,10 @@ export default function AiUsageCard() {
                     key={b.date}
                     className={`ai-usage-bar${b.calls === 0 ? " zero" : ""}`}
                     style={{
-                      height: b.calls === 0 ? 3 : `${Math.max(8, (b.calls / maxCalls) * 100)}%`,
+                      height:
+                        b.calls === 0
+                          ? 3
+                          : `${Math.max(8, (b.calls / maxCalls) * 100)}%`,
                     }}
                     title={`${b.date} · ${b.calls} 次 · ${fmtTokens(b.tokens)} token`}
                   />
@@ -127,7 +148,10 @@ export default function AiUsageCard() {
               </div>
               <div className="ai-usage-axis" aria-hidden>
                 {axisDays.map((d, i) => (
-                  <span key={d.date} className={i === 1 ? "mid" : i === 0 ? "first" : "last"}>
+                  <span
+                    key={d.date}
+                    className={i === 1 ? "mid" : i === 0 ? "first" : "last"}
+                  >
                     {fmtDay(d.date)}
                   </span>
                 ))}
@@ -142,7 +166,9 @@ export default function AiUsageCard() {
               </div>
               {data.by_model.map((m) => (
                 <div key={m.model_name} className="ai-usage-row">
-                  <span title={m.model_name || "（未知模型）"}>{m.model_name || "（未知模型）"}</span>
+                  <span title={m.model_name || "（未知模型）"}>
+                    {m.model_name || "（未知模型）"}
+                  </span>
                   <span>{m.calls}</span>
                   <span>{fmtTokens(m.tokens)}</span>
                 </div>
@@ -151,13 +177,16 @@ export default function AiUsageCard() {
 
             {data.unknown_usage_calls > 0 && (
               <span className="ai-usage-note">
-                {data.unknown_usage_calls} 次调用供应商未返回用量，token 为已知部分的下限。
+                {data.unknown_usage_calls} 次调用供应商未返回用量，token
+                为已知部分的下限。
               </span>
             )}
           </>
         )}
 
-        <span className="ai-usage-note ai-usage-foot">本设备统计，不参与同步备份。</span>
+        <span className="ai-usage-note ai-usage-foot">
+          本设备统计，不参与同步备份。
+        </span>
       </div>
     </div>
   );

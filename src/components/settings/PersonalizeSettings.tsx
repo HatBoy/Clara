@@ -7,7 +7,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { AiStyle, Settings } from "../../lib/settings";
 import { fetchPhilosophies, type Philosophy } from "../../lib/ai";
-import { SetSegmented, SetTextarea, SetToggle, type SegmentOption } from "./SettingsControls";
+import {
+  SetSegmented,
+  SetTextarea,
+  SetToggle,
+  type SegmentOption,
+} from "./SettingsControls";
 import "../../styles/settings-skeleton.css";
 import "./PersonalizeSettings.css";
 
@@ -40,7 +45,9 @@ function PersonalizeSettings({
   // 冲突拦截（2026-10-20）：目标卡片与任一已选哲学互斥时拒绝上抛并提示 4s 自清
   // （后端 PATCH 不校验冲突——防 services→agents 反向依赖，同 id 存在性先例）
   const showConflict = (p: Philosophy, heldBy: Philosophy) => {
-    setConflictHint(`「${p.name}」与已选「${heldBy.name}」理念冲突，请先取消「${heldBy.name}」`);
+    setConflictHint(
+      `「${p.name}」与已选「${heldBy.name}」理念冲突，请先取消「${heldBy.name}」`,
+    );
     if (hintTimer.current != null) window.clearTimeout(hintTimer.current);
     hintTimer.current = window.setTimeout(() => setConflictHint(null), 4000);
   };
@@ -49,7 +56,10 @@ function PersonalizeSettings({
   // 显式设置，改风格等其他字段不会误清哲学）
   const togglePhilosophy = (p: Philosophy) => {
     const held = philosophies.find(
-      (q) => q.id !== p.id && p.conflicts.includes(q.id) && s.aiPhilosophy.includes(q.id),
+      (q) =>
+        q.id !== p.id &&
+        p.conflicts.includes(q.id) &&
+        s.aiPhilosophy.includes(q.id),
     );
     if (!s.aiPhilosophy.includes(p.id) && held) {
       showConflict(p, held);
@@ -76,7 +86,9 @@ function PersonalizeSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">回复风格</span>
-              <span className="settings-row-desc">「均衡」为默认，不附加任何风格约束</span>
+              <span className="settings-row-desc">
+                「均衡」为默认，不附加任何风格约束
+              </span>
             </div>
             <div className="settings-row-control">
               <SetSegmented
@@ -97,7 +109,10 @@ function PersonalizeSettings({
               {philosophies.map((p) => {
                 // 已选他者占用了与 p 冲突的位置 → p 呈锁定态（开关可点，点了出提示）
                 const holder = philosophies.find(
-                  (q) => q.id !== p.id && p.conflicts.includes(q.id) && s.aiPhilosophy.includes(q.id),
+                  (q) =>
+                    q.id !== p.id &&
+                    p.conflicts.includes(q.id) &&
+                    s.aiPhilosophy.includes(q.id),
                 );
                 const on = s.aiPhilosophy.includes(p.id);
                 return (
@@ -107,14 +122,19 @@ function PersonalizeSettings({
                   >
                     <div className="philo-head">
                       <span className="philo-name">{p.name}</span>
-                      <SetToggle checked={on} onChange={() => togglePhilosophy(p)} />
+                      <SetToggle
+                        checked={on}
+                        onChange={() => togglePhilosophy(p)}
+                      />
                     </div>
                     <span className="philo-desc">{p.desc}</span>
                   </div>
                 );
               })}
             </div>
-            {conflictHint && <div className="personalize-philo-hint">{conflictHint}</div>}
+            {conflictHint && (
+              <div className="personalize-philo-hint">{conflictHint}</div>
+            )}
           </div>
         </div>
       )}
@@ -138,7 +158,9 @@ function PersonalizeSettings({
                     type="button"
                     className="settings-action-btn"
                     onClick={() =>
-                      onUpdate({ aiPhilosophy: s.aiPhilosophy.filter((x) => x !== id) })
+                      onUpdate({
+                        aiPhilosophy: s.aiPhilosophy.filter((x) => x !== id),
+                      })
                     }
                   >
                     {id} ✕

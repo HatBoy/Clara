@@ -31,8 +31,10 @@ export function BulkScheduleModal({
   onConfirm: (indexes: number[]) => void;
   onCancel: () => void;
 }) {
-  const [checked, setChecked] = useState<boolean[]>(() => items.map(() => true));
-  const picked = items.flatMap((_, i) => checked[i] ? [i] : []);
+  const [checked, setChecked] = useState<boolean[]>(() =>
+    items.map(() => true),
+  );
+  const picked = items.flatMap((_, i) => (checked[i] ? [i] : []));
   const allOn = picked.length === items.length;
   return (
     <FormModal
@@ -73,7 +75,12 @@ export function BulkScheduleModal({
         >
           {allOn ? "全不选" : "全选"}
         </button>
-        <button type="button" className="bulk-cancel" disabled={submitting} onClick={onCancel}>
+        <button
+          type="button"
+          className="bulk-cancel"
+          disabled={submitting}
+          onClick={onCancel}
+        >
           取消
         </button>
         <button

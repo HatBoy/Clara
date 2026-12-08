@@ -22,16 +22,20 @@ import { SetSelect, SetToggle, type SelectOption } from "./SettingsControls";
 import "../../styles/settings-skeleton.css";
 
 // 时刻档（小时小数）——晨间/采集（7:30–10:00，迁自 AgentSettings）
-const BRIEF_OPTIONS: SelectOption<number>[] = [7.5, 8, 8.5, 9, 9.5, 10].map((h) => ({
-  value: h,
-  label: fmtHour(h),
-}));
+const BRIEF_OPTIONS: SelectOption<number>[] = [7.5, 8, 8.5, 9, 9.5, 10].map(
+  (h) => ({
+    value: h,
+    label: fmtHour(h),
+  }),
+);
 
 // 采集提炼调用预算档（每日 LLM 调用次数代理；0 = 不限，默认 30；迁自 AgentSettings）
-const BUDGET_OPTIONS: SelectOption<number>[] = [0, 10, 30, 50, 100].map((n) => ({
-  value: n,
-  label: n === 0 ? "不限" : `${n} 次`,
-}));
+const BUDGET_OPTIONS: SelectOption<number>[] = [0, 10, 30, 50, 100].map(
+  (n) => ({
+    value: n,
+    label: n === 0 ? "不限" : `${n} 次`,
+  }),
+);
 // 采集频率档（每日轮数，2026-10-23）：首轮在采集时刻，后续槽当天顺延
 // （2 次→+5h；3 次→+4h/+8h；4 次→+3h/+6h/+9h）；默认 2
 const INGEST_RUNS_OPTIONS: SelectOption<number>[] = [1, 2, 3, 4].map((n) => ({
@@ -39,15 +43,21 @@ const INGEST_RUNS_OPTIONS: SelectOption<number>[] = [1, 2, 3, 4].map((n) => ({
   label: `每天 ${n} 次`,
 }));
 // 夜间报点档（18:00–23:30 每 30 分钟，12 档）
-const NIGHT_OPTIONS: SelectOption<number>[] = Array.from({ length: 12 }, (_, i) => {
-  const h = 18 + i * 0.5;
-  return { value: h, label: fmtHour(h) };
-});
+const NIGHT_OPTIONS: SelectOption<number>[] = Array.from(
+  { length: 12 },
+  (_, i) => {
+    const h = 18 + i * 0.5;
+    return { value: h, label: fmtHour(h) };
+  },
+);
 // 自定义简报全档（00:00–23:30，48 档）
-const ALL_TIME_OPTIONS: SelectOption<number>[] = Array.from({ length: 48 }, (_, i) => {
-  const h = i * 0.5;
-  return { value: h, label: fmtHour(h) };
-});
+const ALL_TIME_OPTIONS: SelectOption<number>[] = Array.from(
+  { length: 48 },
+  (_, i) => {
+    const h = i * 0.5;
+    return { value: h, label: fmtHour(h) };
+  },
+);
 
 function fmtHour(h: number): string {
   return `${String(Math.floor(h)).padStart(2, "0")}:${h % 1 ? "30" : "00"}`;
@@ -86,12 +96,18 @@ function JobsSettings({
   const [newMin, setNewMin] = useState(720);
   const [newInstruction, setNewInstruction] = useState("");
   // 立即采集行内反馈（自 AgentSettings 迁入，3 秒自清）
-  const [runHint, setRunHint] = useState<{ ok: boolean; text: string } | null>(null);
+  const [runHint, setRunHint] = useState<{ ok: boolean; text: string } | null>(
+    null,
+  );
   const [hintTimer, setHintTimer] = useState<number | null>(null);
 
   const reload = useCallback(() => {
-    void fetchJobs().then((r) => setJobs(r.jobs)).catch(() => {});
-    void fetchBriefs().then(setBriefs).catch(() => {});
+    void fetchJobs()
+      .then((r) => setJobs(r.jobs))
+      .catch(() => {});
+    void fetchBriefs()
+      .then(setBriefs)
+      .catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -102,7 +118,8 @@ function JobsSettings({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const jobByKey = (key: string): Job | undefined => jobs.find((j) => j.key === key);
+  const jobByKey = (key: string): Job | undefined =>
+    jobs.find((j) => j.key === key);
   // requires_ai 行在 AI 总闸关闭时盖「已随 AI 关闭」角标（开关在智能体页）
   const aiOff = (j: Job) => j.requires_ai && !s.aiEnabled;
 
@@ -115,9 +132,11 @@ function JobsSettings({
       })
       .catch((e) => {
         const status = (e as { status?: number }).status;
-        if (status === 409) setRunHint({ ok: false, text: "已有一次采集在跑，稍候再试" });
+        if (status === 409)
+          setRunHint({ ok: false, text: "已有一次采集在跑，稍候再试" });
         // 422 显示后端真实 detail（采集开关/AI 总闸/零激活三条件指引各不同，不合并笼统文案）
-        else if (status === 422) setRunHint({ ok: false, text: extractDetail(e) });
+        else if (status === 422)
+          setRunHint({ ok: false, text: extractDetail(e) });
         else setRunHint({ ok: false, text: "请求失败：后端服务不可用" });
       });
   };
@@ -156,13 +175,17 @@ function JobsSettings({
   const autocompact = jobByKey("chat_autocompact");
   const heartbeat = jobByKey("heartbeat");
   // 每日节奏行也盖「已随 AI 关闭」（requires_ai 流，角标曾只盖 prep/hardtask）
-  const dailyAiOff = <span className="settings-action-hint bad">已随 AI 关闭</span>;
+  const dailyAiOff = (
+    <span className="settings-action-hint bad">已随 AI 关闭</span>
+  );
 
   return (
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">定时任务</span>
-        <span className="settings-page-sub">每日节奏与 AI 自动增强的触发时刻</span>
+        <span className="settings-page-sub">
+          每日节奏与 AI 自动增强的触发时刻
+        </span>
       </div>
 
       {error && <div className="mem-error">{error}</div>}
@@ -180,10 +203,13 @@ function JobsSettings({
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
-                {morningJob?.desc ?? "每天早上生成今日简报：日程总览、任务预警与防坑指南。"}
+                {morningJob?.desc ??
+                  "每天早上生成今日简报：日程总览、任务预警与防坑指南。"}
               </span>
               {morningJob && (
-                <span className="settings-row-desc">最近运行 {fmtLastRun(morningJob.last_run_at)}</span>
+                <span className="settings-row-desc">
+                  最近运行 {fmtLastRun(morningJob.last_run_at)}
+                </span>
               )}
             </div>
             <div className="settings-row-control">
@@ -207,10 +233,13 @@ function JobsSettings({
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
-                {ingestJob?.desc ?? "定时汇聚各数据源的新动态，提炼成收件箱建议与素材。"}
+                {ingestJob?.desc ??
+                  "定时汇聚各数据源的新动态，提炼成收件箱建议与素材。"}
               </span>
               {ingestJob && (
-                <span className="settings-row-desc">最近运行 {fmtLastRun(ingestJob.last_run_at)}</span>
+                <span className="settings-row-desc">
+                  最近运行 {fmtLastRun(ingestJob.last_run_at)}
+                </span>
               )}
             </div>
             <div className="settings-row-control">
@@ -234,7 +263,8 @@ function JobsSettings({
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
-                首轮在上方时刻，后续轮次当天顺延（2 次→+5 小时；3 次→+4/+8；4 次→+3/+6/+9）；无新数据时静默执行不打扰。
+                首轮在上方时刻，后续轮次当天顺延（2 次→+5 小时；3 次→+4/+8；4
+                次→+3/+6/+9）；无新数据时静默执行不打扰。
               </span>
             </div>
             <div className="settings-row-control">
@@ -250,7 +280,8 @@ function JobsSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">采集调用预算</span>
               <span className="settings-row-desc">
-                每日采集提炼的模型调用次数上限，超限后当日只出综述不再建议（0 = 不限）
+                每日采集提炼的模型调用次数上限，超限后当日只出综述不再建议（0 =
+                不限）
               </span>
             </div>
             <div className="settings-row-control">
@@ -265,11 +296,15 @@ function JobsSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">立即采集</span>
-              <span className="settings-row-desc">不等采集时刻，手动跑一次全源采集与提炼</span>
+              <span className="settings-row-desc">
+                不等采集时刻，手动跑一次全源采集与提炼
+              </span>
             </div>
             <div className="settings-row-control">
               {runHint && (
-                <span className={`settings-action-hint${runHint.ok ? " ok" : " bad"}`}>
+                <span
+                  className={`settings-action-hint${runHint.ok ? " ok" : " bad"}`}
+                >
                   {runHint.text}
                 </span>
               )}
@@ -290,12 +325,17 @@ function JobsSettings({
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
-                {nightlyJob?.desc ?? "到点后趁空闲按优先级挑出未排期待办（至多 5 件）预排时间草案供确认，并整理记忆画像。"}
+                {nightlyJob?.desc ??
+                  "到点后趁空闲按优先级挑出未排期待办（至多 5 件）预排时间草案供确认，并整理记忆画像。"}
               </span>
               {nightlyJob && (
-                <span className="settings-row-desc">最近运行 {fmtLastRun(nightlyJob.last_run_at)}</span>
+                <span className="settings-row-desc">
+                  最近运行 {fmtLastRun(nightlyJob.last_run_at)}
+                </span>
               )}
-              <span className="settings-row-desc">报点同时触发会前准备与高难协助</span>
+              <span className="settings-row-desc">
+                报点同时触发会前准备与高难协助
+              </span>
             </div>
             <div className="settings-row-control">
               <SetToggle
@@ -439,7 +479,9 @@ function JobsSettings({
                   value={b.brief_min / 60}
                   options={ALL_TIME_OPTIONS}
                   width={76}
-                  onChange={(h) => patchBrief(b.id, { brief_min: Math.round(h * 60) })}
+                  onChange={(h) =>
+                    patchBrief(b.id, { brief_min: Math.round(h * 60) })
+                  }
                   disabled={!s.aiEnabled}
                 />
                 <input
@@ -451,7 +493,8 @@ function JobsSettings({
                   disabled={!s.aiEnabled}
                   onBlur={(e) => {
                     const v = e.target.value.trim();
-                    if (v && v !== b.instruction) patchBrief(b.id, { instruction: v });
+                    if (v && v !== b.instruction)
+                      patchBrief(b.id, { instruction: v });
                     else e.target.value = b.instruction; // 空白改回现值
                   }}
                 />
@@ -490,10 +533,15 @@ function JobsSettings({
                 placeholder="新简报指令（每天此刻按指令汇总当日数据）"
                 onChange={(e) => setNewInstruction(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.nativeEvent.isComposing) addBrief();
+                  if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                    addBrief();
                 }}
               />
-              <button type="button" className="mem-btn primary" onClick={addBrief}>
+              <button
+                type="button"
+                className="mem-btn primary"
+                onClick={addBrief}
+              >
                 添加
               </button>
             </div>
@@ -504,7 +552,9 @@ function JobsSettings({
       {/* —— 监控（只读）—— */}
       <div className="settings-group">
         <span className="settings-group-title">监控</span>
-        <div className="settings-card">{heartbeat && <JobRow job={heartbeat} aiOff={false} />}</div>
+        <div className="settings-card">
+          {heartbeat && <JobRow job={heartbeat} aiOff={false} />}
+        </div>
       </div>
     </div>
   );
@@ -512,20 +562,32 @@ function JobsSettings({
 
 // 注册表行：名称 + desc（含识别口径，后端单源）+ 副文案（最近运行/时刻补充）；
 // control 挂受控开关（prep / hardtask 各自独立启用，走 settings PATCH 链）
-function JobRow({ job, aiOff, control }: { job: Job; aiOff: boolean; control?: ReactNode }) {
+function JobRow({
+  job,
+  aiOff,
+  control,
+}: {
+  job: Job;
+  aiOff: boolean;
+  control?: ReactNode;
+}) {
   return (
     <div className="settings-row">
       <div className="settings-row-info">
         <span className="settings-row-name">
           {job.title}
-          {aiOff && <span className="settings-action-hint bad">已随 AI 关闭</span>}
+          {aiOff && (
+            <span className="settings-action-hint bad">已随 AI 关闭</span>
+          )}
         </span>
         <span className="settings-row-desc">{job.desc}</span>
         {/* 时刻驱动行：最近运行（无记录不谎报）；非时刻驱动行（心跳）：纯规则不落
             workflow_runs，展示内存口径的最近检查时刻（后端 getter 带出，重启重计）+ 频率 */}
         {job.time_min !== null ? (
           <span className="settings-row-desc">
-            {job.last_run_at ? `最近运行 ${fmtLastRun(job.last_run_at)}` : "尚未运行过"}
+            {job.last_run_at
+              ? `最近运行 ${fmtLastRun(job.last_run_at)}`
+              : "尚未运行过"}
             {job.time_note ? ` · ${job.time_note}` : ""}
           </span>
         ) : (

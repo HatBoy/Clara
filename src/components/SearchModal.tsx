@@ -8,7 +8,15 @@
 // 时副行展示命中上下文，说明"为什么命中"）/ 相对日期文案 / 优先级圆点。
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { CalendarDays, Circle, Database, Folder, Plus, Search, SquareCheck } from "lucide-react";
+import {
+  CalendarDays,
+  Circle,
+  Database,
+  Folder,
+  Plus,
+  Search,
+  SquareCheck,
+} from "lucide-react";
 import {
   searchAll,
   type SearchProposalItemRow,
@@ -116,7 +124,14 @@ export default function SearchModal({
     const t = window.setTimeout(() => {
       searchAll(query, includeDone)
         .then(setReply)
-        .catch(() => setReply({ tasks: [], projects: [], proposal_items: [], parsed_range: null }))
+        .catch(() =>
+          setReply({
+            tasks: [],
+            projects: [],
+            proposal_items: [],
+            parsed_range: null,
+          }),
+        )
         .finally(() => setSearching(false));
     }, 300);
     return () => window.clearTimeout(t);
@@ -141,14 +156,13 @@ export default function SearchModal({
     : q.trim();
   const canCreate = reply !== null && strippedKw.length > 0;
   const flat = useMemo(
-    () =>
-      [
-        ...projectRows.map((p) => ({ kind: "project" as const, p })),
-        ...todos.map((t) => ({ kind: "task" as const, t })),
-        ...events.map((t) => ({ kind: "task" as const, t })),
-        ...proposalRows.map((i) => ({ kind: "proposal" as const, i })),
-        ...(canCreate ? [{ kind: "create" as const }] : []),
-      ],
+    () => [
+      ...projectRows.map((p) => ({ kind: "project" as const, p })),
+      ...todos.map((t) => ({ kind: "task" as const, t })),
+      ...events.map((t) => ({ kind: "task" as const, t })),
+      ...proposalRows.map((i) => ({ kind: "proposal" as const, i })),
+      ...(canCreate ? [{ kind: "create" as const }] : []),
+    ],
     [projectRows, todos, events, proposalRows, canCreate],
   );
 
@@ -239,17 +253,26 @@ export default function SearchModal({
   const taskContent = (row: SearchTaskRow): ReactNode => {
     const isTodo = !row.start_time;
     const titleHit = query && indexCi(row.title, query) >= 0;
-    const notesHit = query && row.notes != null && indexCi(row.notes, query) >= 0;
+    const notesHit =
+      query && row.notes != null && indexCi(row.notes, query) >= 0;
     let sub: ReactNode;
     if (!titleHit && notesHit) sub = excerpt(row.notes as string, query);
     else if (isTodo)
-      sub = row.done_at ? "已完成" : row.project_name ? `项目 · ${row.project_name}` : "收件箱";
+      sub = row.done_at
+        ? "已完成"
+        : row.project_name
+          ? `项目 · ${row.project_name}`
+          : "收件箱";
     else sub = fmtWhenRelative(row.start_time as string);
     return (
       <>
         {isTodo ? (
           row.done_at ? (
-            <SquareCheck size={15} strokeWidth={2} className="search-row-icon done" />
+            <SquareCheck
+              size={15}
+              strokeWidth={2}
+              className="search-row-icon done"
+            />
           ) : (
             <Circle size={15} strokeWidth={2} className="search-row-icon" />
           )
@@ -257,7 +280,9 @@ export default function SearchModal({
           <CalendarDays size={15} strokeWidth={2} className="search-row-icon" />
         )}
         <span className="search-row-main">
-          <span className="search-row-title">{query ? highlight(row.title, query) : row.title}</span>
+          <span className="search-row-title">
+            {query ? highlight(row.title, query) : row.title}
+          </span>
           <span className="search-row-sub">{sub}</span>
         </span>
         <span className={`search-row-dot ${row.priority}`} aria-hidden="true" />
@@ -276,21 +301,30 @@ export default function SearchModal({
     );
 
   const renderProjectRow = (p: SearchProjectRow, idx: number) =>
-    rowShell(idx, `proj-${p.id}`, false, (
+    rowShell(
+      idx,
+      `proj-${p.id}`,
+      false,
       <>
         <Folder size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">
-          <span className="search-row-title">{query ? highlight(p.name, query) : p.name}</span>
+          <span className="search-row-title">
+            {query ? highlight(p.name, query) : p.name}
+          </span>
           <span className="search-row-sub">项目</span>
         </span>
-      </>
-    ), () => {
-      onLocateProject(p.name);
-      onClose();
-    });
+      </>,
+      () => {
+        onLocateProject(p.name);
+        onClose();
+      },
+    );
 
   const renderProposalRow = (item: SearchProposalItemRow, idx: number) =>
-    rowShell(idx, `prop-${item.proposal_id}-${item.idx}`, false, (
+    rowShell(
+      idx,
+      `prop-${item.proposal_id}-${item.idx}`,
+      false,
       <>
         <Database size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">
@@ -301,23 +335,28 @@ export default function SearchModal({
             数据源建议 · {item.kind === "inbox" ? "待办" : "日程"}条目
           </span>
         </span>
-      </>
-    ), () => {
-      onGotoDatasource();
-      onClose();
-    });
+      </>,
+      () => {
+        onGotoDatasource();
+        onClose();
+      },
+    );
 
   // 快速创建行（120 分档，恒在结果末尾）：无结果时回车即建（flat 非空不走空态）
   const renderCreateRow = (idx: number) =>
-    rowShell(idx, "create-row", false, (
+    rowShell(
+      idx,
+      "create-row",
+      false,
       <>
         <Plus size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">
           <span className="search-row-title">创建待办“{strippedKw}”</span>
           <span className="search-row-sub">直接添加到收件箱</span>
         </span>
-      </>
-    ), () => onCreateTodo(strippedKw));
+      </>,
+      () => onCreateTodo(strippedKw),
+    );
 
   return (
     <div className="data-modal-overlay" onClick={onClose}>
@@ -351,7 +390,9 @@ export default function SearchModal({
         </div>
         <div className="search-results" ref={listRef}>
           {reply === null ? (
-            <div className="search-empty">输入关键词，搜索日程、待办、项目与建议</div>
+            <div className="search-empty">
+              输入关键词，搜索日程、待办、项目与建议
+            </div>
           ) : flat.length === 0 ? (
             <div className="search-empty">没有找到与“{q.trim()}”相关的内容</div>
           ) : (
@@ -380,19 +421,27 @@ export default function SearchModal({
               )}
               {projectRows.length > 0 && (
                 <div className="search-group">
-                  <span className="search-group-title">项目 · {projectRows.length}</span>
+                  <span className="search-group-title">
+                    项目 · {projectRows.length}
+                  </span>
                   {projectRows.map((p, i) => renderProjectRow(p, i))}
                 </div>
               )}
               {todos.length > 0 && (
                 <div className="search-group">
-                  <span className="search-group-title">待办 · {todos.length}</span>
-                  {todos.map((r, i) => renderTaskRow(r, projectRows.length + i))}
+                  <span className="search-group-title">
+                    待办 · {todos.length}
+                  </span>
+                  {todos.map((r, i) =>
+                    renderTaskRow(r, projectRows.length + i),
+                  )}
                 </div>
               )}
               {events.length > 0 && (
                 <div className="search-group">
-                  <span className="search-group-title">日程 · {events.length}</span>
+                  <span className="search-group-title">
+                    日程 · {events.length}
+                  </span>
                   {events.map((r, i) =>
                     renderTaskRow(r, projectRows.length + todos.length + i),
                   )}
@@ -400,9 +449,14 @@ export default function SearchModal({
               )}
               {proposalRows.length > 0 && (
                 <div className="search-group">
-                  <span className="search-group-title">建议 · {proposalRows.length}</span>
+                  <span className="search-group-title">
+                    建议 · {proposalRows.length}
+                  </span>
                   {proposalRows.map((it, i) =>
-                    renderProposalRow(it, projectRows.length + todos.length + events.length + i),
+                    renderProposalRow(
+                      it,
+                      projectRows.length + todos.length + events.length + i,
+                    ),
                   )}
                 </div>
               )}

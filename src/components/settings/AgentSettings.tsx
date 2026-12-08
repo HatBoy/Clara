@@ -19,7 +19,10 @@ function AgentSettings({
 }) {
   // 天气探测回执（2026-10-21 复查批 D2）：错拼静默失效曾无从发现——测试钮命中
   // 回"已识别：城市, 地区"，未命中直显后端 422 detail
-  const [weatherHint, setWeatherHint] = useState<{ ok: boolean; text: string } | null>(null);
+  const [weatherHint, setWeatherHint] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const testCity = () => {
     const city = (s.weatherCity ?? "").trim();
@@ -31,7 +34,10 @@ function AgentSettings({
       .then((r) => setWeatherHint({ ok: true, text: `已识别：${r.resolved}` }))
       .catch((e) => {
         const detail = (e as { detail?: string }).detail;
-        setWeatherHint({ ok: false, text: detail ?? "探测失败：后端服务不可用" });
+        setWeatherHint({
+          ok: false,
+          text: detail ?? "探测失败：后端服务不可用",
+        });
       });
   };
 
@@ -48,10 +54,15 @@ function AgentSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">启用 AI 助手</span>
-              <span className="settings-row-desc">关闭后对话、晨间简报与夜间学习全部静默停用</span>
+              <span className="settings-row-desc">
+                关闭后对话、晨间简报与夜间学习全部静默停用
+              </span>
             </div>
             <div className="settings-row-control">
-              <SetToggle checked={s.aiEnabled} onChange={(v) => onUpdate({ aiEnabled: v })} />
+              <SetToggle
+                checked={s.aiEnabled}
+                onChange={(v) => onUpdate({ aiEnabled: v })}
+              />
             </div>
           </div>
           <div className="settings-row">
@@ -63,7 +74,9 @@ function AgentSettings({
             </div>
             <div className="settings-row-control">
               {weatherHint && (
-                <span className={`settings-action-hint${weatherHint.ok ? " ok" : " bad"}`}>
+                <span
+                  className={`settings-action-hint${weatherHint.ok ? " ok" : " bad"}`}
+                >
                   {weatherHint.text}
                 </span>
               )}
@@ -72,7 +85,11 @@ function AgentSettings({
                 placeholder="如：杭州"
                 onChange={(v) => onUpdate({ weatherCity: v })}
               />
-              <button type="button" className="settings-action-btn" onClick={testCity}>
+              <button
+                type="button"
+                className="settings-action-btn"
+                onClick={testCity}
+              >
                 测试
               </button>
             </div>

@@ -17,7 +17,8 @@ const REPO_URL = "https://github.com/HatBoy/Clara";
 
 /** "v1.0.1" / "1.0.1" → [1,0,1]，逐段数字比较（tag 无 v 前缀也能比） */
 function isNewerTag(tag: string, current: string): boolean {
-  const parts = (s: string) => s.trim().replace(/^v/i, "").split(".").map(Number);
+  const parts = (s: string) =>
+    s.trim().replace(/^v/i, "").split(".").map(Number);
   const [a, b] = [parts(tag), parts(current)];
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const d = (a[i] ?? 0) - (b[i] ?? 0);
@@ -40,7 +41,9 @@ export default function AboutSettings() {
   useEffect(() => {
     getVersion()
       .then((v) => setVersion(`v${v}`))
-      .catch(() => {/* 权限缺失/非桌面：保持回落值 */});
+      .catch(() => {
+        /* 权限缺失/非桌面：保持回落值 */
+      });
   }, []);
 
   const doCheckUpdate = async () => {
@@ -49,7 +52,11 @@ export default function AboutSettings() {
       const res = await checkLatestRelease();
       if (res.available && res.tag) {
         if (isNewerTag(res.tag, version)) {
-          setUpdate({ kind: "newer", tag: res.tag, url: res.html_url || `${REPO_URL}/releases` });
+          setUpdate({
+            kind: "newer",
+            tag: res.tag,
+            url: res.html_url || `${REPO_URL}/releases`,
+          });
         } else {
           setUpdate({ kind: "latest" });
         }
@@ -62,7 +69,8 @@ export default function AboutSettings() {
   };
 
   const updateHint = () => {
-    if (update.kind === "checking") return <span className="settings-action-hint">检查中…</span>;
+    if (update.kind === "checking")
+      return <span className="settings-action-hint">检查中…</span>;
     if (update.kind === "latest")
       return <span className="settings-action-hint ok">已是最新版本</span>;
     if (update.kind === "newer")
@@ -111,7 +119,9 @@ export default function AboutSettings() {
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">检查更新</span>
-              <span className="settings-row-desc">检测 GitHub 上的最新发布版</span>
+              <span className="settings-row-desc">
+                检测 GitHub 上的最新发布版
+              </span>
             </div>
             <div className="settings-row-control">
               <button
@@ -128,7 +138,9 @@ export default function AboutSettings() {
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">开源地址</span>
-              <span className="settings-row-desc">源码与文档（GitHub 仓库）</span>
+              <span className="settings-row-desc">
+                源码与文档（GitHub 仓库）
+              </span>
             </div>
             <div className="settings-row-control">
               {/* 外链走系统默认浏览器（openExternal 先例：DataSettings 官方文档钮；

@@ -6,7 +6,16 @@
 // services/mcp_servers.py 经 langchain-mcp-adapters 连 MCP 服务、
 // services/local_folder.py 内置 FastMCP 服务端、services/cli_tools.py 安全执行器
 // spawn CLI 子进程）——密钥不进浏览器网络面板。
-import { Eye, EyeOff, Flame, Folder, Plug, Search, Terminal, X } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Flame,
+  Folder,
+  Plug,
+  Search,
+  Terminal,
+  X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import ConfirmPopover from "../ConfirmPopover";
 import {
@@ -50,7 +59,12 @@ import {
   type ApiLocalFolder,
   type ApiMcpServer,
 } from "../../lib/api";
-import { isTauri, openExternal, pickDirectory, pickIcsFile } from "../../lib/tauri";
+import {
+  isTauri,
+  openExternal,
+  pickDirectory,
+  pickIcsFile,
+} from "../../lib/tauri";
 import { connErrBadge } from "../../lib/conn-error";
 import McpServerForm from "./McpServerForm";
 import McpTemplateForm from "./McpTemplateForm";
@@ -134,7 +148,12 @@ export const BRAND_PATHS: Record<string, BrandPath> = {
 export function BrandGlyph({ path }: { path: BrandPath }) {
   return (
     <svg viewBox={path.box ?? "0 0 24 24"} aria-hidden="true">
-      <path d={path.d} fill="currentColor" fillRule={path.rule} clipRule={path.rule} />
+      <path
+        d={path.d}
+        fill="currentColor"
+        fillRule={path.rule}
+        clipRule={path.rule}
+      />
     </svg>
   );
 }
@@ -143,7 +162,10 @@ export function BrandGlyph({ path }: { path: BrandPath }) {
 // CLI（官方命令行工具直连，绿）——胶囊文案与配色成对出现，单字段派生防错配
 type Channel = "composio" | "mcp" | "cli";
 
-const CHANNELS: Record<Channel, { label: string; tone: "blue" | "purple" | "green" }> = {
+const CHANNELS: Record<
+  Channel,
+  { label: string; tone: "blue" | "purple" | "green" }
+> = {
   composio: { label: "Composio", tone: "blue" },
   mcp: { label: "MCP", tone: "purple" },
   cli: { label: "CLI", tone: "green" },
@@ -169,7 +191,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "feishu-cli",
     name: "飞书 CLI (lark)",
-    description: "官方 lark-cli 直连：日历/文档/待办全量读取，凭据存系统钥匙串。",
+    description:
+      "官方 lark-cli 直连：日历/文档/待办全量读取，凭据存系统钥匙串。",
     channel: "cli",
     cliId: "lark",
     icon: <BrandGlyph path={BRAND_PATHS.feishu} />,
@@ -184,7 +207,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "dingtalk-cli",
     name: "钉钉 CLI (dws)",
-    description: "官方 dws CLI 直连：日程/待办/DING 能力面更全，无需自建 MCP 服务。",
+    description:
+      "官方 dws CLI 直连：日程/待办/DING 能力面更全，无需自建 MCP 服务。",
     channel: "cli",
     cliId: "dingtalk",
     icon: <BrandGlyph path={BRAND_PATHS.dingtalk} />,
@@ -200,7 +224,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "ticktick",
     name: "滴答清单 (TickTick)",
-    description: "自动将清单中标记了日期的任务拉取到 Clara 的收件箱中统一智能排期。",
+    description:
+      "自动将清单中标记了日期的任务拉取到 Clara 的收件箱中统一智能排期。",
     channel: "composio",
     appId: "TICKTICK",
     icon: <BrandGlyph path={BRAND_PATHS.ticktick} />,
@@ -208,7 +233,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "ticktick-cn",
     name: "滴答清单 (国内版)",
-    description: "经本地 MCP 插件直连国内版滴答清单，带日期任务自动进入待排期清单。",
+    description:
+      "经本地 MCP 插件直连国内版滴答清单，带日期任务自动进入待排期清单。",
     channel: "mcp",
     icon: <BrandGlyph path={BRAND_PATHS.ticktick} />,
   },
@@ -231,7 +257,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "notion",
     name: "Notion",
-    description: "读取 Notion 数据库与文档中的日程和待办，作为 AI 排期的上下文。",
+    description:
+      "读取 Notion 数据库与文档中的日程和待办，作为 AI 排期的上下文。",
     channel: "composio",
     appId: "NOTION",
     icon: <BrandGlyph path={BRAND_PATHS.notion} />,
@@ -246,7 +273,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "outlook",
     name: "Microsoft Outlook",
-    description: "接入企业邮箱与日历，支持 Exchange 协议，自动提取邮件中的重要截止日期。",
+    description:
+      "接入企业邮箱与日历，支持 Exchange 协议，自动提取邮件中的重要截止日期。",
     channel: "composio",
     appId: "OUTLOOK",
     icon: <BrandGlyph path={BRAND_PATHS.outlook} />,
@@ -254,7 +282,8 @@ const FEATURED_SOURCES: FeaturedSource[] = [
   {
     id: "gitlab",
     name: "GitLab",
-    description: "跟进 GitLab 里程碑与 Issue 的截止日期，研发节点自动排入日程。",
+    description:
+      "跟进 GitLab 里程碑与 Issue 的截止日期，研发节点自动排入日程。",
     channel: "composio",
     appId: "GITLAB",
     icon: <BrandGlyph path={BRAND_PATHS.gitlab} />,
@@ -297,19 +326,39 @@ const FEATURED_SOURCES: FeaturedSource[] = [
 // 精选 appId 为大写惯写）；图标与品牌色类都取自精选定义
 const matchFeatured = (slug: string) =>
   FEATURED_SOURCES.find(
-    (s) => s.channel === "composio" && s.appId?.toLowerCase() === slug.toLowerCase(),
+    (s) =>
+      s.channel === "composio" && s.appId?.toLowerCase() === slug.toLowerCase(),
   );
 
 // 非精选应用图标（已连接/搜索结果通用）：精选匹配 → 内联品牌 SVG；否则加载云端
 // logo（csp 为 null 可直载）；加载失败或无 logo → 首字母色块兜底
-function AppIcon({ slug, name, logo }: { slug: string; name?: string | null; logo?: string | null }) {
+function AppIcon({
+  slug,
+  name,
+  logo,
+}: {
+  slug: string;
+  name?: string | null;
+  logo?: string | null;
+}) {
   const [broken, setBroken] = useState(false);
   const featured = matchFeatured(slug);
   if (featured) return featured.icon;
   if (logo && !broken) {
-    return <img className="data-app-logo" src={logo} alt="" onError={() => setBroken(true)} />;
+    return (
+      <img
+        className="data-app-logo"
+        src={logo}
+        alt=""
+        onError={() => setBroken(true)}
+      />
+    );
   }
-  return <span className="data-letter">{(name ?? slug).charAt(0).toUpperCase()}</span>;
+  return (
+    <span className="data-letter">
+      {(name ?? slug).charAt(0).toUpperCase()}
+    </span>
+  );
 }
 
 // 表单三态互斥（手动添加 / 编辑行 / 精选模板），同刻至多一个打开
@@ -355,7 +404,12 @@ export function FormModal({
       >
         <div className="data-modal-head">
           <span className="data-modal-title">{title}</span>
-          <button type="button" className="data-modal-close" aria-label="关闭" onClick={onClose}>
+          <button
+            type="button"
+            className="data-modal-close"
+            aria-label="关闭"
+            onClick={onClose}
+          >
             <X size={14} strokeWidth={2} />
           </button>
         </div>
@@ -368,11 +422,7 @@ export function FormModal({
 // CLI 卡图标：精选适配器出品牌 SVG（cliId 反查精选定义），自定义行 lucide Terminal
 function CliIcon({ tool }: { tool: ApiCliTool }) {
   const featured = FEATURED_SOURCES.find((f) => f.cliId === tool.adapter_id);
-  return featured ? (
-    featured.icon
-  ) : (
-    <Terminal size={18} strokeWidth={2} />
-  );
+  return featured ? featured.icon : <Terminal size={18} strokeWidth={2} />;
 }
 
 // CLI 卡图标色类名（精选行复用精选卡 id 的品牌色类，自定义行无色 = 默认前景色）
@@ -562,13 +612,17 @@ function CliConnectModal({
         <span className="data-card-desc">{tool.description}</span>
         {dualChannelHint && (
           <span className="cli-hint">
-            检测到已接入同名 MCP 服务：双通道同时启用会读到重复数据（已排期内容会自动去重），
+            检测到已接入同名 MCP
+            服务：双通道同时启用会读到重复数据（已排期内容会自动去重），
             建议只保留一个通道。
           </span>
         )}
         {probe === null ? (
           <>
-            <span className="cli-hint">需要先在本机安装官方 CLI（依赖 Node.js ≥ 18），安装步骤见官方文档：</span>
+            <span className="cli-hint">
+              需要先在本机安装官方 CLI（依赖 Node.js ≥
+              18），安装步骤见官方文档：
+            </span>
             <div className="cli-actions">
               {tool.install_url && (
                 <button
@@ -591,7 +645,9 @@ function CliConnectModal({
           </>
         ) : !installed ? (
           <>
-            <span className="cli-hint bad">未检测到 CLI 可执行文件，请按官方文档完成安装：</span>
+            <span className="cli-hint bad">
+              未检测到 CLI 可执行文件，请按官方文档完成安装：
+            </span>
             <div className="cli-actions">
               {tool.install_url && (
                 <button
@@ -631,7 +687,11 @@ function CliConnectModal({
                   disabled={authStarting || waitingAuth}
                   onClick={() => void handleAuth()}
                 >
-                  {waitingAuth ? "等待授权完成…" : authStarting ? "发起中…" : "去授权"}
+                  {waitingAuth
+                    ? "等待授权完成…"
+                    : authStarting
+                      ? "发起中…"
+                      : "去授权"}
                 </button>
               ) : (
                 <button
@@ -657,7 +717,8 @@ function CliConnectModal({
           <>
             <span className="cli-hint ok">
               {`已安装${probe.bin_version ? ` v${probe.bin_version}` : ""} · ${probe.auth_ok === true ? "已授权" : "无需授权"}，可以接入。`}
-              {!tool.fetch_ready && "（采集命令待实测适配，接入后先参与检测通道就绪）"}
+              {!tool.fetch_ready &&
+                "（采集命令待实测适配，接入后先参与检测通道就绪）"}
             </span>
             <div className="cli-actions">
               <button
@@ -699,12 +760,17 @@ function CustomCliForm({
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [binPath, setBinPath] = useState(initial?.bin_path ?? "");
-  const [argvText, setArgvText] = useState(initial?.custom_argv?.join(" ") ?? "");
+  const [argvText, setArgvText] = useState(
+    initial?.custom_argv?.join(" ") ?? "",
+  );
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // 「测试」结果（会话态草稿反馈：成功绿行 / 失败红行；编辑后再测即覆盖）
-  const [testNotice, setTestNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [testNotice, setTestNotice] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   const draftBody = () => {
     const argv = argvText.split(/\s+/).filter(Boolean);
@@ -771,7 +837,10 @@ function CustomCliForm({
   };
 
   return (
-    <FormModal title={initial ? "编辑自定义只读命令" : "添加自定义只读命令"} onClose={onClose}>
+    <FormModal
+      title={initial ? "编辑自定义只读命令" : "添加自定义只读命令"}
+      onClose={onClose}
+    >
       <div className="custom-cli-form">
         <div className="mcp-field">
           <span className="mcp-field-label">显示名称</span>
@@ -794,16 +863,21 @@ function CustomCliForm({
           />
         </div>
         <div className="mcp-field">
-          <span className="mcp-field-label">命令参数（每项以空格分隔，1-8 项）</span>
+          <span className="mcp-field-label">
+            命令参数（每项以空格分隔，1-8 项）
+          </span>
           <textarea
             className="mcp-input mono custom-cli-argv"
             value={argvText}
             maxLength={900}
-            placeholder={"list --json --since={since}\n（{since}/{until} 会被替换为采集时间窗，其余须为固定只读参数）"}
+            placeholder={
+              "list --json --since={since}\n（{since}/{until} 会被替换为采集时间窗，其余须为固定只读参数）"
+            }
             onChange={(e) => setArgvText(e.target.value)}
           />
           <span className="mcp-field-hint">
-            仅限只读命令：写入/发送类特征词会被拒绝；不参与 AI 补采，仅每日静态采集
+            仅限只读命令：写入/发送类特征词会被拒绝；不参与 AI
+            补采，仅每日静态采集
           </span>
         </div>
         {error && <span className="mcp-form-error">{error}</span>}
@@ -910,7 +984,9 @@ function DataSettings() {
   // 徽标仍显示，仅丢失悬停详情）
   const [testErrors, setTestErrors] = useState<Record<string, string>>({});
   // Composio 连接「测试」结果（会话态——云端真源不落库；未测连接不显徽标）
-  const [connTests, setConnTests] = useState<Record<string, ApiComposioTest>>({});
+  const [connTests, setConnTests] = useState<Record<string, ApiComposioTest>>(
+    {},
+  );
   // 高可信直通（2026-10-24）：key→trusted 映射（/api/ingest/sources 单源），三类
   // 已连接卡（CLI/MCP/Composio）的开关徽标共消费；接入/保存后重拉——任务型精选
   // 工具后端默认预开，前端 map 缺 key 会显示错误关态
@@ -970,11 +1046,15 @@ function DataSettings() {
   const keyOkTimerRef = useRef<number | undefined>(undefined);
 
   // —— 已连接列表（null = 挂载在途；未配 Key 的 409 静默归空）——
-  const [connections, setConnections] = useState<ApiComposioConnection[] | null>(null);
+  const [connections, setConnections] = useState<
+    ApiComposioConnection[] | null
+  >(null);
 
   // —— 应用搜索（切换态：输入即离开展示精选，防抖 300ms 后请求）——
   const [searchInput, setSearchInput] = useState("");
-  const [searchResults, setSearchResults] = useState<ApiComposioApp[] | null>(null);
+  const [searchResults, setSearchResults] = useState<ApiComposioApp[] | null>(
+    null,
+  );
   const [searching, setSearching] = useState(false);
 
   // —— 连接流程 ——
@@ -1010,7 +1090,10 @@ function DataSettings() {
       })(),
       (async () => {
         try {
-          const [servers, folder] = await Promise.all([fetchMcpServers(), fetchLocalFolder()]);
+          const [servers, folder] = await Promise.all([
+            fetchMcpServers(),
+            fetchLocalFolder(),
+          ]);
           if (!cancelled) {
             setMcpServers(servers);
             setLocalFolder(folder);
@@ -1029,7 +1112,10 @@ function DataSettings() {
       })(),
       (async () => {
         const rows = await fetchIngestSources().catch(() => []);
-        if (!cancelled) setTrustedMap(Object.fromEntries(rows.map((r) => [r.key, r.trusted])));
+        if (!cancelled)
+          setTrustedMap(
+            Object.fromEntries(rows.map((r) => [r.key, r.trusted])),
+          );
       })(),
     ]);
     return () => {
@@ -1073,18 +1159,27 @@ function DataSettings() {
   const featuredVisible = useMemo(
     () =>
       FEATURED_SOURCES.filter((s) => {
-        if (s.channel === "composio") return !connectedSlugs.has((s.appId ?? "").toLowerCase());
+        if (s.channel === "composio")
+          return !connectedSlugs.has((s.appId ?? "").toLowerCase());
         if (s.channel === "cli")
-          return !(cliTools ?? []).some((t) => t.adapter_id === s.cliId && t.connected);
+          return !(cliTools ?? []).some(
+            (t) => t.adapter_id === s.cliId && t.connected,
+          );
         const tpl = matchTemplate(s.id);
-        return !tpl || !(mcpServers ?? []).some((row) => row.name === tpl.defaultName);
+        return (
+          !tpl ||
+          !(mcpServers ?? []).some((row) => row.name === tpl.defaultName)
+        );
       }),
     [connectedSlugs, mcpServers, cliTools],
   );
 
   const query = searchInput.trim();
   const searchVisible = useMemo(
-    () => (searchResults ?? []).filter((a) => !connectedSlugs.has(a.slug.toLowerCase())),
+    () =>
+      (searchResults ?? []).filter(
+        (a) => !connectedSlugs.has(a.slug.toLowerCase()),
+      ),
     [searchResults, connectedSlugs],
   );
 
@@ -1157,7 +1252,9 @@ function DataSettings() {
           terminal = true;
           setConnectingSlug(null);
           refreshConnections();
-        } else if (["FAILED", "EXPIRED", "REVOKED", "INACTIVE"].includes(st.status)) {
+        } else if (
+          ["FAILED", "EXPIRED", "REVOKED", "INACTIVE"].includes(st.status)
+        ) {
           terminal = true;
           setConnectingSlug(null);
           setActionError("授权未完成或已失败，请重试");
@@ -1180,7 +1277,8 @@ function DataSettings() {
     setConnectingSlug(slug);
     setActionError(null);
     try {
-      const { connected_account_id, redirect_url } = await connectComposioApp(slug);
+      const { connected_account_id, redirect_url } =
+        await connectComposioApp(slug);
       if (redirect_url) await openExternal(redirect_url); // 系统浏览器完成 OAuth
       pollConnect(connected_account_id, 0);
     } catch (e) {
@@ -1213,7 +1311,13 @@ function DataSettings() {
           : "测试失败：后端服务不可用或无法连接 Composio 云端");
       setConnTests((prev) => ({
         ...prev,
-        [c.id]: { ok: false, latency_ms: null, items_count: null, note: null, error: msg },
+        [c.id]: {
+          ok: false,
+          latency_ms: null,
+          items_count: null,
+          note: null,
+          error: msg,
+        },
       }));
     } finally {
       setTesting(c.id, false);
@@ -1226,7 +1330,9 @@ function DataSettings() {
     try {
       await setComposioEnabled(c.id, !c.enabled);
       setConnections((cs) =>
-        (cs ?? []).map((x) => (x.id === c.id ? { ...x, enabled: !c.enabled } : x)),
+        (cs ?? []).map((x) =>
+          x.id === c.id ? { ...x, enabled: !c.enabled } : x,
+        ),
       );
     } catch {
       setActionError("启停失败，请稍后重试");
@@ -1304,7 +1410,9 @@ function DataSettings() {
         rememberTestError(row.id, r.ok ? null : r.error);
       } catch (e) {
         if ((e as Error).name === "AbortError") {
-          setActionError("自动测试超时：服务未在限定时间内完成握手，请稍后重试");
+          setActionError(
+            "自动测试超时：服务未在限定时间内完成握手，请稍后重试",
+          );
         }
         /* 其余（后端缺席）：卡片保持原徽标（口径同模型页） */
       } finally {
@@ -1456,11 +1564,13 @@ function DataSettings() {
     try {
       const r = await testLocalFolder();
       setLocalFolder((f) =>
-        f ? { ...f, test_ok: r.ok, test_files: r.ok ? r.files_count : null } : f,
+        f
+          ? { ...f, test_ok: r.ok, test_files: r.ok ? r.files_count : null }
+          : f,
       );
       rememberTestError(
         LOCAL_FOLDER_KEY,
-        r.ok ? null : r.error ?? "测试失败",
+        r.ok ? null : (r.error ?? "测试失败"),
       );
     } catch (e) {
       const msg =
@@ -1492,19 +1602,24 @@ function DataSettings() {
   // 会永远用库中旧值，2026-09-18 修复），模态关着用库值。失败错误就地显示在
   // 配置模态内（自动弹出），不再沉到页面底部 actionError（同日修复）
   const handleFolderToggle = async () => {
-    const paths = folderOpen ? draftPaths() : localFolder?.paths ?? [];
+    const paths = folderOpen ? draftPaths() : (localFolder?.paths ?? []);
     if (!paths.length) {
       setFolderPaths([""]);
       setFolderOpen(true);
       return;
     }
     try {
-      const row = await saveLocalFolder(paths, !(localFolder?.enabled ?? false));
+      const row = await saveLocalFolder(
+        paths,
+        !(localFolder?.enabled ?? false),
+      );
       setLocalFolder(row);
       setFolderPaths(row.paths.length ? [...row.paths] : [""]);
     } catch {
       setFolderOpen(true); // 弹出配置模态就地展示错误
-      setFolderError("启停失败：每个目录须为存在的文件夹绝对路径，请在面板中修正后重试");
+      setFolderError(
+        "启停失败：每个目录须为存在的文件夹绝对路径，请在面板中修正后重试",
+      );
     }
   };
 
@@ -1534,7 +1649,9 @@ function DataSettings() {
     setFolderSaving(true);
     setFolderError(null);
     try {
-      setLocalFolder(await saveLocalFolder(draftPaths(), localFolder?.enabled ?? false));
+      setLocalFolder(
+        await saveLocalFolder(draftPaths(), localFolder?.enabled ?? false),
+      );
       setFolderOpen(false);
     } catch {
       setFolderError(
@@ -1584,7 +1701,8 @@ function DataSettings() {
 
   // Key 错误行：请求失败的本地提示优先，其次后端验证摘要（key_error）
   const keyErrorLine =
-    keyError ?? (keyInfo?.key_ok === false ? keyInfo.key_error ?? "验证失败" : null);
+    keyError ??
+    (keyInfo?.key_ok === false ? (keyInfo.key_error ?? "验证失败") : null);
 
   const keyBusy = savingKey || verifyingKey;
 
@@ -1600,7 +1718,9 @@ function DataSettings() {
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">数据接入</span>
-        <span className="settings-page-sub">连接您常用的效率工具，让 AI 拥有完整的上下文。</span>
+        <span className="settings-page-sub">
+          连接您常用的效率工具，让 AI 拥有完整的上下文。
+        </span>
       </div>
 
       <div className="settings-group">
@@ -1634,7 +1754,11 @@ function DataSettings() {
                   type={showKey ? "text" : "password"}
                   value={keyDraft}
                   maxLength={200}
-                  placeholder={keyReady ? "已保存，可输入新密钥替换" : "在 Composio 控制台申请"}
+                  placeholder={
+                    keyReady
+                      ? "已保存，可输入新密钥替换"
+                      : "在 Composio 控制台申请"
+                  }
                   onChange={(e) => setKeyDraft(e.target.value)}
                 />
                 <button
@@ -1643,7 +1767,11 @@ function DataSettings() {
                   title={showKey ? "隐藏密钥" : "显示密钥"}
                   onClick={() => setShowKey((v) => !v)}
                 >
-                  {showKey ? <EyeOff size={13} strokeWidth={2} /> : <Eye size={13} strokeWidth={2} />}
+                  {showKey ? (
+                    <EyeOff size={13} strokeWidth={2} />
+                  ) : (
+                    <Eye size={13} strokeWidth={2} />
+                  )}
                 </button>
               </div>
               <button
@@ -1652,7 +1780,13 @@ function DataSettings() {
                 disabled={keyBusy}
                 onClick={handleSaveKey}
               >
-                {savingKey ? "验证中…" : keyOkFlash === "save" ? "✓ 有效" : keyReady && !keyDraft.trim() ? "清除密钥" : "保存"}
+                {savingKey
+                  ? "验证中…"
+                  : keyOkFlash === "save"
+                    ? "✓ 有效"
+                    : keyReady && !keyDraft.trim()
+                      ? "清除密钥"
+                      : "保存"}
               </button>
               <button
                 type="button"
@@ -1661,7 +1795,11 @@ function DataSettings() {
                 title={keyReady ? "重新验证已保存的 Key" : "先保存 Key"}
                 onClick={handleVerifyKey}
               >
-                {verifyingKey ? "验证中…" : keyOkFlash === "verify" ? "✓ 有效" : "重新验证"}
+                {verifyingKey
+                  ? "验证中…"
+                  : keyOkFlash === "verify"
+                    ? "✓ 有效"
+                    : "重新验证"}
               </button>
             </div>
           </div>
@@ -1688,11 +1826,16 @@ function DataSettings() {
             <div className="data-card-name-line">
               <span className="data-card-name">本地文件夹</span>
               {localFolder?.test_ok === true ? (
-                <span className="data-key-badge ok">有效 · {localFolder.test_files} 个文件</span>
+                <span className="data-key-badge ok">
+                  有效 · {localFolder.test_files} 个文件
+                </span>
               ) : localFolder?.test_ok === false ? (
                 <span
                   className="data-key-badge bad"
-                  title={testErrors[LOCAL_FOLDER_KEY] ?? "上次测试失败，点击「测试」重试"}
+                  title={
+                    testErrors[LOCAL_FOLDER_KEY] ??
+                    "上次测试失败，点击「测试」重试"
+                  }
                 >
                   无效
                 </span>
@@ -1702,7 +1845,11 @@ function DataSettings() {
             </div>
             <span
               className="data-card-desc mono"
-              title={localFolder?.paths.length ? localFolder.paths.join("\n") : undefined}
+              title={
+                localFolder?.paths.length
+                  ? localFolder.paths.join("\n")
+                  : undefined
+              }
             >
               {folderDesc}
             </span>
@@ -1715,10 +1862,18 @@ function DataSettings() {
               >
                 {testingIds.has(LOCAL_FOLDER_KEY) ? "测试中…" : "测试"}
               </button>
-              <button type="button" className="data-btn ghost" onClick={openFolderPanel}>
+              <button
+                type="button"
+                className="data-btn ghost"
+                onClick={openFolderPanel}
+              >
                 配置
               </button>
-              <button type="button" className="data-btn ghost" onClick={handleFolderToggle}>
+              <button
+                type="button"
+                className="data-btn ghost"
+                onClick={handleFolderToggle}
+              >
                 {localFolder?.enabled ? "停用" : "启用"}
               </button>
             </div>
@@ -1741,10 +1896,15 @@ function DataSettings() {
               s.description ||
               featured?.description ||
               (s.transport === "stdio"
-                ? [s.command, ...(s.args ?? []).slice(0, 2)].filter(Boolean).join(" ")
-                : s.url ?? "");
+                ? [s.command, ...(s.args ?? []).slice(0, 2)]
+                    .filter(Boolean)
+                    .join(" ")
+                : (s.url ?? ""));
             return (
-              <div key={s.id} className={`data-card data-card-col${s.enabled ? "" : " disabled"}`}>
+              <div
+                key={s.id}
+                className={`data-card data-card-col${s.enabled ? "" : " disabled"}`}
+              >
                 <div className="data-card-col-head">
                   <span className={`data-icon ${tpl?.id ?? ""}`}>
                     {brandIcon ?? <Plug size={18} strokeWidth={2} />}
@@ -1765,7 +1925,9 @@ function DataSettings() {
                   ) : s.last_test_ok === false ? (
                     <span
                       className="data-key-badge bad"
-                      title={testErrors[s.id] ?? "上次测试失败，点击「测试」重试"}
+                      title={
+                        testErrors[s.id] ?? "上次测试失败，点击「测试」重试"
+                      }
                     >
                       {connErrBadge(testErrors[s.id], "离线")}
                     </span>
@@ -1800,7 +1962,11 @@ function DataSettings() {
                   >
                     配置
                   </button>
-                  <button type="button" className="data-btn ghost" onClick={() => handleToggleServer(s)}>
+                  <button
+                    type="button"
+                    className="data-btn ghost"
+                    onClick={() => handleToggleServer(s)}
+                  >
                     {s.enabled ? "停用" : "启用"}
                   </button>
                   <ConfirmPopover
@@ -1847,28 +2013,48 @@ function DataSettings() {
                     ) : t.test_ok === false ? (
                       <span
                         className="data-key-badge bad"
-                        title={testErrors[t.adapter_id] ?? t.last_error ?? "命令执行失败"}
+                        title={
+                          testErrors[t.adapter_id] ??
+                          t.last_error ??
+                          "命令执行失败"
+                        }
                       >
-                        {connErrBadge(testErrors[t.adapter_id] ?? t.last_error, "失败")}
+                        {connErrBadge(
+                          testErrors[t.adapter_id] ?? t.last_error,
+                          "失败",
+                        )}
                       </span>
                     ) : (
-                      <span className="data-key-badge idle" title="从未测试，点「测试」真跑一遍命令">
+                      <span
+                        className="data-key-badge idle"
+                        title="从未测试，点「测试」真跑一遍命令"
+                      >
                         未测
                       </span>
                     )
                   ) : t.auth_ok === true ? (
-                    <span className="data-key-badge ok" title="CLI 已安装且账号授权有效">已安装 · 已授权</span>
+                    <span
+                      className="data-key-badge ok"
+                      title="CLI 已安装且账号授权有效"
+                    >
+                      已安装 · 已授权
+                    </span>
                   ) : t.bin_ok === true ? (
                     <span
                       className="data-key-badge bad"
-                      title={testErrors[t.adapter_id] ?? "CLI 未完成账号授权，点「测试」重新检测"}
+                      title={
+                        testErrors[t.adapter_id] ??
+                        "CLI 未完成账号授权，点「测试」重新检测"
+                      }
                     >
                       已安装 · 未授权
                     </span>
                   ) : (
                     <span
                       className="data-key-badge idle"
-                      title={t.last_error ?? "从未探测，点「测试」检测安装与授权状态"}
+                      title={
+                        t.last_error ?? "从未探测，点「测试」检测安装与授权状态"
+                      }
                     >
                       未检测
                     </span>
@@ -1884,13 +2070,20 @@ function DataSettings() {
                 {/* 描述位：精选行复用注册表描述（连接后不丢，bin_path 诊断并入
                     悬停 title）；自定义行无精选描述，保持 mono 路径 */}
                 {t.custom ? (
-                  <span className="data-card-desc mono" title={t.bin_path ?? undefined}>
+                  <span
+                    className="data-card-desc mono"
+                    title={t.bin_path ?? undefined}
+                  >
                     {t.bin_path ?? "未探测到可执行文件"}
                   </span>
                 ) : (
                   <span
                     className="data-card-desc"
-                    title={t.bin_path ? `${t.description}\n${t.bin_path}` : t.description}
+                    title={
+                      t.bin_path
+                        ? `${t.description}\n${t.bin_path}`
+                        : t.description
+                    }
                   >
                     {t.description}
                   </span>
@@ -1913,7 +2106,11 @@ function DataSettings() {
                       配置
                     </button>
                   )}
-                  <button type="button" className="data-btn ghost" onClick={() => void handleToggleCli(t)}>
+                  <button
+                    type="button"
+                    className="data-btn ghost"
+                    onClick={() => void handleToggleCli(t)}
+                  >
                     {t.enabled ? "停用" : "启用"}
                   </button>
                   {t.custom ? (
@@ -1946,10 +2143,17 @@ function DataSettings() {
             const test = connTests[c.id];
             const testName = c.name ?? c.toolkit_slug;
             return (
-              <div key={c.id} className={`data-card data-card-col${c.enabled ? "" : " disabled"}`}>
+              <div
+                key={c.id}
+                className={`data-card data-card-col${c.enabled ? "" : " disabled"}`}
+              >
                 <div className="data-card-col-head">
                   <span className={`data-icon ${featured?.id ?? ""}`}>
-                    <AppIcon slug={c.toolkit_slug} name={c.name} logo={c.logo} />
+                    <AppIcon
+                      slug={c.toolkit_slug}
+                      name={c.name}
+                      logo={c.logo}
+                    />
                   </span>
                   <span className="data-pill blue">Composio</span>
                 </div>
@@ -1966,10 +2170,15 @@ function DataSettings() {
                           `连通 · ${test.latency_ms ?? 0}ms · 返回 ${test.items_count ?? 0} 条数据（未过时间窗，报告为原始返回数）`
                         }
                       >
-                        {test.items_count != null ? `连通 · ${test.items_count} 条数据` : "连通"}
+                        {test.items_count != null
+                          ? `连通 · ${test.items_count} 条数据`
+                          : "连通"}
                       </span>
                     ) : (
-                      <span className="data-key-badge bad" title={test.error ?? "测试失败"}>
+                      <span
+                        className="data-key-badge bad"
+                        title={test.error ?? "测试失败"}
+                      >
                         {connErrBadge(test.error, "失败")}
                       </span>
                     ))}
@@ -1996,7 +2205,11 @@ function DataSettings() {
                   >
                     {testingIds.has(c.id) ? "测试中…" : "测试"}
                   </button>
-                  <button type="button" className="data-btn ghost" onClick={() => void handleToggleConnection(c)}>
+                  <button
+                    type="button"
+                    className="data-btn ghost"
+                    onClick={() => void handleToggleConnection(c)}
+                  >
                     {c.enabled ? "停用" : "启用"}
                   </button>
                   <ConfirmPopover
@@ -2014,10 +2227,15 @@ function DataSettings() {
 
         {/* 本地文件夹配置（配置按钮弹出模态；关闭丢弃未保存编辑） */}
         {folderOpen && (
-          <FormModal title="配置本地文件夹" onClose={() => setFolderOpen(false)}>
+          <FormModal
+            title="配置本地文件夹"
+            onClose={() => setFolderOpen(false)}
+          >
             <div className="local-folder-panel">
               <div className="mcp-field">
-              <span className="mcp-field-label">文件夹目录（最多 10 个）</span>
+                <span className="mcp-field-label">
+                  文件夹目录（最多 10 个）
+                </span>
                 {folderPaths.map((p, i) => (
                   <div key={i} className="local-folder-path-row">
                     <input
@@ -2055,11 +2273,14 @@ function DataSettings() {
                   + 添加目录
                 </button>
                 <span className="mcp-field-hint">
-                  保存后经卡上「启用」按钮开启。开启后 AI 可读取所有已配置文件夹内的文件
-                  （word / pdf / excel 等自动解析为 Markdown），单文件上限 10MB
+                  保存后经卡上「启用」按钮开启。开启后 AI
+                  可读取所有已配置文件夹内的文件 （word / pdf / excel
+                  等自动解析为 Markdown），单文件上限 10MB
                 </span>
               </div>
-              {folderError && <span className="mcp-form-error">{folderError}</span>}
+              {folderError && (
+                <span className="mcp-form-error">{folderError}</span>
+              )}
               <div className="mcp-form-footer">
                 <div className="mcp-form-test">
                   <button
@@ -2071,7 +2292,9 @@ function DataSettings() {
                     {folderTesting ? "测试中…" : "测试文件夹"}
                   </button>
                   {folderTestResult && (
-                    <span className={`mcp-test-result ${folderTestOk ? "ok" : "bad"}`}>
+                    <span
+                      className={`mcp-test-result ${folderTestOk ? "ok" : "bad"}`}
+                    >
                       {folderTestResult}
                     </span>
                   )}
@@ -2103,7 +2326,11 @@ function DataSettings() {
             强制重挂，草稿不串台 */}
         {formMode?.kind === "manual" && (
           <FormModal title="添加 MCP 服务" onClose={() => setFormMode(null)}>
-            <McpServerForm server={null} onClose={() => setFormMode(null)} onSaved={handleFormSaved} />
+            <McpServerForm
+              server={null}
+              onClose={() => setFormMode(null)}
+              onSaved={handleFormSaved}
+            />
           </FormModal>
         )}
         {formMode?.kind === "edit" && (
@@ -2140,7 +2367,9 @@ function DataSettings() {
             );
             if (!tool) return null;
             const dualName = CLI_DUAL_MCP_NAMES[cliOpenId];
-            const dual = dualName !== undefined && (mcpServers ?? []).some((r) => r.name === dualName);
+            const dual =
+              dualName !== undefined &&
+              (mcpServers ?? []).some((r) => r.name === dualName);
             return (
               <CliConnectModal
                 key={tool.adapter_id}
@@ -2180,24 +2409,35 @@ function DataSettings() {
                     placeholder="选择 .ics 日历文件"
                   />
                   {isTauri() && (
-                    <button type="button" className="data-btn ghost" onClick={handlePickIcs}>
+                    <button
+                      type="button"
+                      className="data-btn ghost"
+                      onClick={handlePickIcs}
+                    >
                       选择文件
                     </button>
                   )}
                 </div>
                 <span className="mcp-field-hint">
-                  日程（含全天 / 重复 / 过去事件）直接创建为日历日程，待办进入收件箱；
+                  日程（含全天 / 重复 /
+                  过去事件）直接创建为日历日程，待办进入收件箱；
                   同一文件重复导入会自动跳过已导入条目
                 </span>
                 {!isTauri() && (
-                  <span className="mcp-form-error">文件选择需在桌面应用中使用</span>
+                  <span className="mcp-form-error">
+                    文件选择需在桌面应用中使用
+                  </span>
                 )}
               </div>
               {icsError && <span className="mcp-form-error">{icsError}</span>}
               <div className="mcp-form-footer">
                 <div />
                 <div className="mcp-form-actions">
-                  <button type="button" className="data-btn ghost" onClick={() => setIcsOpen(false)}>
+                  <button
+                    type="button"
+                    className="data-btn ghost"
+                    onClick={() => setIcsOpen(false)}
+                  >
                     关闭
                   </button>
                   <button
@@ -2244,14 +2484,20 @@ function DataSettings() {
           </span>
           <div
             className="data-search"
-            title={keyReady ? "搜索 Composio 支持的全部应用" : "先在上方配置 Composio API Key"}
+            title={
+              keyReady
+                ? "搜索 Composio 支持的全部应用"
+                : "先在上方配置 Composio API Key"
+            }
           >
             <Search size={13} strokeWidth={2} />
             <input
               className="data-search-input"
               value={searchInput}
               maxLength={60}
-              placeholder={keyReady ? "搜索 1500+ Composio 应用" : "需先配置 API Key"}
+              placeholder={
+                keyReady ? "搜索 1500+ Composio 应用" : "需先配置 API Key"
+              }
               disabled={!keyReady}
               onChange={(e) => {
                 setSearchInput(e.target.value);
@@ -2283,7 +2529,9 @@ function DataSettings() {
               searchVisible.map((a) => (
                 <div key={a.slug} className="data-card data-card-col">
                   <div className="data-card-col-head">
-                    <span className={`data-icon ${matchFeatured(a.slug)?.id ?? ""}`}>
+                    <span
+                      className={`data-icon ${matchFeatured(a.slug)?.id ?? ""}`}
+                    >
                       <AppIcon slug={a.slug} name={a.name} logo={a.logo} />
                     </span>
                     <span className="data-pill blue">Composio</span>
@@ -2291,7 +2539,10 @@ function DataSettings() {
                   <span className="data-card-name" title={a.name}>
                     {a.name}
                   </span>
-                  <span className="data-card-desc" title={a.description ?? undefined}>
+                  <span
+                    className="data-card-desc"
+                    title={a.description ?? undefined}
+                  >
                     {a.description ?? ""}
                   </span>
                   <button
@@ -2314,14 +2565,20 @@ function DataSettings() {
                     {CHANNELS[s.channel].label}
                   </span>
                 </div>
-                <span className="data-card-name" title={s.name}>{s.name}</span>
-                <span className="data-card-desc" title={s.description}>{s.description}</span>
+                <span className="data-card-name" title={s.name}>
+                  {s.name}
+                </span>
+                <span className="data-card-desc" title={s.description}>
+                  {s.description}
+                </span>
                 {s.channel === "composio" ? (
                   <button
                     type="button"
                     className="data-btn ghost"
                     disabled={!keyReady || connectingSlug !== null}
-                    title={keyReady ? undefined : "先在上方配置 Composio API Key"}
+                    title={
+                      keyReady ? undefined : "先在上方配置 Composio API Key"
+                    }
                     onClick={() => handleConnect(s.appId ?? "")}
                   >
                     {connectingSlug === s.appId ? "连接中…" : "连接应用"}

@@ -7,7 +7,12 @@
 // 自管理数据照 JobsSettings 先例（mount 自 fetch、提示 3s 自清）。
 // 键位捕获控件内联本文件（单次使用不进 SettingsControls 共享池）。
 import { useCallback, useEffect, useRef, useState } from "react";
-import { fetchShortcuts, resetShortcuts, updateShortcut, type ShortcutTable } from "../../lib/tauri";
+import {
+  fetchShortcuts,
+  resetShortcuts,
+  updateShortcut,
+  type ShortcutTable,
+} from "../../lib/tauri";
 import { SHORTCUT_ACTIONS, SHORTCUT_GROUPS } from "../../lib/shortcuts";
 import "../../styles/settings-skeleton.css";
 import "./ShortcutSettings.css";
@@ -65,10 +70,13 @@ function comboFromKeyEvent(e: KeyboardEvent): string | null {
   if (mods.length === 0 && !isFunctionKey(e.code)) return null;
   const code = e.code;
   let key: string | null;
-  if (/^Key[A-Z]$/.test(code)) key = code.slice(3); // KeyA → A
-  else if (/^Digit[0-9]$/.test(code)) key = code.slice(5); // Digit1 → 1
+  if (/^Key[A-Z]$/.test(code))
+    key = code.slice(3); // KeyA → A
+  else if (/^Digit[0-9]$/.test(code))
+    key = code.slice(5); // Digit1 → 1
   else if (isFunctionKey(code)) key = code;
-  else if (/^Numpad/.test(code)) key = code; // parse_key 接受 NUMPAD* 全族
+  else if (/^Numpad/.test(code))
+    key = code; // parse_key 接受 NUMPAD* 全族
   else if (code in SYMBOL_KEYS) key = SYMBOL_KEYS[code];
   else if (NAMED_KEYS.includes(code)) key = code;
   else key = null;
@@ -85,14 +93,16 @@ export default function ShortcutSettings() {
 
   const flash = useCallback((id: string, ok: boolean, text: string) => {
     setHint({ id, ok, text });
-    if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+    if (hintTimerRef.current !== null)
+      window.clearTimeout(hintTimerRef.current);
     hintTimerRef.current = window.setTimeout(() => setHint(null), 3000);
   }, []);
 
   useEffect(() => {
     void fetchShortcuts().then(setTable);
     return () => {
-      if (hintTimerRef.current !== null) window.clearTimeout(hintTimerRef.current);
+      if (hintTimerRef.current !== null)
+        window.clearTimeout(hintTimerRef.current);
     };
   }, []);
 
@@ -126,7 +136,11 @@ export default function ShortcutSettings() {
       }
       const combo = comboFromKeyEvent(e);
       if (!combo) {
-        flash(capturingId, false, "请用「修饰键 + 字母 / 数字 / 符号」组合（F1-F24 可单键）");
+        flash(
+          capturingId,
+          false,
+          "请用「修饰键 + 字母 / 数字 / 符号」组合（F1-F24 可单键）",
+        );
         return;
       }
       setCapturingId(null);
@@ -151,67 +165,92 @@ export default function ShortcutSettings() {
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">快捷键</span>
-        <span className="settings-page-sub">全局热键，窗口最小化或隐藏时同样生效</span>
+        <span className="settings-page-sub">
+          全局热键，窗口最小化或隐藏时同样生效
+        </span>
       </div>
 
-      {table === null && <div className="shortcut-note">仅在桌面应用中可配置快捷键</div>}
+      {table === null && (
+        <div className="shortcut-note">仅在桌面应用中可配置快捷键</div>
+      )}
 
       {SHORTCUT_GROUPS.map((group) => (
         <div className="settings-group" key={group.id}>
           <span className="settings-group-title">{group.label}</span>
           <div className="settings-card">
             <div className="shortcut-grid">
-              {SHORTCUT_ACTIONS.filter((a) => a.group === group.id).map((action) => {
-                const combo = table?.bindings[action.id] ?? action.defaultCombo;
-                const occupied = (table?.failed ?? []).includes(action.id);
-                return (
-                  <div
-                    className="shortcut-cell"
-                    key={action.id}
-                    title={occupied ? "该组合已被其他应用注册，点键位钮改键" : action.desc}
-                  >
-                    <div className="shortcut-cell-head">
-                      <span className="shortcut-cell-name">{action.label}</span>
-                      {occupied ? (
-                        <span className="shortcut-flag conflict">被占用</span>
-                      ) : combo !== action.defaultCombo ? (
-                        <span className="shortcut-flag custom">自定义</span>
-                      ) : null}
-                    </div>
-                    <button
-                      type="button"
-                      className={`shortcut-key-btn${capturingId === action.id ? " capturing" : ""}${
-                        occupied ? " conflict" : ""
-                      }`}
-                      disabled={table === null}
-                      onClick={() =>
-                        setCapturingId((prev) => (prev === action.id ? null : action.id))
+              {SHORTCUT_ACTIONS.filter((a) => a.group === group.id).map(
+                (action) => {
+                  const combo =
+                    table?.bindings[action.id] ?? action.defaultCombo;
+                  const occupied = (table?.failed ?? []).includes(action.id);
+                  return (
+                    <div
+                      className="shortcut-cell"
+                      key={action.id}
+                      title={
+                        occupied
+                          ? "该组合已被其他应用注册，点键位钮改键"
+                          : action.desc
                       }
                     >
-                      {capturingId === action.id ? "按下新组合…" : combo}
-                    </button>
-                    {hint && hint.id === action.id && (
-                      <span className={`shortcut-cell-hint${hint.ok ? " ok" : " bad"}`}>
-                        {hint.text}
-                      </span>
-                    )}
-                  </div>
-                );
-              })}
+                      <div className="shortcut-cell-head">
+                        <span className="shortcut-cell-name">
+                          {action.label}
+                        </span>
+                        {occupied ? (
+                          <span className="shortcut-flag conflict">被占用</span>
+                        ) : combo !== action.defaultCombo ? (
+                          <span className="shortcut-flag custom">自定义</span>
+                        ) : null}
+                      </div>
+                      <button
+                        type="button"
+                        className={`shortcut-key-btn${capturingId === action.id ? " capturing" : ""}${
+                          occupied ? " conflict" : ""
+                        }`}
+                        disabled={table === null}
+                        onClick={() =>
+                          setCapturingId((prev) =>
+                            prev === action.id ? null : action.id,
+                          )
+                        }
+                      >
+                        {capturingId === action.id ? "按下新组合…" : combo}
+                      </button>
+                      {hint && hint.id === action.id && (
+                        <span
+                          className={`shortcut-cell-hint${hint.ok ? " ok" : " bad"}`}
+                        >
+                          {hint.text}
+                        </span>
+                      )}
+                    </div>
+                  );
+                },
+              )}
             </div>
           </div>
         </div>
       ))}
 
       <div className="shortcut-foot">
-        <button type="button" className="settings-action-btn" onClick={handleReset} disabled={table === null}>
+        <button
+          type="button"
+          className="settings-action-btn"
+          onClick={handleReset}
+          disabled={table === null}
+        >
           恢复默认
         </button>
         {hint && hint.id === "reset" && (
-          <span className={`settings-action-hint${hint.ok ? " ok" : " bad"}`}>{hint.text}</span>
+          <span className={`settings-action-hint${hint.ok ? " ok" : " bad"}`}>
+            {hint.text}
+          </span>
         )}
         <span className="shortcut-note">
-          点键位钮进入捕获，按下新组合即改键（Esc 取消）；改键立即生效并持久化，目标键被其他动作占用或系统保留时不改动
+          点键位钮进入捕获，按下新组合即改键（Esc
+          取消）；改键立即生效并持久化，目标键被其他动作占用或系统保留时不改动
         </span>
       </div>
     </div>
