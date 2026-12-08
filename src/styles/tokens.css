@@ -343,3 +343,110 @@ html[data-theme="dark"] body {
 .data-btn.ghost-accent:hover:not(:disabled) {
   background: var(--accent-softer);
 }
+/* ============================================================
+   全局输入控件族（2026-12-08 照按钮族先例 · CSS 桥接单源）
+   ------------------------------------------------------------
+   六族既有类名桥接同一套视觉（类名不动、JSX 零改）：
+   · set-input / set-port-input / mem-input（设置域——SettingsControls
+     / GeneralSettings / MemorySettings；JobsSettings 手动规则行经 mem-input 复用）
+   · model-input（模型接入表单）
+   · mcp-input（MCP：McpServerForm / McpTemplateForm / DataSettings /
+     ChatCommSettings 四页复用）
+   · data-key-input / data-search（数据接入：密钥框与筛选小舱）
+   · copilot-reject-input / copilot-edit-title / copilot-invite-input
+     （日程助手建议卡：拒绝理由 / 编辑标题行 / 会前邀请纪要多行）
+   · copilot-input / schedule-quick-add（聊天舱与快捷录入的胶囊壳——
+     高度随内嵌组合件自定，边框/圆角/玻璃底/焦点态同源）
+   设计语言（与按钮族、.set-select-trigger 同标尺）：玻璃内嵌底 + 细线框
+   8 圆角，紧凑 28 高 12.5px；聚焦只换描边色不加投影；亮暗双态全走
+   token 自动同步。
+   红线：.quick-add-input 是透明文字镜像内芯（视觉全部由壳承担），
+   永不入本族选择器；.mcp-input 唯一 textarea 落点（DataSettings 的
+   custom-cli-argv）高度由调用侧覆盖恒胜。
+   新增文本输入直接挂本族类名，勿在组件 CSS 复制。
+   ============================================================ */
+
+.set-input,
+.set-port-input,
+.mem-input,
+.model-input,
+.mcp-input,
+.data-key-input,
+.data-search,
+.copilot-reject-input,
+.copilot-edit-title {
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--glass-input);
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  outline: none;
+}
+
+.set-input:focus,
+.set-port-input:focus,
+.mem-input:focus,
+.model-input:focus,
+.mcp-input:focus,
+.data-key-input:focus,
+.copilot-reject-input:focus,
+.copilot-edit-title:focus,
+.data-search:focus-within {
+  border-color: var(--accent-border);
+}
+
+.set-input::placeholder,
+.set-port-input::placeholder,
+.mem-input::placeholder,
+.model-input::placeholder,
+.mcp-input::placeholder,
+.data-key-input::placeholder,
+.copilot-reject-input::placeholder,
+.copilot-edit-title::placeholder {
+  color: var(--text-muted);
+}
+
+/* —— 多行文本：同盒视觉，高度各自 min-height，纵向可拉伸 —— */
+.set-textarea,
+.copilot-invite-input,
+.mcp-args-textarea,
+.mcp-json-textarea {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--glass-input);
+  font-family: inherit;
+  font-size: 12.5px;
+  color: var(--text-primary);
+  outline: none;
+  resize: vertical;
+}
+
+.set-textarea:focus,
+.copilot-invite-input:focus,
+.mcp-args-textarea:focus,
+.mcp-json-textarea:focus {
+  border-color: var(--accent-border);
+}
+
+.set-textarea::placeholder,
+.copilot-invite-input::placeholder,
+.mcp-args-textarea::placeholder,
+.mcp-json-textarea::placeholder {
+  color: var(--text-muted);
+}
+
+/* —— 胶囊壳：聊天舱（44px 含发送钮）与快捷录入头部（42px），圆角 12 —— */
+.copilot-input,
+.schedule-quick-add {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--glass-input);
+}
+
+.copilot-input:focus-within,
+.schedule-quick-add:focus-within {
+  border-color: var(--accent-border);
+}

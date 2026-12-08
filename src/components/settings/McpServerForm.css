@@ -30,28 +30,8 @@
   color: var(--text-muted);
 }
 
-/* 文本输入：规格对齐 .model-input（玻璃内嵌底） */
-.mcp-input {
-  height: 30px;
-  padding: 0 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--text-primary);
-}
-
-.mcp-input::placeholder {
-  color: var(--text-muted);
-}
-
-.mcp-input:focus {
-  outline: none;
-  border-color: var(--accent-border);
-}
-
+/* 文本输入：盒视觉走全局输入族（tokens.css，同 .model-input / .set-input 单源）；
+   本处只留等宽变体与 textarea 的内容尺寸 */
 .mcp-input.mono,
 .mcp-adv-preview.mono {
   font-family: ui-monospace, Consolas, monospace;
@@ -63,29 +43,11 @@
 .mcp-json-textarea {
   min-height: 76px;
   padding: 7px 10px;
-  box-sizing: border-box;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-size: 12.5px;
   line-height: 1.6;
-  color: var(--text-primary);
-  resize: vertical;
 }
 
 .mcp-json-textarea {
   min-height: 180px;
-}
-
-.mcp-args-textarea::placeholder,
-.mcp-json-textarea::placeholder {
-  color: var(--text-muted);
-}
-
-.mcp-args-textarea:focus,
-.mcp-json-textarea:focus {
-  outline: none;
-  border-color: var(--accent-border);
 }
 
 /* 密钥行：眼睛钮内嵌输入框右侧（规格同 .model-key-wrap/.model-key-eye） */
@@ -100,7 +62,7 @@
 
 .mcp-key-eye {
   position: absolute;
-  top: 4px;
+  top: 3px; /* 28 高输入框垂直居中（输入族统一高度后重校） */
   right: 5px;
   display: flex;
   align-items: center;

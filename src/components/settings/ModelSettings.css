@@ -265,27 +265,7 @@
   color: var(--text-muted);
 }
 
-/* 文本输入：规格对齐 .set-select-trigger / .sidebar-project-rename 惯例（玻璃内嵌底） */
-.model-input {
-  height: 30px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 13px;
-  color: var(--text-primary);
-}
-
-.model-input::placeholder {
-  color: var(--text-muted);
-}
-
-.model-input:focus {
-  outline: none;
-  border-color: var(--accent-border);
-}
-
+/* 文本输入：盒视觉走全局输入族（tokens.css，与 .set-input 同规格单源） */
 /* URL / Model ID / Key 等技术标识字段用等宽字体 */
 .model-input.mono {
   font-family: ui-monospace, Consolas, monospace;

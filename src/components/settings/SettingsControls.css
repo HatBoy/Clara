@@ -296,26 +296,10 @@
   color: var(--text-muted);
 }
 
-/* —— 文本输入（失焦提交；视觉基调同 set-select-trigger）—— */
+/* —— 文本输入（失焦提交）：盒视觉走全局输入族（tokens.css，规格同
+   set-select-trigger）；本处只留表单上下文尺寸（定宽与计数让位 padding）—— */
 .set-input {
-  height: 28px;
   width: 150px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  outline: none;
-}
-
-.set-input:focus {
-  border-color: var(--accent-border);
-}
-
-.set-input::placeholder {
-  color: var(--text-muted);
 }
 
 /* —— 多行文本（自定义哲学）：基调同 .set-input，整行宽 + resize 纵向 —— */
@@ -327,23 +311,7 @@
   width: 100%;
   /* 底部 padding 加大给右下角计数让位，防正文压住 */
   padding: 6px 10px 20px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 12.5px;
   line-height: 1.55;
-  color: var(--text-primary);
-  outline: none;
-  resize: vertical;
-}
-
-.set-textarea:focus {
-  border-color: var(--accent-border);
-}
-
-.set-textarea::placeholder {
-  color: var(--text-muted);
 }
 
 .set-textarea-count {

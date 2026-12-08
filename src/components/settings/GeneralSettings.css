@@ -124,29 +124,16 @@
   pointer-events: none;
 }
 
-/* 服务端口输入框：复刻 .set-select-trigger 盒子（surface 底 / --border 边框 /
-   圆角 8 / 高 28 / 12.5px），定宽 90 + 居中等宽数字；禁用态（dev 固定 8000）半透明 */
+/* 服务端口输入框：盒视觉走全局输入族（tokens.css，规格同 set-select-trigger）；
+   本处只留定宽 90 + 居中等宽数字；禁用态（dev 固定 8000）半透明 */
 .set-port-input {
   width: 90px;
-  height: 28px;
-  padding: 0 11px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
 .set-port-input:hover:not(:disabled) {
   background: var(--glass-track);
-}
-
-.set-port-input:focus {
-  outline: none;
-  border-color: var(--accent-border);
 }
 
 .set-port-input:disabled {

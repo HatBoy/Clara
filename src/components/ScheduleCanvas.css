@@ -335,22 +335,15 @@
   pointer-events: none; /* 徽标不抢点击 */
 }
 
-/* 高频录入区（快捷录入框外壳：内部输入/镜像高亮/弹层见 QuickAdd.css）；
-   毛玻璃改版：玻璃内嵌输入语言（半透明底 + 描边，不挂 blur） */
+/* 高频录入区（快捷录入框外壳：内部输入/镜像高亮/弹层见 QuickAdd.css）：
+   盒视觉（边框/圆角 12/玻璃底/焦点描边，不挂 blur）走全局输入族胶囊壳（tokens.css），
+   本处只留壳体布局；透明文字镜像内芯 .quick-add-input 红线碰不得 */
 .schedule-quick-add {
   display: flex;
   align-items: center;
   gap: 10px;
   height: 42px;
   padding: 0 7px 0 13px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--glass-input);
-}
-
-/* 聚焦描边（对齐 sidebar-project-input 惯例）；提交校验失败红边闪（标题超长/后端失败） */
-.schedule-quick-add:focus-within {
-  border-color: var(--accent-border);
 }
 
 .schedule-quick-add.invalid {

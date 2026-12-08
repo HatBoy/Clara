@@ -511,21 +511,9 @@ html[data-theme="dark"] .copilot-hints-pop {
   min-height: 72px;
   max-height: 180px;
   padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-input);
-  outline: none;
-  resize: vertical;
-  font-family: inherit;
-  font-size: 12.5px;
   line-height: 1.5;
-  color: var(--text-body);
   box-sizing: border-box;
   /* 垂直间距由 .copilot-proposal-preflight 容器 gap 统一提供（间距统一批） */
-}
-
-.copilot-invite-input:focus {
-  border-color: var(--accent-border);
 }
 
 .copilot-invite-error {
@@ -627,22 +615,10 @@ html[data-theme="dark"] .copilot-hints-pop {
   gap: 6px;
 }
 
+/* 拒绝理由输入：盒视觉走全局输入族（tokens.css），本处只留布局占位 */
 .copilot-reject-input {
   flex: 1;
   min-width: 0;
-  height: 30px;
-  padding: 0 10px;
-  border-radius: 8px;
-  border: 1px solid var(--border);
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  outline: none;
-}
-
-.copilot-reject-input:focus {
-  border-color: var(--accent-border);
 }
 
 /* 底部输入舱 */
@@ -701,19 +677,13 @@ html[data-theme="dark"] .copilot-cmd-pop {
   color: var(--text-muted);
 }
 
+/* 底部输入舱：盒视觉（边框/圆角 12/玻璃底/焦点）走全局输入族胶囊壳（tokens.css） */
 .copilot-input {
   display: flex;
   align-items: center;
   gap: 8px;
   height: 44px;
   padding: 0 6px 0 14px;
-  border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--glass-input);
-}
-
-.copilot-input:focus-within {
-  border-color: var(--accent-border);
 }
 
 .copilot-input-text {
@@ -792,21 +762,7 @@ html[data-theme="dark"] .copilot-cmd-pop {
   border-top: 1px solid var(--grid-line);
 }
 
-.copilot-edit-title {
-  height: 28px;
-  padding: 0 8px;
-  border-radius: 7px;
-  border: 1px solid var(--border);
-  background: var(--glass-input);
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--text-primary);
-  outline: none;
-}
-
-.copilot-edit-title:focus {
-  border-color: var(--accent-border);
-}
+/* 编辑标题行输入：盒视觉走全局输入族（tokens.css，本处零本地声明） */
 
 /* 标题行组合（2026-11-11）：标题输入 + 条目删除/恢复钮——编辑态逐条删除
    「还不想排/没想好」的草案条目，标删行灰化划线可恢复再确认 */
