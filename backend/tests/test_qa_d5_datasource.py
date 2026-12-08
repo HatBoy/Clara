@@ -202,11 +202,14 @@ def test_ingest_untrusted_goes_to_cards_not_calendar(monkeypatch, collision):
 def test_ingest_reject_fingerprint_silenced(monkeypatch, client):
     """拒绝有记忆：卡被拒 → 同指纹二轮采集不再出卡（静默轮）。"""
     activate_model()
+    # 草案时刻用相对未来（日期漂移教训：钉死 2026-12-04 在 12-04 过去后即被
+    # _postvalidate_drafts 过去时间闸丢弃、卡建不出——2026-12-08 全量跑红实证）
+    draft_start = (date.today() + timedelta(days=3)).isoformat() + "T10:00:00"
     _patch_ingest(monkeypatch, items=[_item(title="周五评审会")],
                   map_reply=_DOC_MAP,
                   reduce_reply=json.dumps({
                       "draft_plan": [{"task_id": None, "title": "周五评审会",
-                                      "start": "2026-12-04T10:00:00", "duration": 60}],
+                                      "start": draft_start, "duration": 60}],
                       "inbox_items": [],
                       "evidence": [{"idx": 0, "source": "测试源", "source_key": "k1",
                                     "item_id": "i1", "title": "周五评审会",
