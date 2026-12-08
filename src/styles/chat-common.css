@@ -1,16 +1,19 @@
-/* 聊天面板公共样式（显式共享单源 · 2026-12-08 票 08 抽取）
+/* 聊天面板公共样式（显式共享单源 · 2026-12-08 票 08 抽取，票 10 扩容）
    ------------------------------------------------------------
    日程助手（CopilotPanel · .copilot-*）与统计问答（StatsChatPanel ·
    .stats-*）两面板「同规格统一」的公共规则单源：同规格选择器分组定义
    （.copilot-X, .stats-X），改一处两边同步——由构造保证，不再手工平行
-   维护两份 CSS。类名与视觉零变化，仅文件组织。
+   维护两份 CSS。票 08 迁入面板底/header/feed/气泡/md/流式光标/typing/
+   footer/发送钮族/输入内芯公共核；票 10 裁决收编两份平行维护的指令联想
+   弹层（cmd-pop 族）与 md 差集（GFM 任务列表/代码块滚动条）、统一头部
+   动作区 gap，并补齐交互件焦点态（票 09 规格）。
    消费方（显式 import 本文件）：CopilotPanel.tsx / StatsChatPanel.tsx。
    分工边界：
-   - 面板底/header/title/折叠钮/feed+滚动条/气泡三态/流式光标/md 族/
-     typing/footer/发送钮族/输入内芯公共核 → 本文件
-   - 布局差异与各自独有件留面板 css：copilot 的建议卡系/hints/编辑区/
-     cmd-pop（左缩 14px 版）、stats 的复盘条/facts 确认条/cmd-pop（贴边
-     版）、textarea 自增高内芯
+   - 面板底/header/title/折叠钮/header-actions/feed+滚动条/气泡三态/
+     流式光标/md 族（含任务列表与 pre 滚动条）/typing/footer/指令联想
+     弹层/发送钮族/输入内芯公共核 → 本文件
+   - 布局差异与各自独有件留面板 css：copilot 的建议卡系/hints/编辑区、
+     stats 的复盘条/facts 确认条、textarea 自增高内芯
    - 胶囊壳盒视觉（边框/圆角 12/玻璃底/焦点）在 tokens.css 输入族胶囊壳
      （两面板类名都在桥接选择器内）
    级联：共享规则与面板残则无同选择器冲突（残则只留差集声明），顺序无关；
@@ -67,12 +70,30 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .copilot-collapse:hover,
 .stats-chat-close-btn:hover {
   background: var(--grid-line);
   color: var(--text-secondary);
+}
+
+/* 焦点态（票 09 规格单源）：仅键盘 Tab 导航出现描边，鼠标点击零变化 */
+.copilot-collapse:focus-visible,
+.stats-chat-close-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* 头部右侧动作区（票 10 统一 gap 6：copilot 问号+折叠 / stats 折叠） */
+.copilot-header-actions,
+.stats-chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* —— 消息流：占满主区独立滚动，细滚动条 5px 惯例（默认隐藏悬停浮现） —— */
@@ -281,6 +302,47 @@
   padding: 0;
 }
 
+/* GFM 任务列表：去掉项目符号，勾选框留原生样式（票 10 由 copilot 差集升
+   公共——两面板 md 渲染同构，stats 侧此前缺规格会出双重符号） */
+.copilot-md li.task-list-item,
+.stats-md li.task-list-item {
+  list-style: none;
+}
+
+/* 代码块横向滚动条走 5px 细条惯例（同 feed / 全项目滚动容器统一规格；
+   票 10 由 copilot 差集升公共——stats 侧此前走浏览器默认粗条） */
+.copilot-md pre,
+.stats-md pre {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.copilot-md pre:hover,
+.stats-md pre:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.copilot-md pre::-webkit-scrollbar,
+.stats-md pre::-webkit-scrollbar {
+  height: 5px;
+}
+
+.copilot-md pre::-webkit-scrollbar-track,
+.stats-md pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.copilot-md pre::-webkit-scrollbar-thumb,
+.stats-md pre::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.copilot-md pre:hover::-webkit-scrollbar-thumb,
+.stats-md pre:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
 .copilot-md blockquote,
 .stats-md blockquote {
   margin: 6px 0;
@@ -337,6 +399,77 @@
   background: var(--glass-panel);
 }
 
+/* —— 指令联想弹层（票 10 由两份平行 CSS 收编单源）：输入 / 前缀过滤、
+   向上弹的 absolute 叶子挂 frost（毛玻璃弹层红线）。左右 18px 精确对齐
+   胶囊壳外缘（= footer 侧向内距，旧 copilot 14 / stats 0 各自漂移）；
+   背景 0.55 局部透 + blur-pop（同 copilot 问号语句弹层的用户定稿语言，
+   --glass-pop 0.78 观感近实色不借用） —— */
+.copilot-cmd-pop,
+.stats-cmd-pop {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 18px;
+  right: 18px;
+  z-index: 30;
+  padding: 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.55);
+  backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--glass-rim), var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+html[data-theme="dark"] .copilot-cmd-pop,
+html[data-theme="dark"] .stats-cmd-pop {
+  background: rgba(32, 33, 38, 0.55);
+}
+
+.copilot-cmd-item,
+.stats-cmd-item {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* 键盘高亮（copilot ↑↓ 移动 .active）与悬停同底色 */
+.copilot-cmd-item.active,
+.stats-cmd-item.active,
+.copilot-cmd-item:hover,
+.stats-cmd-item:hover {
+  background: var(--grid-line);
+}
+
+.copilot-cmd-item:focus-visible,
+.stats-cmd-item:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px; /* 弹层选项内缩防裁剪（同 set-select-option） */
+}
+
+.copilot-cmd-name,
+.stats-cmd-name {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent-deep);
+}
+
+.copilot-cmd-desc,
+.stats-cmd-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
 /* —— 输入内芯公共核（透明内芯：盒视觉全部由胶囊壳承担）——copilot 单行 /
    stats 多行自增高的差异声明在各面板 css —— */
 .copilot-input-text,
@@ -369,6 +502,13 @@
   border-radius: 8px;
   background: var(--accent);
   cursor: pointer;
+  transition: background 0.15s;
+}
+
+.copilot-send:focus-visible,
+.stats-send:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .copilot-send:disabled,

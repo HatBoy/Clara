@@ -1,17 +1,11 @@
 /* 右栏 · 日程助手（阶段二激活：消息流 + 建议卡 + SSE 对话；组件/类名沿用阶段一）。
    半透明 tint（栏内无 fixed 后代，但背后是平滑渐变，挂 blur 无增益——毛玻璃红线）。
    与统计问答面板的同规格公共规则在 styles/chat-common.css（显式共享单源 ·
-   票 08）：面板底/header/title/折叠钮/feed/气泡/md/流式光标/typing/footer/
-   输入内芯公共核/发送钮族；本文件只留日程助手独有件与差异声明。 */
+   票 08 建 / 票 10 扩）：面板底/header/header-actions/折叠钮/feed/气泡/md
+   （含任务列表与 pre 滚动条）/流式光标/typing/footer/指令联想弹层/输入内芯
+   公共核/发送钮族；本文件只留日程助手独有件与差异声明。 */
 
-/* 头部：header/title/折叠钮公共规格在 chat-common.css */
-
-/* 头部右侧动作区：问号（常用语句）与折叠并排 */
-.copilot-header-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
+/* 头部：header/header-actions/title/折叠钮公共规格在 chat-common.css */
 
 /* 问号按钮 + 悬停语句弹层的共同悬停域（弹层 absolute 于本层右对齐） */
 .copilot-hints {
@@ -69,11 +63,19 @@ html[data-theme="dark"] .copilot-hints-pop {
   text-align: left;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .copilot-hints-item:hover {
   background: var(--grid-line);
   color: var(--text-primary);
+}
+
+.copilot-hints-item:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px; /* 弹层选项内缩防裁剪（票 09 规格） */
 }
 
 /* 消息流（feed/滚动条/气泡/流式光标/md 族公共规格在 chat-common.css） */
@@ -100,39 +102,8 @@ html[data-theme="dark"] .copilot-hints-pop {
   color: var(--danger-deep);
 }
 
-/* Markdown 气泡公共族在 chat-common.css；copilot 差集： */
-
-/* GFM 任务列表：去掉项目符号，勾选框留原生样式 */
-.copilot-md li.task-list-item {
-  list-style: none;
-}
-
-/* 代码块滚动条走 5px 细条惯例（同 .copilot-feed；stats-md 代码块无此规格） */
-.copilot-md pre {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
-
-.copilot-md pre:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
-}
-
-.copilot-md pre::-webkit-scrollbar {
-  height: 5px;
-}
-
-.copilot-md pre::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.copilot-md pre::-webkit-scrollbar-thumb {
-  background: transparent;
-  border-radius: 999px;
-}
-
-.copilot-md pre:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
+/* Markdown 气泡公共族在 chat-common.css；copilot 差集（任务列表/代码块滚动条）
+   已由票 10 升公共——两面板 md 渲染同构 */
 
 /* 空态（发送指示 typing 公共规格在 chat-common.css） */
 .copilot-empty {
@@ -195,6 +166,15 @@ html[data-theme="dark"] .copilot-hints-pop {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
+}
+
+/* 卡头元信息（workflow_label / 待处理计数 <small>）：11px 灰不承重，
+   层级让位 kind 徽标与右侧钮——此前无样式，字号色值随浏览器默认 */
+.copilot-proposal-head small {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .copilot-proposal-kind {
@@ -290,11 +270,18 @@ html[data-theme="dark"] .copilot-hints-pop {
   color: var(--text-muted);
   cursor: pointer;
   border-radius: 4px;
-  transition: transform 0.15s ease, color 0.15s ease;
+  transition:
+    transform 0.15s ease,
+    color 0.15s ease;
 }
 
 .copilot-proposal-trace-toggle:hover {
   color: var(--text-body);
+}
+
+.copilot-proposal-trace-toggle:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .copilot-proposal-trace-toggle.open {
@@ -380,53 +367,8 @@ html[data-theme="dark"] .copilot-hints-pop {
 
 /* 底部输入舱（footer 公共规格在 chat-common.css；指令弹层定位锚随公共规则） */
 
-/* 指令联想弹层（2026-10-21）：输入 / 前缀过滤，向上弹；frost 毛玻璃（弹层红线） */
-.copilot-cmd-pop {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  left: 14px;
-  right: 14px;
-  z-index: 30;
-  padding: 6px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.55);
-  backdrop-filter: var(--glass-blur-pop);
-  box-shadow: var(--glass-rim), var(--shadow-pop);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-html[data-theme="dark"] .copilot-cmd-pop {
-  background: rgba(32, 33, 38, 0.55);
-}
-
-.copilot-cmd-item {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  cursor: pointer;
-  text-align: left;
-  font-size: 12.5px;
-}
-
-.copilot-cmd-item.active {
-  background: var(--grid-line);
-}
-
-.copilot-cmd-name {
-  font-weight: 600;
-  color: var(--accent-deep);
-}
-
-.copilot-cmd-desc {
-  color: var(--text-muted);
-}
+/* 指令联想弹层（cmd-pop 族）公共规格在 chat-common.css（票 10 由本文件平行
+   版与 stats 版收编单源：左右对齐胶囊壳 18px / 0.55 透底 / item 规格） */
 
 /* 底部输入舱布局：盒视觉（边框/圆角 12/玻璃底/焦点）走全局输入族胶囊壳
    （tokens.css）；内芯公共核与发送钮族在 chat-common.css；此处只留
@@ -498,12 +440,19 @@ html[data-theme="dark"] .copilot-cmd-pop {
   background: none;
   color: var(--text-muted);
   cursor: pointer;
-  transition: color 0.15s, background 0.15s;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 
 .copilot-edit-del:hover {
   color: var(--danger);
   background: var(--grid-line);
+}
+
+.copilot-edit-del:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px; /* 24px 小钮内缩防裁剪 */
 }
 
 .copilot-edit-row.removed {
