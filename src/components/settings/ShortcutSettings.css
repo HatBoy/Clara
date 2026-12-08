@@ -8,14 +8,15 @@
   display: grid;
   grid-template-columns: repeat(2, 1fr);
   gap: 8px;
-  padding: 12px;
+  /* 顶部留白对齐 settings-row 的 13px 节奏，横向对齐行内距 16（口径同 philo-grid） */
+  padding: 13px 16px 16px;
 }
 
 .shortcut-cell {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
+  padding: 12px 14px; /* 嵌套单元内距比行内距小一档（口径同 .personalize-philo-card） */
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--glass-input);
@@ -93,6 +94,11 @@
   border-color: var(--orange);
 }
 
+.shortcut-key-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 .shortcut-key-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
@@ -113,11 +119,12 @@
   color: var(--orange);
 }
 
-/* 页脚动作行（恢复默认钮 + 说明），与最后一组卡片留出组间距 */
+/* 页脚动作行（恢复默认钮 + 说明）：窄窗口长说明换行兜底不溢出 */
 .shortcut-foot {
   display: flex;
   align-items: center;
   gap: 10px;
+  flex-wrap: wrap;
   margin-top: 4px;
   padding-left: 2px;
 }
