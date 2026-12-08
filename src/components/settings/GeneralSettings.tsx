@@ -23,6 +23,7 @@ import {
   type SegmentOption,
   type SelectOption,
 } from "./SettingsControls";
+import "../../styles/settings-skeleton.css";
 import "./GeneralSettings.css";
 
 const CLOSE_OPTIONS: SegmentOption<CloseAction>[] = [

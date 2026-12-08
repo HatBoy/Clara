@@ -8,7 +8,8 @@ import { useEffect, useRef, useState } from "react";
 import type { AiStyle, Settings } from "../../lib/settings";
 import { fetchPhilosophies, type Philosophy } from "../../lib/ai";
 import { SetSegmented, SetTextarea, SetToggle, type SegmentOption } from "./SettingsControls";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
+import "./PersonalizeSettings.css";
 
 const STYLE_OPTIONS: SegmentOption<AiStyle>[] = [
   { value: "balanced", label: "均衡" },

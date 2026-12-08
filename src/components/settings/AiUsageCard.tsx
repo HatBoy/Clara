@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 import EmptyState from "../EmptyState";
 import { fetchAiUsage, type AiUsageSummary } from "../../lib/api";
+import "../../styles/settings-skeleton.css"; // .settings-card / .settings-row-name 行节奏
 import "./AiUsageCard.css";
 
 const RANGES = [7, 30, 90] as const;

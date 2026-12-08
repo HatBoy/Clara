@@ -3,13 +3,13 @@
 // 读表 / 改键 / 恢复默认，不参与触发——按下由 Rust handler 反查动作后 emit 给 App。
 // 组卡内两列格子（.shortcut-grid 复刻个性化页哲学网格先例）：头行名称 + 状态徽标
 // （「自定义」= 与默认键不同（纯前端判定）；「被占用」= Rust failed 集合，该键注册
-// 失败被外部应用抢占）、键位钮整宽。骨架类复用 GeneralSettings.css（.settings-* 族）；
+// 失败被外部应用抢占）、键位钮整宽。骨架类走 styles/settings-skeleton.css（.settings-* 族）；
 // 自管理数据照 JobsSettings 先例（mount 自 fetch、提示 3s 自清）。
 // 键位捕获控件内联本文件（单次使用不进 SettingsControls 共享池）。
 import { useCallback, useEffect, useRef, useState } from "react";
 import { fetchShortcuts, resetShortcuts, updateShortcut, type ShortcutTable } from "../../lib/tauri";
 import { SHORTCUT_ACTIONS, SHORTCUT_GROUPS } from "../../lib/shortcuts";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 import "./ShortcutSettings.css";
 
 // 行内反馈（id = 动作 id，"reset" = 页脚恢复默认钮）

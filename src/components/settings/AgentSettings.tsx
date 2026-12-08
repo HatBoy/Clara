@@ -8,7 +8,7 @@ import { testWeatherCity } from "../../lib/api";
 import type { Settings } from "../../lib/settings";
 import AiUsageCard from "./AiUsageCard";
 import { SetInput, SetToggle } from "./SettingsControls";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 
 function AgentSettings({
   settings: s,

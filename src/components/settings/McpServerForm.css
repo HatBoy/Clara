@@ -1,7 +1,8 @@
 /* MCP 服务表单（手动添加 McpServerForm / 精选模板 McpTemplateForm 共用；
    尺寸取 ModelSettings.css 的 model-* 同款值）。容器 = DataSettings 的
-   FormModal 配置模态（2026-09-18 由内联展开改模态，内距由模态 body 提供）。
-   全局骨架类（.data-btn / .set-toggle）在 DataSettings.css / SettingsControls.css，
+   FormModal 配置模态（2026-09-18 由内联展开改模态，内距由模态 body 提供，
+   骨架 .data-modal-* 在 styles/data-skeleton.css）。全局件：.data-btn 在
+   tokens.css 按钮族、.set-toggle 在 SettingsControls.css，
    本文件只管 mcp- / kv- 前缀的增量样式 */
 
 /* —— 表单骨架（模态内容列） —— */

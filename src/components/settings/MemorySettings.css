@@ -1,4 +1,4 @@
-/* "记忆画像"设置页自有样式（.settings-* 通用类在 GeneralSettings.css，全局生效） */
+/* "记忆画像"设置页自有样式（.settings-* 通用类在 styles/settings-skeleton.css，全局生效） */
 
 /* 行内错误提示 */
 .mem-error {

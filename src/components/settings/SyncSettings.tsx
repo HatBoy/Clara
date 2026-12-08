@@ -1,5 +1,5 @@
 // "同步备份"设置页（2026-11-14）：WebDAV 同步 / 导入导出 / 自动备份 三组卡片。
-// 骨架复用 GeneralSettings.css（.settings-* 族）；合并导入冲突列表等自有样式在
+// 骨架走 styles/settings-skeleton.css（.settings-* 族）；合并导入冲突列表等自有样式在
 // SyncSettings.css（.sync-* 族）。自管理面板：mount 拉取 + 动作后局部刷新；
 // refreshKey 由 App 的 SSE sync 事件驱动（同步完成后状态行即时更新）。
 //
@@ -38,7 +38,7 @@ import {
 } from "../../lib/tauri";
 import EmptyState from "../EmptyState";
 import { SetInput, SetSegmented, SetToggle } from "./SettingsControls";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 import "./AboutSettings.css"; // .about-link（确认/取消文字钮，与备份恢复行同款）
 import "./SyncSettings.css";
 

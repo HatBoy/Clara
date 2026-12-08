@@ -1,0 +1,337 @@
+/* 数据接入弹窗与卡片骨架（显式共享单源 · 2026-12-08 票 07 抽取）
+   ------------------------------------------------------------
+   迁自 DataSettings.css 的跨页复用骨架（类名与规则零变化，仅文件组织）：
+   - 弹窗骨架：.data-modal-overlay / .data-modal（frost ::before 垫层）/
+     -head/-title/-close/-body——消费方：DataSettings（FormModal 宿主）、
+     SearchModal（统一搜索弹层）、ChatCommSettings（凭据模态）、
+     BulkScheduleModal（批量排期确认，经 FormModal）
+   - 卡片骨架：.data-grid / .data-card 体系 / .data-icon 基座 / .data-pill /
+     .data-key-badge / .data-row-actions——消费方：DataSettings、ChatCommSettings
+   仍在 DataSettings.css：品牌色（.data-icon.<brand>）、精选区、密钥输入、
+   搜索小舱、CLI / 本地文件夹等页面自有样式。
+   按钮盒视觉 .data-btn 在 tokens.css 按钮族（全局单源），不在本文件。
+   级联：消费入口在本文件之后引入各自页面 css（同特异度覆写依赖此顺序，
+   如 SearchModal.css 的 .search-modal 覆写 .data-modal 尺寸）。 */
+
+/* —— 网格与卡片 —— */
+
+.data-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr); /* 2026-09-20 设置页调大后两列卡过宽改三列 */
+  gap: 12px;
+}
+
+/* 玻璃卡（规格同 .model-card；不挂 backdrop-filter——毛玻璃红线，卡片只做半透明 tint） */
+.data-card {
+  display: flex;
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--glass-card);
+  box-shadow: var(--glass-rim);
+  padding: 14px 16px;
+}
+
+/* hover 高亮 = 设计图"选中高亮态"的落法（可连接意向，惯例同 .model-card:hover） */
+.data-card:hover {
+  border-color: var(--accent-border);
+}
+
+/* 纵向卡（已连接与精选通用同构，唯一差异是底部按钮）：图标行（图标左 / 通道
+   胶囊右上）→ 名称 → 描述 → 底部按钮行；按钮行 margin-top:auto 钉底，描述行数
+   不齐时两区卡片的按钮都对齐卡底。
+   定高 176px（2026-10-16 二次加固：name 单行 + desc 两行钳制后仍有内容形态
+   能撑高卡片——超长命令路径 / 徽标 / 按钮文案组合；物理定死高度 + 溢出剪裁，
+   彻底杜绝任何内容把卡片拉长，悬停 title 看全文） */
+.data-card-col {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  height: 176px;
+  overflow: hidden;
+}
+
+/* 已连接卡底部按钮行：与精选卡全宽"连接应用"同一落位，两个半宽按钮平分——
+   普通数据源"配置"+"断开"，内置 MCP 为"配置"+"关闭/启用"（不可断开删除） */
+.data-row-actions {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  margin-top: auto;
+}
+
+.data-row-actions .data-btn {
+  flex: 1;
+  white-space: nowrap; /* 2026-10-16 定高配套：四钮窄卡下文字换行会撑高按钮行 */
+}
+
+/* 内置 MCP 停用态：整卡降淡示意（透明度口径同 .past 降淡），开关钮保持可点 */
+.data-card.disabled {
+  opacity: 0.6;
+}
+
+.data-card-col-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+}
+
+/* 名称完整显示（2026-10-16 定案反转旧优先级）：应用名称不收缩不截断——挤压
+   一律由徽标消化，徽标再长也不能吃掉名称 */
+.data-card-name {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+/* 描述两行钳制（2026-10-16 卡片定高要求：长路径/长描述不再撑高卡片，截断内容
+   悬停 title 看全文；min-height 恒占两行——一行描述的卡与两行描述的卡严格等高；
+   2026-09-20 曾试单行截断被回滚，两行 + title 为新定稿。overflow-wrap:anywhere
+   同日二次加固：无空格超长路径（Windows 目录串）默认不折行会溢出两行钳制，
+   强制按字符折行进钳制） */
+.data-card-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  min-height: 3.1em; /* 2 行 × line-height 1.55 */
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.data-card-desc.mono {
+  font-family:
+    ui-monospace, Consolas, monospace; /* 本地路径用等宽（惯例同 .model-card-sub） */
+}
+
+/* —— 图标位 —— */
+
+/* 34×34 底块（规格仿 .model-card-icon）；底色用中性 --glass-track 而非紫——
+   避免与 Obsidian 品牌紫 / 紫胶囊撞色，品牌色只落在 logo 本身 */
+.data-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: 8px;
+  background: var(--glass-track);
+}
+
+.data-icon svg {
+  width: 18px;
+  height: 18px;
+}
+
+/* 品牌色规则（.data-icon.notion / .feishu-cli / … 与暗色反转）留 DataSettings.css */
+
+/* —— 胶囊（状态 / 来源标签，规格同 .model-badge） —— */
+
+.data-pill {
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+/* Composio 通道：蓝（项目无蓝色 token，固定低透明 rgba 惯例，明暗叠加） */
+.data-pill.blue {
+  color: #3b82f6;
+  background: rgba(59, 130, 246, 0.12);
+}
+
+/* MCP 通道：紫（accent 族 token 亮暗两套自动适配） */
+.data-pill.purple {
+  color: var(--accent-deep);
+  background: var(--accent-softer);
+}
+
+/* CLI 通道：绿（成功族低透明 rgba，明暗叠加，惯例同 blue） */
+.data-pill.green {
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.12);
+}
+
+/* 精选卡单个全宽按钮收底（钉底同 .data-row-actions；子选择器防命中已连接
+   .data-row-actions 内的半宽按钮） */
+.data-card-col > .data-btn {
+  width: 100%;
+  margin-top: auto;
+}
+
+/* Key 验证徽标三态：有效（绿）/ 无效（橙）/ 未验证（灰）——规格同 .model-badge；
+   名称行内不换行，挤压时收缩省略（名称优先完整显示，2026-10-16 定案） */
+.data-key-badge {
+  flex-shrink: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.data-key-badge.ok {
+  color: var(--green);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.data-key-badge.bad {
+  color: var(--orange);
+  background: rgba(245, 158, 11, 0.12);
+}
+
+.data-key-badge.idle {
+  color: var(--text-muted);
+  background: var(--grid-line);
+}
+
+/* 高可信直通徽标开关（2026-10-24）：button 载体复用 .data-key-badge 形态——
+   原生边框/字体重置后颜色由 ok/idle 修饰类接管；可点 + hover 微亮，与启停钮
+   同为 await 回填不乐观 */
+button.data-key-badge.trust {
+  cursor: pointer;
+  border: none;
+  font-family: inherit;
+  transition: filter 0.15s;
+}
+
+button.data-key-badge.trust:hover:not(:disabled) {
+  filter: brightness(1.15);
+}
+
+button.data-key-badge.trust:disabled {
+  cursor: default;
+  opacity: 0.55;
+}
+
+/* 已连接卡名称行：名称 + 连接徽标横排（规格同 .model-card-name-line） */
+/* 名称行：名称 + 测试结果徽标单行横排（2026-10-16 去 flex-wrap：换行会撑高
+   卡片破坏定高布局；放不下时截断落在名称上，悬停 title 看全名与完整徽标） */
+.data-card-name-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+/* —— 配置小模态框（2026-09-18：本地文件夹 / MCP 表单的配置测试操作由
+   "已连接"区内联展开改弹出模态，不再挤压页面布局；FormModal 组件在
+   DataSettings.tsx，三路关闭 = Esc / 点遮罩 / 右上角 X） —— */
+
+/* 遮罩：压过设置页（settings-overlay 50）与确认气泡（40）。不挂
+   backdrop-filter——叠在设置页磨砂层之上无增益，且 filter 非 none 会成为
+   fixed 后代的包含块（毛玻璃红线） */
+.data-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--scrim);
+}
+
+/* 卡片：规格对齐 .settings-dialog（border 1.5 / 圆角 12 / --shadow-modal，
+  宽 520 适配表单输入行——路径行/键值行），高度自适应内容、超高内滚；
+  本体不挂 backdrop-filter，frost 走 ::before 垫层（垫层是独立盒子无后代，
+  同 .settings-dialog 先例） */
+.data-modal {
+  position: relative; /* 垫层定位基准 */
+  isolation: isolate; /* 建层叠上下文：垫层 z-index:-1 落在本体底色之上、内容之下 */
+  display: flex;
+  flex-direction: column;
+  width: min(520px, calc(100vw - 64px));
+  max-height: min(640px, calc(100vh - 64px));
+  border: 1.5px solid var(--border);
+  border-radius: 12px;
+  background: var(--glass-panel);
+  box-shadow: var(--shadow-modal);
+}
+
+.data-modal::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: var(--glass-blur-modal);
+  pointer-events: none;
+}
+
+/* 头部：标题 + 右上 X（标题原为各表单自带行，模态化后上移统一规格） */
+.data-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px 0;
+}
+
+.data-modal-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* 关闭钮（规格同 .settings-close：22×22 圆角 6，hover 灰底） */
+.data-modal-close {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.data-modal-close:hover {
+  background: var(--grid-line);
+  color: var(--text-secondary);
+}
+
+/* 内容区：表单/面板由此统一给内距；超高内滚（细滚动条惯例同 .settings-body：
+   5px 细条、thumb 默认隐藏悬停浮现） */
+.data-modal-body {
+  padding: 14px 16px 16px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.data-modal-body:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.data-modal-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.data-modal-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.data-modal-body::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.data-modal-body:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.data-modal-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
+}

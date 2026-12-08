@@ -1,5 +1,5 @@
 /* 搜索弹层专属：弹层骨架（.data-modal-overlay/.data-modal/frost）走
-   DataSettings.css，本文件只放搜索特化部分。 */
+   styles/data-skeleton.css（显式共享单源），本文件只放搜索特化部分。 */
 .search-modal {
   width: min(560px, calc(100vw - 64px));
   max-height: min(560px, calc(100vh - 96px));

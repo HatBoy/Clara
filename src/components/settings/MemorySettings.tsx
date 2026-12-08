@@ -24,7 +24,7 @@ import {
 import { request } from "../../lib/api";
 import { dateKeyOfOffset } from "../../data/tasks";
 import ConfirmPopover from "../ConfirmPopover";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 import "./MemorySettings.css";
 
 // 行内编辑草稿（展示值 → 输入框；evidence null 归一为空串）

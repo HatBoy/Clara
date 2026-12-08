@@ -1,5 +1,5 @@
 /* 快捷键设置页专属控件。骨架类（.settings-*）与 .settings-action-hint 走
-   GeneralSettings.css，本文件只补新增部分。
+   styles/settings-skeleton.css（显式共享单源），本文件只补新增部分。
    两列布局：组卡内 .shortcut-grid 复刻 .personalize-philo-grid 先例（同为
    settings-card 内多单元格场景）；每格 .shortcut-cell 复刻 philo-card 口径
    （flex column + --glass-input 底 + 1px 边），一格一动作：头行名称+徽标、

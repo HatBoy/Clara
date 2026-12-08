@@ -1,5 +1,5 @@
-/* 聊天通讯设置页（卡片骨架复用 DataSettings 的 data-card 体系，本文件只放
-   页面自有样式：品牌色 / 凭据表单 / 操作行 / 通知条） */
+/* 聊天通讯设置页（卡片骨架复用 styles/data-skeleton.css 的 data-card 体系，
+   本文件只放页面自有样式：品牌色 / 凭据表单 / 操作行 / 通知条） */
 
 /* 品牌色（fill 走 currentColor，由色类控制——BrandGlyph 先例） */
 .data-icon.chatcomm-feishu {
@@ -59,8 +59,8 @@
   flex: 1;
 }
 
-/* 页面骨架（.settings-body / .settings-page-*）复用 GeneralSettings.css；
-   卡片骨架复用 DataSettings 的 data-card 体系——本文件只放自有样式 */
+/* 页面骨架（.settings-body / .settings-page-*）复用 styles/settings-skeleton.css；
+   卡片骨架复用 styles/data-skeleton.css 的 data-card 体系——本文件只放自有样式 */
 
 /* 瞬时通知条（保存/删除失败回显；4s 自清，inbox-notice 先例） */
 .chatcomm-notice {

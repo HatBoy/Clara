@@ -55,6 +55,8 @@ import { connErrBadge } from "../../lib/conn-error";
 import McpServerForm from "./McpServerForm";
 import McpTemplateForm from "./McpTemplateForm";
 import { matchTemplate, templateByName } from "./mcpTemplates";
+import "../../styles/settings-skeleton.css"; // .settings-* 页面骨架（显式共享单源）
+import "../../styles/data-skeleton.css"; // data-* 弹窗与卡片骨架（显式共享单源）
 import "./DataSettings.css";
 
 // MCP 官方服务注册表（"探索更多"外链目标）

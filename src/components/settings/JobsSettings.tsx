@@ -19,7 +19,7 @@ import {
 import { runIngestNow } from "../../lib/api";
 import type { Settings } from "../../lib/settings";
 import { SetSelect, SetToggle, type SelectOption } from "./SettingsControls";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 
 // 时刻档（小时小数）——晨间/采集（7:30–10:00，迁自 AgentSettings）
 const BRIEF_OPTIONS: SelectOption<number>[] = [7.5, 8, 8.5, 9, 9.5, 10].map((h) => ({

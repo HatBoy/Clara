@@ -6,6 +6,7 @@
 import { useState } from "react";
 import type { DraftPlanItem } from "../lib/ai";
 import { FormModal } from "./settings/DataSettings";
+import "../styles/data-skeleton.css"; // 弹窗骨架（.data-modal-overlay/.data-modal）显式共享单源
 import "./BulkScheduleModal.css";
 
 // "MM-DD HH:MM"（naive 本地 ISO 按本地解析，同 fmtPrepWhen 口径——bulk 建议

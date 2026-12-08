@@ -1,4 +1,4 @@
-/* "关于我们"页专属：骨架（.settings-* 族）走 GeneralSettings.css，本文件只补
+/* "关于我们"页专属：骨架（.settings-* 族）走 styles/settings-skeleton.css，本文件只补
    品牌抬头与两行值的少量样式。 */
 .about-brand {
   display: flex;

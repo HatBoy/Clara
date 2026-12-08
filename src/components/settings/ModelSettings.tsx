@@ -20,6 +20,7 @@ import {
 } from "../../lib/api";
 import ConfirmPopover from "../ConfirmPopover";
 import { SetSelect, SetToggle, type SelectOption } from "./SettingsControls";
+import "../../styles/settings-skeleton.css"; // .settings-* 页面骨架（显式共享单源）
 import "./AboutSettings.css"; // 与同步备份共用行内清除按钮样式
 import "./ModelSettings.css";
 

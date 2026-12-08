@@ -1,6 +1,6 @@
 // 搜索弹层（2026-11-06 搜索批 60→80 分档迭代）：居中弹层 + 300ms 防抖 + 结果
 // 分组 + 键盘导航 + 跳转定位。弹层骨架复用 .data-modal-overlay/.data-modal
-//（frost 走 ::before 垫层，ChatCommSettings 跨页 import DataSettings.css 先例），
+//（frost 走 ::before 垫层，显式共享单源 styles/data-skeleton.css · 票 07），
 // 头部改为搜索输入框（autoFocus）。跳转分两路：日程行 → dispatchCanvasJump
 //（画布切日视图定位，ScheduleCanvas 常驻订阅安全）；待办行 → 上报 App
 //（onLocateTodo，App 持 {id, seq} 计数器 props 驱动 InboxPanel 定位展开——
@@ -17,7 +17,7 @@ import {
   type SearchTaskRow,
 } from "../lib/api";
 import { dispatchCanvasJump } from "../lib/shortcuts";
-import "./settings/DataSettings.css";
+import "../styles/data-skeleton.css"; // 弹层骨架（.data-modal-overlay/.data-modal）显式共享单源
 import "./SearchModal.css";
 
 // 单组展示上限（后端整包 50，前端按待办/日程各截 25）

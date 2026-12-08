@@ -16,8 +16,8 @@ import {
 import { BRAND_PATHS, BrandGlyph, FormModal } from "./DataSettings";
 import { classifyConnError, connErrBadge } from "../../lib/conn-error";
 import { SetToggle } from "./SettingsControls"; // 推送开关行（set-toggle 形态复用）
-import "./GeneralSettings.css"; // .settings-body / .settings-page-* 页面骨架（打包去重）
-import "./DataSettings.css"; // data-card / data-modal / data-btn 体系复用（打包去重）
+import "../../styles/settings-skeleton.css"; // .settings-body / .settings-page-* 页面骨架（显式共享单源）
+import "../../styles/data-skeleton.css"; // data-card / data-modal 体系（显式共享单源）
 import "./McpServerForm.css"; // mcp-input / mcp-form-actions 表单控件复用
 import "./ChatCommSettings.css";
 

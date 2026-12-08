@@ -1,6 +1,6 @@
 // "关于我们"设置页：版本号 + 开源地址 + 检查更新（2026-11-06 批 A）。
 // 数据备份/恢复两件套已于 2026-11-14 同步备份迁至"同步备份"页
-//（SyncSettings.tsx，端点 /api/sync/*）。骨架复用 GeneralSettings.css。
+//（SyncSettings.tsx，端点 /api/sync/*）。骨架走 styles/settings-skeleton.css。
 // 版本号经 getVersion() 动态读自 tauri.conf.json（升级只改该文件一处）；
 // 纯浏览器 dev / 读取失败回落常量。检查更新走后端出网（weather 同款通道），
 // 版本比较在前端做（本页持有 getVersion 真源）。
@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { checkLatestRelease } from "../../lib/api";
 import { openExternal } from "../../lib/tauri";
-import "./GeneralSettings.css";
+import "../../styles/settings-skeleton.css";
 import "./AboutSettings.css";
 
 // 非桌面环境回落值（须与 src-tauri/tauri.conf.json 的 version 手动保持一致）

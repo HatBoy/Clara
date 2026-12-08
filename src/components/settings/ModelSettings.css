@@ -1,6 +1,6 @@
 /* "模型接入"页面：模型库卡片（radio 单选激活）+ 接入表单；全局骨架类
    （.settings-body/.settings-page-head/.settings-group/.settings-row）在
-   SettingsDialog.css / GeneralSettings.css，本文件只管 model- 前缀的增量样式 */
+   styles/settings-skeleton.css（显式共享单源），本文件只管 model- 前缀的增量样式 */
 
 /* —— 模型库卡片 —— */
 

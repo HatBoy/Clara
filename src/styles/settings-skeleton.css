@@ -1,0 +1,165 @@
+/* 设置分页页面骨架（显式共享单源 · 2026-12-08 票 07 抽取）
+   ------------------------------------------------------------
+   迁自 GeneralSettings.css 的跨页复用骨架（类名与规则零变化，仅文件组织）：
+   .settings-body 滚动内容流 / .settings-page-head 页头 / .settings-group 分组 /
+   .settings-card 卡壳 / .settings-row 行结构 / .settings-action-* 卡内小动作钮。
+   消费方：全部设置分页（GeneralSettings 宿主 + About / Agent / Jobs / Memory /
+   Personalize / Shortcut / Sync / ChatComm / Data / Model）与 AiUsageCard。
+   仍在 GeneralSettings.css：.set-lunch-group / .set-port-input 页面自有样式；
+   个性化页 .personalize-* / .philo-* 已归位 PersonalizeSettings.css。
+   级联：消费入口在本文件之后引入各自页面 css（页面覆写均为更高特异度
+   后代选择器，如 .sync-hint-row .settings-action-hint，顺序无关）。 */
+
+.settings-body {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding: 22px 28px 32px;
+  /* 细滚动条（规格同 .schedule-scroll/.inbox-list 惯例）：Firefox 兜底默认隐藏悬停浮现 */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.settings-body:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+/* Chromium/WebView2：5px 细滚动条，轨道透明，thumb 默认隐藏、悬停浮现 */
+.settings-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.settings-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.settings-body::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.settings-body:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.settings-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
+}
+
+/* 页头：标题 + 副标题 + 底部分隔线（右侧留白给悬浮的 X 钮） */
+.settings-page-head {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 32px 16px 1px;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.settings-page-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.settings-page-sub {
+  font-size: 12.5px;
+  color: var(--text-muted);
+}
+
+/* 分组：组标题 + 卡片 */
+.settings-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.settings-group-title {
+  padding-left: 2px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+/* 毛玻璃改版：卡内含 fixed 下拉弹层（.set-select-pop 视口坐标）——不挂 backdrop-filter */
+.settings-card {
+  border: 1.5px solid var(--border);
+  border-radius: 10px;
+  background: var(--glass-card);
+  box-shadow: var(--glass-rim);
+}
+
+/* 行：左名称+说明 / 右控件；行间细分隔线 */
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 13px 16px;
+}
+
+.settings-row + .settings-row {
+  border-top: 1px solid var(--grid-line);
+}
+
+.settings-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.settings-row-name {
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--text-primary);
+}
+
+.settings-row-desc {
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.settings-row-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+/* 设置卡内通用小动作按钮（先例=智能体页"立即采集"；视觉对齐 model-btn ghost-accent
+   小一号）与动作行内结果文案（ok 绿 / bad 橙，右对齐窄栏截断） */
+.settings-action-btn {
+  height: 28px;
+  padding: 0 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--accent-deep);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.settings-action-btn:hover {
+  background: var(--accent-softer);
+}
+
+.settings-action-hint {
+  max-width: 150px;
+  font-size: 11.5px;
+  text-align: right;
+  word-break: break-word;
+  color: var(--text-muted);
+}
+
+.settings-action-hint.ok {
+  color: var(--green);
+}
+
+.settings-action-hint.bad {
+  color: var(--orange);
+}
