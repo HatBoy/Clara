@@ -6,9 +6,39 @@
 
 **Blocked by:** 06, 07, 08（批 2 验收关）
 
-**Status:** ready-for-agent
+**Status:** done（自动侧闭环 2026-12-08，五笔 style 提交；**人工侧待用户真机验收**。批报告见下方）
 
-- [ ] 用户真机验收通过（视觉与手感）
-- [ ] 手工测试清单中设置域对应条目通过（行为零回归）
-- [ ] 02 同法复测渲染计数无劣化
-- [ ] 静态门全绿；灰区改动登记；每项一 commit（style）
+- [ ] 用户真机验收通过（视觉与手感）——**待用户**（验收点：设置中心 11 菜单视觉、键盘 Tab 焦点描边、同步备份冲突明细表字色、用量卡时段分段、暗色模式整体）
+- [x] 手工测试清单中设置域对应条目通过（行为零回归）——自动侧：11 菜单逐页渲染冒烟全绿（标题+内容+零 console error/pageerror）；行为链路纯 CSS 零接触（R-5~R-8 / S-9 / S-11 / J-1 / D-10 等条目无波及面，真机按需抽查）
+- [x] 02 同法复测渲染计数无劣化——复跑 `npm run perf:baseline` 全场景全指标与批 09 前基线**逐值一致**（对照件 baseline.pre-09.{md,json} 留档）
+- [x] 静态门全绿；灰区改动登记；每项一 commit（style）——lint（--max-warnings 0）+ tsc --noEmit 每笔过闸；五笔 style 提交（9b8e741 / 9d82cf1 / e1e5a96 / 91c09fd / 01d7e8b）
+
+## 批报告（2026-12-08）
+
+### 改了什么（五笔，按菜单组）
+
+| 笔 | commit | 范围 | 内容 |
+|---|---|---|---|
+| 1 | 9b8e741 | 骨架 + 共享控件（11 菜单基座） | 组标题 +600 字重 +0.3px 字距（对齐记忆页分组标题语言）；页头左缩进 1→2px 对齐组标题链；七个基础控件焦点态（菜单项/关闭钮/动作钮/开关/分段/下拉 trigger/弹层选项）；分段项 hover 补 glass-track 微底 |
+| 2 | 9d82cf1 | 记忆/定时任务/快捷键 | mem 表单/规则行/槽位标题/冲突条横向内距 14→16 对齐 settings-row 节奏（定时任务简报行经 .mem-row 同步受益）；快捷键网格对齐 philo-grid 口径、格子统一嵌套单元 12×14；页脚 wrap 兜底；三组控件焦点态 |
+| 3 | e1e5a96 | 模型/智能体用量/关于 | 用量卡时段分段对齐 set-seg 令牌语言（radius 8/6、选中块 glass-card、投影同款）+ hover 字色 + 焦点态；模型卡操作钮与接入入口焦点态；版本号 tabular-nums；文字链接（关于/同步共用）焦点态 |
+| 4 | 91c09fd | 同步备份 | **四个未定义 token 收编**（--text-dim/--text-main/--bad/--mono-font 全项目从未定义、一直靠 fallback：行字 #d6d6d6 亮色白底上近乎不可见 → --text-body、错误文案 → --orange 同全站 hint.bad、等宽栈补 Consolas）；三处恒不生效 fallback（--accent/--grid-line）摘除；**sticky 表头半透明 glass-card → 不透明 surface**（滚动透字修复）；冲突表时间列 tabular-nums；hint 行内距对齐 |
+| 5 | 01d7e8b | 数据接入/聊天通讯 | 密钥眼睛/搜索清除/目录移除添加/页脚 geek 链接钮/MCP 表单五小件焦点态；推送问号（可聚焦 span）补 role+aria-label |
+
+### 焦点态规格单源说明
+
+全部 `:focus-visible` 统一 `outline: 2px solid var(--accent-border); outline-offset: 2px`（同全局按钮族 tokens.css 既有规格）；弹层选项内缩 -2px 防裁剪；纯文字链补 `border-radius: 4px` 柔化方角描边。只影响键盘 Tab 导航视觉，鼠标点击零变化。设置域 focus-visible 规则从 2 条 → 28 条（浏览器内扫描实证）。
+
+### 验证结果
+
+- **冒烟**（.scratch/ui-convergence/smoke-09-settings.mjs，可复跑）：起隔离环境 → 11 菜单逐页切换标题+内容断言 11/11；Tab 链焦点描边 computed solid 2px rgb(199,210,254) ✓；28 条 focus-visible 规则浏览器内存在性 ✓；sync 行字色收编 `var(--text-body)` ✓；暗色组标题字重 600 ✓；全程零 console error / pageerror
+- **静态门**：每笔 commit 前 `npm run lint`（--max-warnings 0）+ `npx tsc --noEmit` 全绿
+- **性能复测**：02 同法复跑，run1 全场景全窗口全指标与批前基线**逐值零差**（纯 CSS、四场景不涉设置页，符合预期）
+
+### 灰区登记
+
+1. **JSX 触及一笔**（批 5）：ChatCommSettings.tsx 推送问号 span 补 `role="button"` + `aria-label`——该元素本有 tabIndex=0 + focus-visible 但无可访问名（web-design-guidelines「Icon-only buttons need aria-label」）；DOM 属性属冻结线自由面，交互结构零变化
+2. **格式化钩子噪音**（批 5）：DataSettings.css 三处行尾注释被 auto-format 展开为独立行（语义零差异，钩子既定行为，随笔入册）
+3. **视觉微调面**（真机验收覆盖）：组标题字重字距、mem/shortcut 内距 16 对齐、用量分段对齐 set-seg、sync 表头不透明化、sync-error 珊瑚色→橙——均为令牌体系内对齐，无新色值
+4. **不动项**：data-skeleton.css / tokens.css 输入族与按钮族 / SettingsControls 弹层结构 / backdrop-filter 全部声明 / 滚动条规格——共享件与红线零触碰（data-skeleton 属票 11 范围）
+5. **prefers-reduced-motion 未加**：设置域动画均为 0.12-0.15s 微反馈（非装饰循环），全站统一 reduce 策略应另立决定，不在本票单方引入
