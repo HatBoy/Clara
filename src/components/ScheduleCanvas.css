@@ -89,6 +89,9 @@
   background: transparent;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-pager-btn:hover {
@@ -110,6 +113,9 @@
   font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-today:hover {
@@ -200,15 +206,27 @@
   background: var(--glass-track);
 }
 
+/* 透明描边常态占位（票 14）：active 段自带 1px 边框，非 active 段补同宽透明边框
+   ——切换 active 时段内文字零位移（同 .schedule-load-bar 透明描边防跳动先例）；
+   容器高度本就由带边框的 active 段撑起，总高不变 */
 .schedule-segment {
   padding: 4px 13px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
   font-family: inherit;
   font-size: 12.5px;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+/* 非 active 段悬停微底（票 14 补——原零悬停反馈），同翻页钮语言 */
+.schedule-segment:not(.active):hover {
+  background: var(--grid-line);
 }
 
 .schedule-segment.active {
@@ -276,6 +294,9 @@
   color: var(--accent-deep);
   cursor: pointer;
   flex-shrink: 0;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-filter-chip-x:hover {
@@ -294,6 +315,9 @@
   background: transparent;
   color: var(--accent-deep);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-expand-btn:hover {
@@ -661,6 +685,14 @@
   cursor: grab;
   user-select: none; /* 拖动时不选中文本 */
   touch-action: none; /* pointer 拖动优先于触摸滚动 */
+  transition: border-color 0.15s; /* 票 14：hover 中性加深补间（唯一盒子，周/月/全天条全视图继承） */
+}
+
+/* 悬停中性加深（票 14）：--scrim-soft 中性一档（亮暗自适应），非 accent——
+   accent 描边是 .detailing 选中态的专属语言，悬停不抢占选中信号；
+   月视图紧凑卡同盒继承（border 补间零合成层开销，性能闸门 backdrop-filter:none 不涉） */
+.timeline-event.card:hover:not(.detailing) {
+  border-color: var(--scrim-soft);
 }
 
 /* 拖动中：浮到最上层并加投影，其余卡片不动，松手后整体重排
@@ -880,6 +912,7 @@
   background: transparent;
   font-family: inherit;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .week-head-col:hover {
@@ -1274,6 +1307,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-detail-topbar button:hover {
@@ -1510,7 +1546,10 @@
   background: none;
   color: transparent;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, color 0.15s;
+  transition:
+    border-color 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-detail-minutes-done.on {
@@ -1589,6 +1628,7 @@
   border: none;
   border-radius: 8px;
   cursor: pointer;
+  transition: color 0.15s;
 }
 
 .schedule-detail-apply-cancel:hover {
@@ -1610,6 +1650,9 @@
   font-size: 12.5px;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-detail-delete:hover {
@@ -1633,6 +1676,7 @@
   font-family: inherit;
   font-size: 12.5px;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .schedule-detail-repeat-bar:hover {
@@ -1695,6 +1739,9 @@
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .schedule-detail-repeat-option:hover {
@@ -1749,6 +1796,10 @@
   font-size: 11.5px;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .schedule-detail-repeat-weekday:hover {
@@ -1816,6 +1867,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .agenda-day-head:hover {
@@ -1860,9 +1912,10 @@
   background: color-mix(in srgb, var(--green) 12%, transparent);
 }
 
+/* 票 14：「班」角标与日/周/月三视图口径统一（原 --danger 红是四视图唯一异类——「班」非危险信号） */
 .agenda-day-mark.work {
-  color: var(--danger);
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
+  color: var(--orange);
+  background: color-mix(in srgb, var(--orange) 12%, transparent);
 }
 
 .agenda-day-lunar {
@@ -1889,6 +1942,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 /* 2026-11-12 拖拽批：行可拖（跨日改期/拖入日/周网格重排）——grab 示意 */
@@ -2028,6 +2082,7 @@
   border: none;
   border-radius: 8px;
   cursor: pointer;
+  transition: color 0.15s;
 }
 
 .series-scope-cancel:hover {
@@ -2044,7 +2099,8 @@
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: #d64545;
+  /* 票 14 收编令牌：原硬编码 #d64545 亮暗两态死值，暗色自动换浅红 */
+  background: var(--danger);
   color: #fff;
   font-size: 10px;
   font-weight: 600;
@@ -2064,7 +2120,7 @@
   border-radius: 6px;
   border: 1px dashed rgba(127, 127, 127, 0.45);
   background: rgba(127, 140, 160, 0.12);
-  color: var(--text-3, #8a8a92);
+  color: var(--text-muted); /* 票 14 收编：原 var(--text-3, #8a8a92) 孤儿变量回退，暗色下死灰不随主题 */
   font-size: 11px;
   pointer-events: none;
   overflow: hidden;
@@ -2092,10 +2148,53 @@
   padding: 2px;
   border-radius: 4px;
   display: inline-flex;
+  transition: background 0.15s;
 }
 
 .virtual-block-close:hover {
   background: rgba(127, 127, 127, 0.18);
 }
 
-.focus-preview-note { position: absolute; z-index: 20; inset-inline: 12%; top: 4rem; padding: 8px 12px; border-radius: 8px; color: var(--text); background: var(--surface, white); box-shadow: 0 2px 12px #0002; pointer-events: none; text-align: center; font-size: 13px; }
+.focus-preview-note {
+  position: absolute;
+  z-index: 20;
+  inset-inline: 12%;
+  top: 4rem;
+  padding: 8px 12px;
+  border-radius: 8px;
+  /* 票 14 收编：原 var(--text) 未定义变量 + var(--surface, white) 冗余回退 */
+  color: var(--text-primary);
+  background: var(--surface);
+  box-shadow: 0 2px 12px #0002;
+  pointer-events: none;
+  text-align: center;
+  font-size: 13px;
+}
+
+/* ===== 票 14 日历微调批 · 键盘焦点态一族收口 =====
+   规格同票 09/13 单源（tokens.css 全局按钮族）：outline 2px accent-border + offset 2——
+   只影响 Tab 导航视觉，鼠标点击零变化。日历域全部可聚焦原生 button 一族覆盖
+   （卡片为 div 无 tabindex 不涉；输入类自有 :focus 描边；ConfirmPopover 气泡钮
+   已由票 13 在其文件内覆盖；纪要双钮走 tokens.css 全局文字按钮族） */
+.schedule-pager-btn:focus-visible,
+.schedule-today:focus-visible,
+.schedule-segment:focus-visible,
+.schedule-filter-chip-x:focus-visible,
+.schedule-expand-btn:focus-visible,
+.week-head-col:focus-visible,
+.agenda-day-head:focus-visible,
+.agenda-row:focus-visible,
+.schedule-detail-topbar button:focus-visible,
+.schedule-detail-repeat-bar:focus-visible,
+.schedule-detail-repeat-option:focus-visible,
+.schedule-detail-repeat-weekday:focus-visible,
+.schedule-detail-minutes-done:focus-visible,
+.schedule-detail-delete:focus-visible,
+.schedule-detail-apply-action:focus-visible,
+.schedule-detail-apply-cancel:focus-visible,
+.series-scope-btn:focus-visible,
+.series-scope-cancel:focus-visible,
+.virtual-block-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
