@@ -12,6 +12,8 @@
  * 运行：node .scratch/ui-convergence/smoke-09-settings.mjs
  */
 import { spawn, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 
@@ -39,11 +41,18 @@ async function waitReady(url, timeout = 60_000) {
   return false;
 }
 
+let logFd = null;
 try {
-  // —— 起环境（无 reload 后端 + vite）——
-  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), stdio: "ignore" });
+  // —— 起环境（无 reload 后端 + CLARA_DATA_DIR 隔离临时库 + 日志落文件 + vite）——
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "clara-smoke09-"));
+  const backendLog = path.join(dataDir, "backend.log");
+  logFd = fs.openSync(backendLog, "w");
+  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), env: { ...process.env, CLARA_DATA_DIR: dataDir }, stdio: ["ignore", logFd, logFd] });
   procs.push(backend);
   if (!(await waitReady(`${BACKEND}/api/health`))) throw new Error("后端未就绪");
+  await fetch(`${BACKEND}/api/onboarding/complete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skipped: true }) });
+  // 预热 integration_settings 单行表：全新隔离库下 DataSettings 并发 StrictMode 首访会并发 INSERT id=1 触发 409（既有后端冷库竞态，不改后端）
+  await fetch(`${BACKEND}/api/integrations/key`);
   const vite = spawn(process.execPath, [path.join("node_modules", "vite", "bin", "vite.js"), "--port", "1420", "--strictPort"], { cwd: ROOT, stdio: "ignore" });
   procs.push(vite);
   if (!(await waitReady(APP))) throw new Error("vite 未就绪");
@@ -141,4 +150,5 @@ try {
   process.exitCode = 1;
 } finally {
   procs.forEach(kill);
+  if (logFd !== null) try { fs.closeSync(logFd); } catch { /* ignore */ }
 }

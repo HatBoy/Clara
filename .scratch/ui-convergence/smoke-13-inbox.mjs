@@ -81,7 +81,8 @@ const okOutline = (v) => {
 try {
   // —— 起环境 ——
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "clara-smoke13-"));
-  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), env: { ...process.env, CLARA_DATA_DIR: dataDir }, stdio: "ignore" });
+  const logFd = fs.openSync(path.join(dataDir, "backend.log"), "w");
+  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), env: { ...process.env, CLARA_DATA_DIR: dataDir }, stdio: ["ignore", logFd, logFd] });
   procs.push(backend);
   if (!(await waitReady(`${BACKEND}/api/health`))) throw new Error("后端未就绪");
   await fetch(`${BACKEND}/api/onboarding/complete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skipped: true }) });

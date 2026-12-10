@@ -54,7 +54,8 @@ async function waitReady(url, timeout = 60_000) {
 try {
   // —— 起环境（无 reload 后端 + 临时库 + vite）——
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), "clara-smoke10-"));
-  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), env: { ...process.env, CLARA_DATA_DIR: dataDir }, stdio: "ignore" });
+  const logFd = fs.openSync(path.join(dataDir, "backend.log"), "w");
+  const backend = spawn(PY, ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", "8000", "--log-level", "warning"], { cwd: path.join(ROOT, "backend"), env: { ...process.env, CLARA_DATA_DIR: dataDir }, stdio: ["ignore", logFd, logFd] });
   procs.push(backend);
   if (!(await waitReady(`${BACKEND}/api/health`))) throw new Error("后端未就绪");
   await fetch(`${BACKEND}/api/onboarding/complete`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ skipped: true }) });
