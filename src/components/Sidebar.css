@@ -37,6 +37,10 @@
   font-family: inherit;
   cursor: pointer;
   color: var(--text-muted);
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .sidebar-search:hover {
@@ -78,6 +82,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .sidebar-nav-item:hover:not(.active) {
@@ -151,6 +156,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .sidebar-projects-add:hover {
@@ -215,6 +223,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .sidebar-project-dot {
@@ -255,7 +264,10 @@
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.15s;
+  transition:
+    opacity 0.15s,
+    background 0.15s,
+    color 0.15s;
 }
 
 .sidebar-project-item:hover .sidebar-project-icon,
@@ -371,6 +383,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .sidebar-footer:hover {
@@ -384,4 +397,16 @@
 .sidebar-footer-label {
   font-size: 13px;
   color: var(--text-secondary);
+}
+
+/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族）：侧栏全部交互件。内联
+   重命名框 .sidebar-project-rename 不叠 focus ring——常显 accent 描边即编辑态 */
+.sidebar-search:focus-visible,
+.sidebar-nav-item:focus-visible,
+.sidebar-projects-add:focus-visible,
+.sidebar-project-main:focus-visible,
+.sidebar-project-icon:focus-visible,
+.sidebar-footer:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }

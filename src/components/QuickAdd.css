@@ -89,12 +89,22 @@
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .quick-add-option:hover,
 .quick-add-option.active {
   background: var(--grid-line);
   color: var(--accent-deep);
+}
+
+/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族）；弹层 padding 5px 容得下
+   2px offset 不被裁剪；↑↓ 键盘高亮 .active 态既有 */
+.quick-add-option:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .quick-add-dot {

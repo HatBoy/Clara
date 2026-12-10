@@ -1,4 +1,6 @@
-/* 统一空态/失败态（2026-11-17 批 1） */
+/* 统一空态/失败态（2026-11-17 批 1）。票 15 收编（2026-12-10 ui-convergence）：
+   原 --text-2/--text-3 孤儿变量回退（全仓从未定义，暗色下死灰不随主题）改走
+   令牌——标题 --text-body / 说明与图标 --text-muted / 失败态 --danger */
 .empty-state {
   display: flex;
   flex-direction: column;
@@ -7,7 +9,7 @@
   gap: 6px;
   padding: 32px 18px;
   text-align: center;
-  color: var(--text-3, #8a8a92);
+  color: var(--text-muted);
 }
 
 .empty-state.compact {
@@ -15,24 +17,24 @@
 }
 
 .empty-state-icon {
-  color: var(--text-3, #9a9aa2);
+  color: var(--text-muted);
   margin-bottom: 2px;
 }
 
 .empty-state-title {
   font-size: 13px;
-  color: var(--text-2, #555);
+  color: var(--text-body);
 }
 
 .empty-state.error .empty-state-title {
-  color: #c04545;
+  color: var(--danger);
 }
 
 .empty-state-desc {
   font-size: 11px;
   line-height: 1.6;
   max-width: 320px;
-  color: var(--text-3, #8a8a92);
+  color: var(--text-muted);
 }
 
 .empty-state-actions {

@@ -102,7 +102,7 @@
 
 /* 柱：单系列单色（chart-1），峰/谷两柱以柱顶数字直接标注（不逐柱标数） */
 .energy-bar {
-  fill: var(--chart-1, #6366f1);
+  fill: var(--chart-1);
   opacity: 0.8;
   transition: opacity 0.15s ease;
 }

@@ -295,11 +295,21 @@ button.data-key-badge.trust:disabled {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .data-modal-close:hover {
   background: var(--grid-line);
   color: var(--text-secondary);
+}
+
+/* 键盘焦点态（票 15 全站巡查补漏，规格同 tokens.css 全局按钮族）：共享骨架
+   关闭钮（配置模态 / 凭据模态 / 批量排期确认三处消费）此前仅 UA 默认焦点环 */
+.data-modal-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 内容区：表单/面板由此统一给内距；超高内滚（细滚动条惯例同 .settings-body：

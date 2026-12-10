@@ -45,8 +45,10 @@
   text-align: center;
 }
 
+/* 二维码过期/受限的状态文案：设置域行内提示失败态，全站口径为橙
+   （同 .sync-error / .model-test-result.bad） */
 .chatcomm-qr-status.bad {
-  color: #e5484d;
+  color: var(--orange);
 }
 
 .chatcomm-verify-row {
