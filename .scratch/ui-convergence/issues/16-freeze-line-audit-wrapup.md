@@ -26,7 +26,7 @@
 #### Standards 轴（冻结线 + 仓库样式红线 + Fowler 基线）
 
 - **机器核验零违例红线**：
-  - `backdrop-filter`：38 个 CSS 文件共 16 条有效声明 + 2 条 `none` 重置，**0 处落入禁挂面**，新增面（`.onb-dialog::before` / `.undo-bar` / `.sync-boot-hint`）**0 个被困 `position: fixed` 后代**
+  - `backdrop-filter`：38 个 CSS 文件共 17 条有效声明 + 2 条 `none` 重置，**0 处落入禁挂面**，新增面（`.onb-dialog::before` / `.undo-bar` / `.sync-boot-hint`）**0 个被困 `position: fixed` 后代**
   - 令牌与模糊：`tokens.css` 60 令牌，全仓 **0 处未定义 `var(--x)`**（JS 注入白名单 `--fill` / `--widget-transparency` 除外），**0 处 `tokens.css` 外硬编码 `blur(`**
   - 共享样式级联序：20 个消费文件 **0 处顺序违例**，`GeneralSettings.css` / `DataSettings.css` 跨页隐式 import 清零
   - 外壳 memo 纪律：8 外壳面板 + `NowLine` 均 `React.memo`，`App.tsx` 传入 **89 个 props 全部引用稳定**
@@ -53,3 +53,8 @@
 - `node .scratch/ui-convergence/smoke-09-settings.mjs`（隔离库 + 日志落盘）：11/11 菜单 + 焦点 + sync 令牌 + 暗色全部通过 ✓；跑测前后 `backend/data/clara.db-wal` mtime 零变化 ✓
 - `node .scratch/ui-convergence/smoke-15-sweep.mjs`（修复 CSS 后回归）：44/44 全绿零页面错误 ✓；`backend/data/clara.db-wal` mtime 零变化 ✓
 - 静态门复跑（最终文件落盘后）：全绿 ✓
+
+### 四、票 16 提交后双轴审查与处置（`fd4aa2c..6596cc4`）
+
+- **Standards 轴**：0 硬违规（冻结线零 `.tsx`、三处滚动条与 `.sync-boot-hint[role="alert"]` 焦点态合规、`smoke-09~14` 隔离与日志落盘合规）；判断性意见（`smoke-10~14` 未在 `finally` 显式关 `logFd`、`.sync-boot-hint[role="alert"] button` 轻度依赖 ARIA 属性）登记留观，不增复杂度。
+- **Spec 轴**：0 缺失、0 scope creep、12 条相对链接全通；4 处口径/计数勘误全部修正于顶层 `docs` 勘误提交——① `backdrop-filter` 实测 17 条有效 + 2 条 `none`（原写 16）；② `summary-report.md` 提交数/文件数（76 含锁文件、ESLint 48=6+28+14 与 24 既有注释拆清、19 笔 `test` 统一口径）；③ `09-settings-polish.md` S1~S3 零差口径收窄为 React 计数指标（CDP ±1 落噪声带）；④ `docs/tech-debt.md` 范围锚点 `120b97a..fd4aa2c` 与 `CLAUDE.md` 事故条目日期指针（2026-12-10）勘正。

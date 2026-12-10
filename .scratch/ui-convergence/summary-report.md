@@ -11,14 +11,14 @@
 ### 1.1 范围与硬边界核验
 
 - **提交基线**：自 `120b97a`（开工前侦察快照）起共 50 笔 `ui-convergence` 代码/测试提交 + 票 16 收尾提交（区间内另含 8 笔穿插的非本工程业务修复/功能提交 `47934f6`、`ff7b0d5`、`20fc66a`、`76465f9`、`e9cf0af`、`b9d5259`、`3d247cd`、`3f54627`，审计时已精确剔除）。
-- **接触面**：前端 `src/` + `eslint.config.js` + `package.json` + `scripts/perf*` + `.scratch/ui-convergence/`（主代码面共 75 文件）。
+- **接触面**：前端 `src/` + `eslint.config.js` + `package.json` / `package-lock.json` + `scripts/perf*` + `.scratch/ui-convergence/`（主代码面共 76 文件，含 `package-lock.json`；不含锁文件 75 文件）。
 - **Out of Scope 零违例**：`backend/`、`src-tauri/`、`backend/tests/RELEASE_ACCEPTANCE.md` **零改动**（1817 例后端测试按规格不触达）；未引入 UI 组件库或 Tailwind；未做列表虚拟化、画布大拆分、路由懒加载、前端组件/截图回归测试套件或打包发布动作。
 
 ### 1.2 分批落地全景（16 票）
 
 | 批 | 票 | 主题 | 核心交付 | 自动侧验证 | 人工侧状态 |
 |---|---|---|---|---|---|
-| 批 0 | 01 | ESLint 护栏 | `eslint.config.js`（flat config + typescript-eslint + react-hooks v7）+ `npm run lint`；48 条存量告警全处置（6 修 / 2 规则豁免 / 14 新 inline / 24 既有激活） | lint + tsc + Playwright 主流程冒烟 ✓ | —（零视觉） |
+| 批 0 | 01 | ESLint 护栏 | `eslint.config.js`（flat config + typescript-eslint + react-hooks v7）+ `npm run lint`；48 条存量告警全处置（6 修 / 2 项规则豁免覆 28 处 / 14 新 inline；另 24 处既有注释原位激活） | lint + tsc + Playwright 主流程冒烟 ✓ | —（零视觉） |
 | 批 1 | 02 | 性能测量基建 | `npm run perf:baseline`（隔离后端 + vite + Playwright + DevTools hook + CDP tracing），产出四场景基线 `baseline.{md,json}` | 双跑计数 0% 波动 + 合成自检 ✓ | —（基建） |
 | 批 1 | 03 | 外壳重渲染收窄 | `App.tsx` 派生 memo + 36 `useCallback` + 8 外壳子面板 `React.memo`；`App.css`/`UndoBar.css` 模糊与孤儿变量收编 | S1 组件 -16.5%、峰值 -28.8%、宿主 -26.1% ✓ | 待抽查（拖拽/撤销/双窗） |
 | 批 1 | 04 | 画布 memo 与红线解耦 | 独立 `NowLine`（memo + 自持 60s 时钟）+ `todayAnchor` 日界锚点 + 26 `useMemo`/4 `useCallback` 覆盖六组派生 | S3 组件 -80%→终态 -89%、宿主 -96%→-97%，仅 `NowLine×1` 真渲染 ✓ | 待抽查（日历拖拽/三问/议程手感） |
@@ -99,7 +99,7 @@
    - 票 16：`.sync-boot-hint[role="alert"]`（`decisionError` 提示条）改 `pointer-events: auto` 并为「关闭」钮补中性描边/悬停微底/键盘焦点环；三处遗漏滚动容器补 5px 细滚动条。
 4. **工程流程与提交类型偏离登记**：
    - 批 2/3+（票 07–15）自动侧连续推进，用户真机验收合并至工程收口后集中执行（绕过 spec「每批真机验收后放行下一批」节奏，已逐票标注人工侧待验）。
-   - 提交类型偏离 spec 字面枚举（`perf/refactor/style/chore`）：实际含 `test(...)`（18 笔冒烟/基线/勘正）、`fix(...)`（4 笔审查修复 `c73679b`/`c2c079e`/`186cfdc`/`4fb77db`）、`docs(...)`（2 笔 `d1d2868` 与票 16 收尾）。
+   - 提交类型偏离 spec 字面枚举（`perf/refactor/style/chore`）：自 `120b97a` 起全程含 `test(...)` 19 笔（票 02–15 为 18 笔 + 票 16 审计处置 1 笔）、`fix(...)` 4 笔（`c73679b`/`c2c079e`/`186cfdc`/`4fb77db`）、`docs(...)` 2+ 笔（`d1d2868` 与票 16 收尾）。
    - 票 01 七文件与票 07 独立 `chore(format)` 笔带入 Prettier 格式化重排（零语义变化）。
    - 票 15 调试期一次性探针漏传 `CLARA_DATA_DIR` 污染 dev 库并同步一次坚果云，已经用户授权完整清理回滚并立铁律（详见 `15-widget-reminder-onboarding-sweep.md` 与 `docs/tech-debt.md` 2026-12-10 条目）。
 
@@ -148,7 +148,7 @@
 ### 5.1 Standards 轴（冻结线 + 仓库样式红线 + Fowler 基线）
 
 - **机器核验零违例红线**：
-  - `backdrop-filter` 全仓 38 个 CSS 文件共 16 条有效声明 + 2 条 `none` 重置（月视图性能闸门 & PNG 捕获态）：**0 处落入禁挂面清单**，所有新增面（`.onb-dialog::before`、`.undo-bar`、`.sync-boot-hint`）**0 个被困 `position: fixed` 后代**。
+  - `backdrop-filter` 全仓 38 个 CSS 文件共 17 条有效声明 + 2 条 `none` 重置（月视图性能闸门 & PNG 捕获态）：**0 处落入禁挂面清单**，所有新增面（`.onb-dialog::before`、`.undo-bar`、`.sync-boot-hint`）**0 个被困 `position: fixed` 后代**。
   - 孤儿变量与硬编码模糊：`tokens.css` 60 令牌，全仓 **0 处未定义 `var(--x)`**（白名单除外），**0 处 `tokens.css` 外硬编码 `blur(`**。
   - 共享骨架与公共样式级联序：20 个消费文件 **0 处顺序违例**，`GeneralSettings.css`/`DataSettings.css` 跨页隐式 import 清零。
   - 外壳 memo 纪律：8 个子面板 + `NowLine` 均已 `React.memo`，`App.tsx` 传入的 **89 个 props 全部引用稳定**。

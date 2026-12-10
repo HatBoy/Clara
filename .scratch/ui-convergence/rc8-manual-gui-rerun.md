@@ -2,7 +2,7 @@
 
 > 关联依据：[spec.md](./spec.md)（Further Notes）、[ADR-0001](../../docs/adr/0001-presentation-freeze-line-ui-convergence.md)、[RELEASE_ACCEPTANCE.md](../../backend/tests/RELEASE_ACCEPTANCE.md)、[docs/manual-tests.md](../../docs/manual-tests.md)。
 >
-> **为何必复跑**：`ui-convergence`（票 01–16）对前端 75 个文件做了 React memo 化、流式 rAF 节流、全局输入/按钮族桥接、四套共享样式抽取与全站视觉/焦点态收敛（后端零改动）。所有 RC8 放行前置项中依赖真机 WebView 渲染、交互手感与安装包启动表现的 GUI 项，必须在**包含当前前端源码的新安装包**上复跑确认。
+> **为何必复跑**：`ui-convergence`（票 01–16）对前端 76 个文件（含 `package-lock.json`）做了 React memo 化、流式 rAF 节流、全局输入/按钮族桥接、四套共享样式抽取与全站视觉/焦点态收敛（后端零改动）。所有 RC8 放行前置项中依赖真机 WebView 渲染、交互手感与安装包启动表现的 GUI 项，必须在**包含当前前端源码的新安装包**上复跑确认。
 
 ---
 
