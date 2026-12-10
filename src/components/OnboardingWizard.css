@@ -102,6 +102,34 @@
 .onb-body {
   padding: 16px 18px;
   overflow-y: auto;
+  /* 滚动条遵循全局 5px 细条惯例 */
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.onb-body:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.onb-body::-webkit-scrollbar {
+  width: 5px;
+}
+
+.onb-body::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.onb-body::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.onb-body:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.onb-body::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
 }
 
 .onb-form {

@@ -18,20 +18,25 @@
   pointer-events: none;
 }
 
-.sync-boot-hint.error {
+.sync-boot-hint.error,
+.sync-boot-hint[role="alert"] {
   pointer-events: auto;
   display: flex;
   align-items: center;
   gap: 10px;
+}
+
+.sync-boot-hint.error {
   /* 票 15 收编：原硬编码珊瑚色 #e3a5a5（暗色专用死值，亮色白玻璃底上
      对比度约 2:1 不可读）→ 失败态文字口径 --danger，亮暗自适应 */
   color: var(--danger);
 }
 
-.sync-boot-retry {
-  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+/* 票 16 审计补齐：decisionError 提示条内「关闭」钮（此前挂在 pointer-events:none
+   容器下且无样式与焦点态），对齐 .sync-boot-retry 规格走中性边/悬停微底/键盘焦点环 */
+.sync-boot-retry,
+.sync-boot-hint[role="alert"] button {
   background: none;
-  color: inherit;
   font-size: 12px;
   padding: 2px 10px;
   border-radius: 999px;
@@ -41,12 +46,27 @@
     border-color 0.15s;
 }
 
+.sync-boot-hint[role="alert"] button {
+  border: 1px solid var(--border);
+  color: var(--text-primary);
+}
+
+.sync-boot-hint[role="alert"] button:hover {
+  background: var(--grid-line);
+}
+
+.sync-boot-retry {
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  color: inherit;
+}
+
 /* 重试钮悬停淡红底（同 .copilot-prop-btn.danger:hover 语言）与键盘焦点态 */
 .sync-boot-retry:hover {
   background: var(--danger-softer);
 }
 
-.sync-boot-retry:focus-visible {
+.sync-boot-retry:focus-visible,
+.sync-boot-hint[role="alert"] button:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }

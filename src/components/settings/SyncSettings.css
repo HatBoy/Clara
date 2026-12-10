@@ -18,6 +18,33 @@
   border-top: 1px solid var(--grid-line);
   font-size: 11.5px;
   font-family: ui-monospace, Consolas, monospace;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.sync-conflict-table:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.sync-conflict-table::-webkit-scrollbar {
+  width: 5px;
+}
+
+.sync-conflict-table::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sync-conflict-table::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sync-conflict-table:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.sync-conflict-table::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
 }
 
 .sync-conflict-head,

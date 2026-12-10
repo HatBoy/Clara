@@ -179,6 +179,33 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.energy-rules-card .energy-rules:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.energy-rules-card .energy-rules::-webkit-scrollbar {
+  width: 5px;
+}
+
+.energy-rules-card .energy-rules::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.energy-rules-card .energy-rules::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.energy-rules-card .energy-rules:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.energy-rules-card .energy-rules::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
 }
 
 .energy-rule {
