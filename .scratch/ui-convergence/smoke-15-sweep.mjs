@@ -136,7 +136,7 @@ async function fingerprint(page, tag, cls, parentCls = null, props = BOX_PROPS, 
 const diffFp = (a, b) => Object.keys(a).filter((k) => a[k] !== b[k]).map((k) => `${k}:${a[k]}≠${b[k]}`);
 
 /** 悬停过渡严格 0.15s（每段恰为 0.15s；无过渡的 0s 不算过） */
-const is150 = (d) => d.split(",").length > 0 && d.split(",").every((x) => x.trim() === "0.15s");
+const is150 = (d) => d.split(",").every((x) => x.trim() === "0.15s");
 async function injectDurations(page, tag, specs) {
   return page.evaluate(({ tag: t, specs: s }) => {
     const out = {};
@@ -317,8 +317,9 @@ try {
     if (!undoInfo) throw new Error("撤销条（.undo-bar）未渲染");
     const glassCard = await tokenValue(page, "background: var(--glass-card)", "backgroundColor");
     const shadowPop = await tokenValue(page, "box-shadow: var(--shadow-pop)", "boxShadow");
+    const blurCard = await tokenValue(page, "backdrop-filter: var(--glass-blur-card)", "backdropFilter");
     check("撤销条底 = --glass-card（玻璃分档）", undoInfo.barBg === glassCard, `${undoInfo.barBg} vs ${glassCard}`);
-    check("撤销条挂 frost（同 .sync-boot-hint 浮动提示条语言）", undoInfo.barBlur !== "none", undoInfo.barBlur);
+    check("撤销条 frost = --glass-blur-card（同 .sync-boot-hint 浮动提示条语言）", undoInfo.barBlur === blurCard, `${undoInfo.barBlur} vs ${blurCard}`);
     check("撤销条阴影 = --shadow-pop（浮层族档）", undoInfo.barShadow === shadowPop, undoInfo.barShadow.slice(0, 60));
     check("撤销条双钮悬停过渡 0.15s", is150(undoInfo.actTrans) && is150(undoInfo.closeTrans), `${undoInfo.actTrans}/${undoInfo.closeTrans}`);
     const undoRules = await ruleScan(page, [".undo-bar-action:focus-visible", ".undo-bar-close:focus-visible"]);
@@ -332,12 +333,14 @@ try {
     // —— T1 入职向导（临时库 onboardedAt 已置位 → 主窗不弹；样式表已加载，
     //      规则扫描 + 注入探针 + 桥接指纹直证）——
     const onbOrphans = await page.evaluate(() => {
-      const orphans = ["--surface-1", "--surface-2", "--text-1", "--text-2", "--text-3", "--border-1", "--hover,"];
+      // 词边界匹配：带回退（var(--x, …)）与无回退（var(--x)）两种形态都命中
+      const orphans = ["--surface-1", "--surface-2", "--text-1", "--text-2", "--text-3", "--border-1", "--hover"];
+      const pattern = orphans.map((o) => [o, new RegExp(`var\\(\\s*${o}(?![\\w-])`)]);
       const hits = [];
       const scan = (rules) => {
         for (const r of rules) {
           if (r.selectorText && r.selectorText.split(",").some((s) => s.trim().startsWith(".onb-"))) {
-            for (const o of orphans) if (r.cssText.includes(`var(${o}`)) hits.push(`${r.selectorText.trim()}→${o}`);
+            for (const [o, re] of pattern) if (re.test(r.cssText)) hits.push(`${r.selectorText.trim()}→${o}`);
           }
           if (r.cssRules) scan(r.cssRules);
         }

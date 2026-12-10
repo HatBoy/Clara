@@ -10,7 +10,7 @@
 
 - [ ] 三窗（主窗/小部件/提醒窗）观感一体，用户真机验收通过——**待用户**（验收点见批报告末「真机验收点」）
 - [x] 小部件窗安全模型红线（不挂 backdrop-filter）零违反——`.widget-shell` computed `none`（冒烟直查）+ widget.css 声明 0 处（grep 命中的 1 行是文件头红线注释原文）；本票新增 backdrop-filter 仅两面且均为安全面（见灰区 9）
-- [x] 全站巡查清单问题清零或登记豁免理由——令牌护栏动态差集为空（全部样式表「被引用的 var(--x)」⊆「已定义的 --x:」，JS 运行时注入白名单除外）；孤儿变量 21 处、硬编码色 6 处、焦点态缺口 19 类清零；其余登记豁免 12 条（见灰区）
+- [x] 全站巡查清单问题清零或登记豁免理由——令牌护栏动态差集为空（全部样式表「被引用的 var(--x)」⊆「已定义的 --x:」，JS 运行时注入白名单除外）；孤儿变量 21 处、硬编码色 6 处、焦点态缺口 19 类清零（口径：`:focus-visible` 描边规则；两条输入族 `:focus` 换描边按 1 类计——审查勘正补注）；其余登记豁免 12 条（见灰区）
 - [x] 02 同法复测渲染计数无劣化——同日 HEAD/本批背靠背 A/B（12-10 09:32 vs 09:36，工作树 stash 隔离）：React 计数稳定面 **280 项全键逐值零差**（4 指标 + byName 全键 × 2 run × 8 窗，剔 S4 高频窗）；对照件 baseline.pre-15.{md,json} 留档入库；纯 CSS 不动渲染通路
 - [x] 静态门全绿；commit（style）——`npm run lint`（--max-warnings 0）+ `npx tsc --noEmit` 全绿；四笔 style 提交（95b5742 / 54912f7 / ffe1a4b / 851345f）
 
@@ -24,12 +24,12 @@
 
 ### 改了什么（四笔 style，12 个 CSS 文件，+247/−79，零 JSX）
 
-| 笔 | commit | 范围 | 内容 |
-| --- | --- | --- | --- |
-| 1 | 95b5742 | OnboardingWizard.css + tokens.css | **孤儿变量 17 处清零**；`.onb-btn`（primary / 无修饰=描边次操作）与数字输入 / 原生下拉选择器**桥接进 tokens.css 全局按钮族与输入控件族**（9 + 2 个分组各加一行，JSX 零改，组件 CSS 不再复制盒视觉——同 empty-state-btn 在 11-17 被桥接的先例）；遮罩 `rgba(15,16,24,.45)` → `--scrim`；卡壳对齐 `.data-modal` / `.settings-dialog`（1.5 边 / 圆角 12 / `--shadow-modal` / `--glass-panel` + `::before` 垫层 frost）；分隔线 `--grid-line`；链接钮对齐 `.about-link`（accent-deep 字 + 悬停下划线）；当前步 accent-deep；关闭钮对齐 `.data-modal-close`；错误文案 `--danger`；checkbox `accent-color`；焦点态 4 类 + 过渡 |
-| 2 | 54912f7 | ReminderToast.css + UndoBar.css | 提醒卡操作钮 / 关闭钮补焦点态与 0.15s 过渡；撤销条底 `--surface` → `--glass-card` + `blur-card`（同 `.sync-boot-hint` 浮动提示条语言）、阴影 `--shadow-pop`、关闭钮 hover 由 accent 底改中性微底、双钮焦点态与过渡 |
-| 3 | ffe1a4b | widget.css | tab / 三 icon 钮 `:focus-visible`（规格同全局按钮族）、icon 钮补 0.15s 过渡；`.widget-shell` 仍不挂 backdrop-filter |
-| 4 | 851345f | Sidebar / QuickAdd / EmptyState / ChatCommSettings / EnergyCurve / data-skeleton / App.css | Sidebar 六类交互件焦点态与过渡；QuickAdd 弹层选项、**共享骨架 `.data-modal-close`**（三处弹窗消费，此前仅 UA 默认焦点环）焦点态；EmptyState 孤儿变量 4 处与失败态 `#c04545` → 令牌；`chatcomm-qr-status.bad` `#e5484d` → `--orange`（设置域行内失败态口径，同 sync-error / model-test-result.bad）；`sync-boot-hint.error` 珊瑚色 `#e3a5a5` → `--danger` 并补重试钮 hover / 焦点态；EnergyCurve `var(--chart-1, #6366f1)` 冗余回退摘除 |
+| 笔  | commit  | 范围                                                                                       | 内容                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| --- | ------- | ------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | 95b5742 | OnboardingWizard.css + tokens.css                                                          | **孤儿变量 17 处清零**；`.onb-btn`（primary / 无修饰=描边次操作）与数字输入 / 原生下拉选择器**桥接进 tokens.css 全局按钮族与输入控件族**（9 + 2 个分组各加一行，JSX 零改，组件 CSS 不再复制盒视觉——同 empty-state-btn 在 11-17 被桥接的先例）；遮罩 `rgba(15,16,24,.45)` → `--scrim`；卡壳对齐 `.data-modal` / `.settings-dialog`（1.5 边 / 圆角 12 / `--shadow-modal` / `--glass-panel` + `::before` 垫层 frost）；分隔线 `--grid-line`；链接钮对齐 `.about-link`（accent-deep 字 + 悬停下划线）；当前步 accent-deep；关闭钮对齐 `.data-modal-close`；错误文案 `--danger`；checkbox `accent-color`；焦点态 4 类 + 过渡 |
+| 2   | 54912f7 | ReminderToast.css + UndoBar.css                                                            | 提醒卡操作钮 / 关闭钮补焦点态与 0.15s 过渡；撤销条底 `--surface` → `--glass-card` + `blur-card`（同 `.sync-boot-hint` 浮动提示条语言）、阴影 `--shadow-pop`、关闭钮 hover 由 accent 底改中性微底、双钮焦点态与过渡                                                                                                                                                                                                                                                                                                                                                                                                      |
+| 3   | ffe1a4b | widget.css                                                                                 | tab / 三 icon 钮 `:focus-visible`（规格同全局按钮族）、icon 钮补 0.15s 过渡；`.widget-shell` 仍不挂 backdrop-filter                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 4   | 851345f | Sidebar / QuickAdd / EmptyState / ChatCommSettings / EnergyCurve / data-skeleton / App.css | Sidebar 六类交互件焦点态与过渡；QuickAdd 弹层选项、**共享骨架 `.data-modal-close`**（三处弹窗消费，此前仅 UA 默认焦点环）焦点态；EmptyState 孤儿变量 4 处与失败态 `#c04545` → 令牌；`chatcomm-qr-status.bad` `#e5484d` → `--orange`（设置域行内失败态口径，同 sync-error / model-test-result.bad）；`sync-boot-hint.error` 珊瑚色 `#e3a5a5` → `--danger` 并补重试钮 hover / 焦点态；EnergyCurve `var(--chart-1, #6366f1)` 冗余回退摘除                                                                                                                                                                                  |
 
 ### 验证结果
 
@@ -56,7 +56,7 @@
 
 ### 过程事故与处置（如实留痕）
 
-调试冒烟时手写的几个**一次性探针起后端漏传 `CLARA_DATA_DIR`**，跑在了 dev 库上并读到了真实同步配置：写入 8 条测试任务、覆盖 `app_settings.onboarded_at`、对用户坚果云 WebDAV 完成一次真实同步（7 条测试任务上云）、认领当日 `morning` / `ingest@2` / `autobackup@3` 槽位（morning 补账轮被 kill 中断，可能消耗过一次模型额度）。处置（经用户授权）：以当日自动备份 zip 为干净基线全表只读 diff 定污染面 → 后端停止状态下裸 SQL 硬删 8 条、还原 `onboarded_at` 原值（显式盖 `updated_at` 使其在同步 LWW 中胜出）、删两条认领行恢复名额 → 起一次 dev 后端触发同步（日志留档：推送 77 KB、零工作流认领、零 LLM 调用），删除按「本地删除传播」清掉云端。未清的不可逆项：可能已发出的一次晨间简报 LLM 请求（本地无用量记录，无法证实或排除）。冒烟脚本本体一直是隔离的；此后所有自起后端的脚本统一「隔离行在位核对 + 跑测前后 dev 库 WAL mtime 核对」，教训已入项目记忆。
+调试冒烟时手写的几个**一次性探针起后端漏传 `CLARA_DATA_DIR`**，跑在了 dev 库上并读到了真实同步配置：写入 8 条测试任务、覆盖 `app_settings.onboarded_at`、对用户坚果云 WebDAV 完成一次真实同步（7 条测试任务上云）、认领当日 `morning` / `ingest@2` / `autobackup@3` 槽位（morning 补账轮被 kill 中断，可能消耗过一次模型额度）。处置（经用户授权）：以当日自动备份 zip 为干净基线全表只读 diff 定污染面 → 后端停止状态下裸 SQL 硬删 8 条、还原 `onboarded_at` 原值（显式盖 `updated_at` 使其在同步 LWW 中胜出）、删两条认领行恢复名额 → 起一次 dev 后端触发同步（运行期后端日志为唯一证据、存于系统临时目录未入库：推送 77 KB、零工作流认领、零 LLM 调用；同步基线三方一致为本地侧佐证），删除按「本地删除传播」清掉云端。未清的不可逆项：可能已发出的一次晨间简报 LLM 请求（本地无用量记录，无法证实或排除）。冒烟脚本本体一直是隔离的；此后所有自起后端的脚本统一「隔离行在位核对 + 跑测前后 dev 库 WAL mtime 核对」，教训已入项目记忆。
 
 ### 真机验收点（待用户）
 
@@ -69,3 +69,9 @@
 - **空态 / 失败态**：收件箱空态文字、加载失败红字，暗色下随主题
 - **设置**：聊天通讯二维码过期文案（橙）；配置模态 / 批量排期确认的关闭钮 Tab 描边
 - 首拉同步失败提示条的红字可读性与重试钮悬停（低频，可不强求）
+
+## 双轴审查与处置（2026-12-10，review 于 95b5742..8547e6e 五笔版；处置 = 注释勘正一笔 style + 冒烟收紧与票据补记一笔 test）
+
+- **Standards 轴**：硬违规未发现——a–h 核验 7 条证实（纯 CSS 零 JSX、桥接 9+2 分组无遗漏无级联冲突、新增 blur 仅两面且无定位后代、焦点态逐字同族规格、提交格式合规），毛玻璃红线 / 冻结线 / 像素等价红线 / 极简与外科手术均守。判断性意见处置——① `.onb-skip` 注释失实（声称「盒视觉由全局按钮族承担」，实为不入族、盒视觉本文件自持）【修——注释改为与代码一致】；② 过渡与焦点态规则副本本票再增 8 处【灰区 8 已照票 09 登记收编后续批项，不动】；③ 冒烟微瑕【修——`is150` 删恒真死条件、撤销条 frost 断言由「非 none」改为与 `--glass-blur-card` 探针逐值对照、孤儿扫描 `"--hover,"` 带逗号改词边界正则（带回退与无回退两种形态都命中）】
+- **Spec 轴**：独立复算 A/B 恰 280 项逐值零差、`check(` 恰 44 处、numstat +247/−79 与 12 文件吻合、Out of Scope 零触碰；scope creep 逐项判定——tokens.css 加成员 / 入职重做 / 重试钮 hover / EnergyCurve 摘回退 / 骨架关闭钮焦点态为伞内，UndoBar 玻璃化与 qr-status 红→橙为「轻微越界但已按票 14 先例披露」（灰区 9 / 10 + 真机验收点）。发现处置——① 焦点态缺口「19 类」未注明口径（逐选择器清点为 21，含两条输入族 `:focus`）【修——验收项补口径注】；② 事故处置中的运行期叙述（推送量 / 零认领 / 删除传播）无法静态核验【修——原文「日志留档」措辞不准，改为「运行期后端日志为唯一证据、未入库」】
+- **处置提交**：style 一笔（注释勘正，零声明变化）+ test 一笔（冒烟三处收紧 + 本票据补记）；两轴均无硬违规
