@@ -1,4 +1,8 @@
-/* 首启入职访谈（2026-11-17 批 1）：独立全屏遮罩 + 居中卡片 */
+/* 首启入职访谈（2026-11-17 批 1）：独立全屏遮罩 + 居中卡片。
+   票 15 收编（2026-12-10 ui-convergence）：原自造视觉（--surface-1 / --text-1 /
+   --border-1 等全仓从未定义的孤儿变量回退——亮色靠回退色、暗色下死白死紫不随
+   主题）全部接入设计令牌：遮罩/卡壳/分隔线对齐浮层族，主次按钮与数字/下拉输入
+   桥接进 tokens.css 全局按钮族与输入控件族（单源，本文件不再复制盒视觉） */
 .onb-overlay {
   position: fixed;
   inset: 0;
@@ -6,19 +10,35 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(15, 16, 24, 0.45);
+  background: var(--scrim);
 }
 
+/* 卡壳：规格对齐 .data-modal / .settings-dialog（1.5 边 / 圆角 12 / --shadow-modal）。
+   本体不挂 backdrop-filter，frost 走 ::before 垫层（垫层是独立盒子无后代，同两处
+   先例）；卡内无 fixed 定位后代，不涉包含块红线 */
 .onb-dialog {
+  position: relative; /* 垫层定位基准 */
+  isolation: isolate; /* 建层叠上下文：垫层 z-index:-1 落在本体底色之上、内容之下 */
   width: min(480px, 92vw);
   max-height: 86vh;
   display: flex;
   flex-direction: column;
-  border-radius: 16px;
-  background: var(--surface-1, #fff);
-  border: 1px solid var(--border-1, rgba(0, 0, 0, 0.08));
-  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.28);
+  border-radius: 12px;
+  background: var(--glass-panel);
+  border: 1.5px solid var(--border);
+  box-shadow: var(--shadow-modal);
   overflow: hidden;
+}
+
+/* frost 垫层：把透过本体 tint 的遮罩/主界面糊成无纹理磨砂面 */
+.onb-dialog::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  backdrop-filter: var(--glass-blur-modal);
+  pointer-events: none;
 }
 
 .onb-head {
@@ -31,36 +51,51 @@
 .onb-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-1, #1b1b1f);
+  color: var(--text-strong);
 }
 
+/* 关闭钮：规格对齐 .data-modal-close（图标钮 6 圆角 / muted 字色 / hover 微底） */
 .onb-close {
-  border: none;
-  background: none;
-  cursor: pointer;
-  color: var(--text-3, #888);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   padding: 4px;
+  border: none;
   border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .onb-close:hover {
-  background: var(--hover, rgba(0, 0, 0, 0.05));
+  background: var(--grid-line);
+  color: var(--text-secondary);
+}
+
+.onb-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .onb-steps {
   display: flex;
   gap: 14px;
   padding: 0 18px 12px;
-  border-bottom: 1px solid var(--border-1, rgba(0, 0, 0, 0.06));
+  border-bottom: 1px solid var(--grid-line);
 }
 
 .onb-step {
   font-size: 11px;
-  color: var(--text-3, #999);
+  color: var(--text-muted);
 }
 
+/* 当前步用 accent 深字（全站 accent 文字口径，同 .about-link）——原 --accent
+   #6c63ff 紫色回退与主题 accent 并非同值 */
 .onb-step.active {
-  color: var(--accent, #6c63ff);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -81,24 +116,18 @@
   justify-content: space-between;
   gap: 12px;
   font-size: 12px;
-  color: var(--text-2, #444);
+  color: var(--text-body);
 }
 
+/* 数字输入与原生下拉的盒视觉由 tokens.css 全局输入控件族承担（两组选择器已桥接
+   进族），本处只留宽度占位 */
 .onb-row input[type="number"] {
   width: 76px;
-  padding: 4px 6px;
-  border: 1px solid var(--border-1, rgba(0, 0, 0, 0.12));
-  border-radius: 6px;
-  background: var(--surface-2, #fff);
-  color: var(--text-1, #222);
 }
 
-.onb-row select {
-  padding: 4px 6px;
-  border: 1px solid var(--border-1, rgba(0, 0, 0, 0.12));
-  border-radius: 6px;
-  background: var(--surface-2, #fff);
-  color: var(--text-1, #222);
+/* 原生 checkbox：强调色随主题（同 .bulk-row checkbox 先例） */
+.onb-row input[type="checkbox"] {
+  accent-color: var(--accent);
 }
 
 .onb-inline {
@@ -109,24 +138,36 @@
 .onb-note {
   margin: 0;
   font-size: 11px;
-  color: var(--text-3, #888);
+  color: var(--text-muted);
   line-height: 1.6;
 }
 
+/* 文字链接（去配置模型）：语言同 .about-link——accent 深字 + 悬停下划线 */
 .onb-link {
   align-self: flex-start;
+  padding: 0;
   border: none;
   background: none;
-  color: var(--accent, #6c63ff);
+  color: var(--accent-deep);
+  font-family: inherit;
   font-size: 12px;
   cursor: pointer;
-  padding: 0;
+}
+
+.onb-link:hover {
+  text-decoration: underline;
+}
+
+.onb-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .onb-error {
   margin-top: 10px;
   font-size: 11px;
-  color: #d64545;
+  color: var(--danger);
 }
 
 .onb-foot {
@@ -134,42 +175,42 @@
   align-items: center;
   gap: 8px;
   padding: 12px 18px 16px;
-  border-top: 1px solid var(--border-1, rgba(0, 0, 0, 0.06));
+  border-top: 1px solid var(--grid-line);
 }
 
 .onb-spacer {
   flex: 1;
 }
 
+/* 「跳过引导」：footer 左侧的纯文字弱操作——高度/圆角/字号与右侧 .onb-btn 基线
+   对齐（全局按钮族 30 高 / 圆角 8 / 12.5px），字色弱一档、hover 微底；盒视觉
+   由 tokens.css 全局按钮族承担 */
 .onb-skip {
+  height: 30px;
+  padding: 0 10px;
   border: none;
-  background: none;
-  color: var(--text-3, #888);
-  font-size: 12px;
-  cursor: pointer;
-  padding: 4px 2px;
-}
-
-.onb-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 12px;
   border-radius: 8px;
-  border: 1px solid var(--border-1, rgba(0, 0, 0, 0.12));
-  background: var(--surface-2, #fff);
-  color: var(--text-2, #333);
-  font-size: 12px;
+  background: none;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
-.onb-btn.primary {
-  background: var(--accent, #6c63ff);
-  border-color: transparent;
-  color: #fff;
+.onb-skip:hover:not(:disabled) {
+  background: var(--grid-line);
+  color: var(--text-body);
 }
 
-.onb-btn:disabled {
-  opacity: 0.6;
-  cursor: default;
+.onb-skip:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.onb-skip:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

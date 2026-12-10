@@ -202,6 +202,8 @@ html[data-theme="dark"] body {
    · schedule-detail-minutes-cancel/-submit（日历浮层纪要双钮）
    · empty-state-btn（统一空态/失败态：primary / 无修饰=描边次操作，
      2026-11-17 真机批桥接——旧自造样式紫色回退与全局扁平风格脱节）
+   · onb-btn（首启入职访谈：primary / 无修饰=描边次操作，2026-12-10 票 15
+     桥接——同款紫色回退自造样式）
    设计语言（用户定稿）：简洁低调现代扁平——零渐变、零内高光、
    零 text-shadow、零多层投影；primary 用 accent 浅淡底 + 深字，
    hover 底色加深一档；描边档透明底细线框，hover 微灰底。
@@ -213,7 +215,8 @@ html[data-theme="dark"] body {
 .data-btn,
 .schedule-detail-minutes-cancel,
 .schedule-detail-minutes-submit,
-.empty-state-btn {
+.empty-state-btn,
+.onb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -238,7 +241,8 @@ html[data-theme="dark"] body {
 .data-btn:focus-visible,
 .schedule-detail-minutes-cancel:focus-visible,
 .schedule-detail-minutes-submit:focus-visible,
-.empty-state-btn:focus-visible {
+.empty-state-btn:focus-visible,
+.onb-btn:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
@@ -248,7 +252,8 @@ html[data-theme="dark"] body {
 .data-btn:disabled,
 .schedule-detail-minutes-cancel:disabled,
 .schedule-detail-minutes-submit:disabled,
-.empty-state-btn:disabled {
+.empty-state-btn:disabled,
+.onb-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   filter: none;
@@ -259,7 +264,8 @@ html[data-theme="dark"] body {
 .model-btn.primary,
 .data-btn.primary,
 .schedule-detail-minutes-submit,
-.empty-state-btn.primary {
+.empty-state-btn.primary,
+.onb-btn.primary {
   border: 1px solid transparent;
   background: var(--accent-softer);
   color: var(--accent-deep);
@@ -269,7 +275,8 @@ html[data-theme="dark"] body {
 .model-btn.primary:hover:not(:disabled),
 .data-btn.primary:hover:not(:disabled),
 .schedule-detail-minutes-submit:hover:not(:disabled),
-.empty-state-btn.primary:hover:not(:disabled) {
+.empty-state-btn.primary:hover:not(:disabled),
+.onb-btn.primary:hover:not(:disabled) {
   background: var(--accent-border);
 }
 
@@ -277,7 +284,8 @@ html[data-theme="dark"] body {
 .model-btn.primary:active:not(:disabled),
 .data-btn.primary:active:not(:disabled),
 .schedule-detail-minutes-submit:active:not(:disabled),
-.empty-state-btn.primary:active:not(:disabled) {
+.empty-state-btn.primary:active:not(:disabled),
+.onb-btn.primary:active:not(:disabled) {
   background: color-mix(in srgb, var(--accent-border) 80%, var(--accent));
 }
 
@@ -286,7 +294,8 @@ html[data-theme="dark"] body {
 .model-btn.ghost,
 .data-btn.ghost,
 .schedule-detail-minutes-cancel,
-.empty-state-btn {
+.empty-state-btn,
+.onb-btn {
   border: 1px solid var(--border);
   background: transparent;
   color: var(--text-body);
@@ -296,7 +305,8 @@ html[data-theme="dark"] body {
 .model-btn.ghost:hover:not(:disabled),
 .data-btn.ghost:hover:not(:disabled),
 .schedule-detail-minutes-cancel:hover:not(:disabled),
-.empty-state-btn:hover:not(:disabled) {
+.empty-state-btn:hover:not(:disabled),
+.onb-btn:hover:not(:disabled) {
   background: var(--grid-line);
 }
 
@@ -304,7 +314,8 @@ html[data-theme="dark"] body {
 .model-btn.ghost:active:not(:disabled),
 .data-btn.ghost:active:not(:disabled),
 .schedule-detail-minutes-cancel:active:not(:disabled),
-.empty-state-btn:active:not(:disabled) {
+.empty-state-btn:active:not(:disabled),
+.onb-btn:active:not(:disabled) {
   filter: brightness(0.96);
 }
 
@@ -357,6 +368,8 @@ html[data-theme="dark"] body {
    · data-key-input / data-search（数据接入：密钥框与筛选小舱）
    · copilot-reject-input / copilot-edit-title / copilot-invite-input
      （日程助手建议卡：拒绝理由 / 编辑标题行 / 会前邀请纪要多行）
+   · onb-row input[type="number"] / onb-row select（首启入职访谈的数字
+     输入与原生下拉，2026-12-10 票 15 桥接——表单分支）
    · copilot-input / stats-chat-input / schedule-quick-add（日程助手与
      统计问答两聊天舱 + 快捷录入的胶囊壳——高度随内嵌组合件自定，
      边框/圆角/玻璃底/焦点态同源；两舱公共规格其余部分在
@@ -378,7 +391,9 @@ html[data-theme="dark"] body {
 .data-key-input,
 .data-search,
 .copilot-reject-input,
-.copilot-edit-title {
+.copilot-edit-title,
+.onb-row input[type="number"],
+.onb-row select {
   height: 28px;
   padding: 0 10px;
   border: 1px solid var(--border);
@@ -398,6 +413,8 @@ html[data-theme="dark"] body {
 .data-key-input:focus,
 .copilot-reject-input:focus,
 .copilot-edit-title:focus,
+.onb-row input[type="number"]:focus,
+.onb-row select:focus,
 .data-search:focus-within {
   border-color: var(--accent-border);
 }
