@@ -1,4 +1,7 @@
-/* 全局撤销条（2026-11-17 批 1）：底部居中，视觉沿用 .inbox-notice 的轻量胶囊 */
+/* 全局撤销条（2026-11-17 批 1）：底部居中，视觉沿用 .inbox-notice 的轻量胶囊。
+   票 15 收编（2026-12-10 ui-convergence）：底色与 frost 对齐 .sync-boot-hint
+   （同为应用内浮动提示条——glass-card + blur-card），阴影走浮层族 --shadow-pop
+   档；fixed 叶子无定位后代，不涉包含块红线 */
 .undo-bar {
   position: fixed;
   left: 50%;
@@ -11,9 +14,10 @@
   max-width: min(560px, 80vw);
   padding: 8px 10px 8px 14px;
   border-radius: 10px;
-  background: var(--surface);
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-blur-card);
   border: 1px solid var(--grid-line);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-pop);
   font-size: 12px;
   color: var(--text-secondary);
   animation: undo-bar-in 160ms ease-out;
@@ -37,15 +41,31 @@
   color: var(--accent);
   padding: 3px 6px;
   border-radius: 6px;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+/* 撤销 = 强调操作（accent 微底）；关闭 = 中性操作，hover 微底对齐
+   .data-modal-close 一族关闭钮语言 */
+.undo-bar-action:hover {
+  background: var(--accent-softer);
 }
 
 .undo-bar-close {
   color: var(--text-muted);
 }
 
-.undo-bar-action:hover,
 .undo-bar-close:hover {
-  background: var(--accent-softer);
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族） */
+.undo-bar-action:focus-visible,
+.undo-bar-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 @keyframes undo-bar-in {

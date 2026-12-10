@@ -131,6 +131,10 @@
   font-size: 11.5px;
   color: var(--text-secondary);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .reminder-toast-act:hover {
@@ -151,9 +155,20 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .reminder-toast-close:hover {
   background: var(--grid-line);
   color: var(--text-primary);
+}
+
+/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族）：卡片在独立提醒窗内
+   不抢焦点，点入后 Tab 可达 */
+.reminder-toast-act:focus-visible,
+.reminder-toast-close:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
