@@ -19,7 +19,6 @@ Priority = Literal["high", "medium", "low"]
 
 # ORM 的 priority 存 INT（1/2/3），出参与 TaskUpdate 转字符串（与 PRIORITY_INT 互逆）
 PRIORITY_BY_INT: dict[int, Priority] = {1: "high", 2: "medium", 3: "low"}
-_PRIORITY_BY_INT = PRIORITY_BY_INT
 
 # 入参 priority 字符串 → 库内 INT（seed 与写路径 service 共用单一来源，与 _PRIORITY_BY_INT 互逆）
 PRIORITY_INT: dict[str, int] = {"high": 1, "medium": 2, "low": 3}
@@ -116,9 +115,9 @@ class TaskOut(BaseModel):
     def _int_to_priority(cls, v: object) -> object:
         """ORM 的 priority 存 INT（1/2/3），出参转为 high/medium/low；未知值显式报错，不静默降级。"""
         if isinstance(v, int) and not isinstance(v, bool):
-            if v not in _PRIORITY_BY_INT:
+            if v not in PRIORITY_BY_INT:
                 raise ValueError(f"未知优先级值: {v}")
-            return _PRIORITY_BY_INT[v]
+            return PRIORITY_BY_INT[v]
         return v  # 已是字符串（非 ORM 来源）原样放行
 
 

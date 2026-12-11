@@ -85,17 +85,19 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
 
     处理序（前三块 2026-10-17 增，顺序有语义）：
     ① resolved_proposal → 回写旧问询行 outcome（pending 被本轮消费的结算）；
-    ② question_plan → 建 kind=question 行，零卡零事件，且优先占 first_proposal_id
-    ——assistant 问询消息必须挂问询行（消息锚点是下轮 active_pending 的判定依据；
-    mixed 轮次若被 applied/draft 行抢走锚点，问询将失活）；
+    ② question_plan → 建 kind=question 行，零卡零事件；
     ③ applied_plan → tasks.apply_plan_entries 落库 + kind=schedule 行直置
     accepted（payload.auto=true）+ applied 事件（tasks 全量载荷，前端刷新画布）；
     落库 ValueError → 整批并入 draft_plan 原子降级为确认卡（无部分应用）；
-    ④ 现状四块：draft_plan → kind=schedule 建议行（evidence 溯源并入 payload，
-    M1-①）+ draft 事件；inbox_items → kind=inbox 建议行 + proposal 事件（M1-②）；
+    ④ 现状四块：draft_plan → kind=schedule 建议行（去重同 task_id，evidence 溯源并入
+    payload，M1-①）+ draft 事件；inbox_items → kind=inbox 建议行 + proposal 事件（M1-②）；
     preflight → proposal 事件；delete_plan → kind=delete 建议行 + proposal 事件
     （删除确认卡：用户点「确认删除」才经前端 DELETE 管线执行，AI 不直接删）；
-    ⑤ final_reply → assistant 消息（关联首个建议行）+ reply 事件置顶。建卡后
+    ⑤ 消息锚点优先级：可操作草案卡 > 其他可操作卡（minutes/inbox/delete）> 问询
+    > 次级卡/直落（preflight/applied/resolved）。同轮同时存在可操作卡与问询时，
+    获胜卡 payload 内部挂载 `_question_id`（出参自动剥离），确保刷新不丢卡且下轮
+    `active_pending` 仍能找到活跃问询；
+    ⑥ final_reply → assistant 消息（挂上述锚点）+ reply 事件置顶。建卡后
     mark_items_proposed 回写采集台账（首次进卡时刻）。
 
     ingest 轮口径（2026-10-25 功能边界）：intent=ingest 时采集建议卡照建（补
@@ -110,6 +112,11 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     action_card_id: str | None = None
     question_id: str | None = None
     secondary_anchor_id: str | None = None
+
+    def _with_question(card_payload: dict, *, eligible: bool) -> dict:
+        if eligible and question_id and not draft_anchor_id and not action_card_id:
+            return {**card_payload, "_question_id": question_id}
+        return card_payload
     reply = final.get("final_reply")
     reply = reply if isinstance(reply, str) else ""
 
@@ -258,9 +265,10 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
             payload["from_ingest"] = True  # 数据源页过滤依据（缺标即两处视图都不见）
         if is_bulk:
             payload["bulk"] = True  # 审计标记：弹窗确认的批量草案卡
-        if not is_ingest and not is_bulk and question_id:
-            payload["_question_id"] = question_id
-        proposal = ai_data.create_proposal(db, kind="schedule", payload=payload)
+        proposal = ai_data.create_proposal(
+            db, kind="schedule",
+            payload=_with_question(payload, eligible=not is_ingest and not is_bulk),
+        )
         data_ingest.mark_items_proposed(db, data_ingest.payload_refs("schedule", payload))
         if is_ingest:
             ingest_card_count += len(draft_plan)
@@ -288,11 +296,9 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         payload["headline"] = minutes_meta.get("headline") or ""
         payload["items"] = inbox_items
         payload["source_text"] = minutes_meta.get("source_text") or ""
-        stored_payload = (
-            {**payload, "_question_id": question_id}
-            if question_id and not draft_anchor_id and not action_card_id else payload
+        proposal = ai_data.create_proposal(
+            db, kind="minutes", payload=_with_question(payload, eligible=True),
         )
-        proposal = ai_data.create_proposal(db, kind="minutes", payload=stored_payload)
         action_card_id = action_card_id or proposal.id
         events.append(
             {"type": "proposal", "proposal_id": proposal.id, "kind": "minutes",
@@ -305,9 +311,9 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         inbox_payload: dict = {"items": inbox_items}
         if is_ingest:
             inbox_payload["from_ingest"] = True
-        elif question_id and not draft_anchor_id and not action_card_id:
-            inbox_payload["_question_id"] = question_id
-        proposal = ai_data.create_proposal(db, kind="inbox", payload=inbox_payload)
+        proposal = ai_data.create_proposal(
+            db, kind="inbox", payload=_with_question(inbox_payload, eligible=not is_ingest),
+        )
         data_ingest.mark_items_proposed(db, data_ingest.payload_refs("inbox", {"items": inbox_items}))
         if is_ingest:
             ingest_card_count += len(inbox_items)
@@ -338,11 +344,9 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
                    if isinstance(it, dict) and it.get("task_id")]
     if delete_plan:
         payload = {"tasks": delete_plan}
-        stored_payload = (
-            {**payload, "_question_id": question_id}
-            if question_id and not draft_anchor_id and not action_card_id else payload
+        proposal = ai_data.create_proposal(
+            db, kind="delete", payload=_with_question(payload, eligible=True),
         )
-        proposal = ai_data.create_proposal(db, kind="delete", payload=stored_payload)
         action_card_id = action_card_id or proposal.id
         events.append(
             {"type": "proposal", "proposal_id": proposal.id, "kind": "delete", "payload": payload}

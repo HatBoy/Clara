@@ -20,7 +20,7 @@ import {
   type EvidenceEntry,
   type InboxItem,
 } from "../lib/ai";
-import { fetchModels, type ApiTask } from "../lib/api";
+import { epochDayOf, fetchModels, type ApiTask } from "../lib/api";
 import { onShortcutCmd } from "../lib/shortcuts";
 import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
 // 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
@@ -719,28 +719,31 @@ function fmtPrepWhen(start: string) {
   return `${md} ${hhmm}`;
 }
 
-// draft 条目 → "今天/明天/后天/MM-DD HH:MM–HH:MM"（start 为 naive 本地 ISO，按本地解析同 toFrontendTask 口径）
+// draft 条目 → "今天/明天/后天/MM-DD HH:MM–[次日]HH:MM"（start 为 naive 本地 ISO，按本地解析同 toFrontendTask 口径）
 function fmtDraftItem(item: DraftPlanItem) {
   const s = new Date(item.start);
   if (Number.isNaN(s.getTime())) {
     return item.duration ? `${item.duration} 分钟` : "";
   }
-  const now = new Date();
-  const dayMs = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const diffDays = Math.round((dayMs(s) - dayMs(now)) / 86_400_000);
+  const todayEpoch = epochDayOf(new Date());
   const pad = (n: number) => String(n).padStart(2, "0");
-  const dateLabel =
-    diffDays === 0 ? "今天"
-    : diffDays === 1 ? "明天"
-    : diffDays === 2 ? "后天"
-    : diffDays === -1 ? "昨天"
-    : `${pad(s.getMonth() + 1)}-${pad(s.getDate())}`;
+  const fmtDay = (d: Date) => {
+    const diff = epochDayOf(d) - todayEpoch;
+    if (diff === 0) return "今天";
+    if (diff === 1) return "明天";
+    if (diff === 2) return "后天";
+    if (diff === -1) return "昨天";
+    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+  const startDay = fmtDay(s);
   const startStr = `${pad(s.getHours())}:${pad(s.getMinutes())}`;
   const mins = typeof item.duration === "number" && item.duration > 0 ? item.duration : 0;
-  if (!mins) return `${dateLabel} ${startStr}`;
+  if (!mins) return `${startDay} ${startStr}`;
   const e = new Date(s.getTime() + mins * 60_000);
   const endStr = `${pad(e.getHours())}:${pad(e.getMinutes())}`;
-  return `${dateLabel} ${startStr}–${endStr}`;
+  return epochDayOf(e) !== epochDayOf(s)
+    ? `${startDay} ${startStr}–${fmtDay(e)} ${endStr}`
+    : `${startDay} ${startStr}–${endStr}`;
 }
 
 // 溯源时间 → " MM-dd" 后缀（缺省/坏值 → 空串，行内其余部分照常显示）

@@ -5,14 +5,36 @@
 活跃问询时短确认词让位问询（草案靠卡片按钮采纳）。
 """
 from datetime import datetime, timedelta
+import json
+import uuid
 
 from agents.nodes import confirm_shortcut
 from conftest import TestingSessionLocal
-from models import Task
+from models import ModelProvider, Task
 from schemas import TaskCreate
 from services import ai_data, tasks
 from services.ai_data import create_proposal
 from services.chat_turn import finalize_turn
+
+
+def _activate_model() -> None:
+    with TestingSessionLocal() as db:
+        db.add(ModelProvider(
+            name=f"m-{uuid.uuid4().hex[:6]}",
+            model_name="deepseek/deepseek-chat",
+            is_active=True,
+        ))
+        db.commit()
+
+
+def _stream_chat(client, message: str) -> list[dict]:
+    events: list[dict] = []
+    with client.stream("POST", "/api/ai/chat", json={"message": message}) as resp:
+        assert resp.status_code == 200
+        for line in resp.iter_lines():
+            if line.startswith("data: "):
+                events.append(json.loads(line[6:]))
+    return events
 
 
 def _tomorrow(hour: int) -> str:
@@ -196,7 +218,8 @@ def test_short_ack_yields_to_pending_question():
         assert tasks.list_tasks(db) == []
 
 
-def test_quick_confirm_applied_event_carries_confirmed_proposal_id():
+def test_quick_confirm_applied_event_carries_confirmed_proposal_id(client):
+    _activate_model()
     with TestingSessionLocal() as db:
         finalize_turn(db, {
             "final_reply": "已出草案",
@@ -204,9 +227,60 @@ def test_quick_confirm_applied_event_carries_confirmed_proposal_id():
                             "start": _tomorrow(10), "duration": 60}],
         })
         draft_id = ai_data.active_draft(db)["proposal_id"]
-    shortcut = confirm_shortcut({"user_input": "好的", "pending": None})
-    with TestingSessionLocal() as db:
-        events = finalize_turn(db, shortcut)
+    events = _stream_chat(client, "好的")
     applied = next(e for e in events if e["type"] == "applied")
     assert applied["proposal_id"] == draft_id
     assert [t["title"] for t in applied["tasks"]] == ["写周报"]
+
+
+def test_quick_confirm_chat_blocks_duplicate_task_id_card(client):
+    _activate_model()
+    with TestingSessionLocal() as db:
+        task = tasks.create_task(db, TaskCreate(title="写方案", duration_mins=180))
+        row = create_proposal(db, kind="schedule", payload={"draft_plan": [
+            {"task_id": task.id, "title": "写方案", "start": _tomorrow(9), "duration": 60},
+            {"task_id": task.id, "title": "写方案", "start": _tomorrow(11), "duration": 60},
+        ]})
+        ai_data.append_message(db, role="assistant", content="已出草案", proposal_id=row.id)
+        tid = task.id
+    events = _stream_chat(client, "好的")
+    assert all(e["type"] != "applied" for e in events)
+    reply = next(e["content"] for e in events if e["type"] == "reply")
+    assert "没有写入" in reply
+    with TestingSessionLocal() as db:
+        assert db.get(Task, tid).start_time is None
+
+
+def test_settling_draft_via_button_keeps_linked_question_active(client):
+    with TestingSessionLocal() as db:
+        finalize_turn(db, {
+            "final_reply": "草案已出；要记住这条习惯吗？",
+            "question_plan": _memory_question(),
+            "draft_plan": [{"task_id": None, "title": "写周报",
+                            "start": _tomorrow(10), "duration": 60}],
+        })
+        draft = next(r for r in ai_data.list_proposals(db) if r.kind == "schedule")
+        question_id = ai_data.active_pending(db)["proposal_id"]
+        pid, stable = draft.id, draft.item_ids
+    resp = client.post(f"/api/ai/proposals/{pid}/decide", json={"items": [
+        {"item_id": stable[0], "action": "accept"}]})
+    assert resp.status_code == 200
+    with TestingSessionLocal() as db:
+        assert ai_data.active_draft(db) is None
+        pending = ai_data.active_pending(db)
+        assert pending is not None and pending["proposal_id"] == question_id
+
+
+def test_inbox_card_keeps_anchor_and_links_memory_question(client):
+    with TestingSessionLocal() as db:
+        finalize_turn(db, {
+            "final_reply": "待办已整理；要记住这条习惯吗？",
+            "question_plan": _memory_question(),
+            "inbox_items": [{"title": "整理会议纪要", "duration": 30}],
+        })
+        inbox = next(r for r in ai_data.list_proposals(db) if r.kind == "inbox")
+        question = next(r for r in ai_data.list_proposals(db) if r.kind == "question")
+        assert ai_data.active_pending(db)["proposal_id"] == question.id
+    messages = client.get("/api/ai/messages").json()
+    assert messages[-1]["proposal_id"] == inbox.id
+    assert "_question_id" not in client.get(f"/api/ai/proposals/{inbox.id}").json()["payload"]
