@@ -16,10 +16,12 @@ pos 1163 戛然而止）；②改走 call_llm_json 站进解析失败回喂重�
 伞外——残余的非法字符类失败靠重试救回）。
 """
 
+import inspect
 import logging
+import re
 
-from agents.common import status_emitter
-from agents.parsing import call_llm_json
+from agents.common import delta_emitter, status_emitter
+from agents.parsing import loads_obj
 
 from .prompts import build_strategist_prompt
 from .state import StrategistState
@@ -32,17 +34,130 @@ _FALLBACK_REPLY = ("刚才的深度思考没能成形，这条先不给半成品
 _ACTIONS = ("schedule", "inbox", "reschedule")
 _STRATEGY_MAX_CHARS = 1600   # 800 软限（提示词）+ 一倍硬截（钳制层）
 _BRAIN_MAX_TOKENS = 4000     # 2026-11-11 真机批：2000 会截断长策略输出（见模块头）
+_STRATEGY_KEY_RE = re.compile(r'"strategy"\s*:\s*"')
+
+
+class _StrategyJsonStreamer:
+    """增量 JSON `"strategy"` 字段流式解码器（Batch 2 提速）：
+    在保持 json_mode=True 严格结构化契约与测试替身 100% 兼容的前提下，
+    逐 chunk 扫描 JSON 流，定位到 `"strategy": "` 后实时解码转义字符并推给
+    delta_emitter() 打字机；遇到未转义闭合引号即停推，绝不向前端泄漏原始 JSON。"""
+
+    def __init__(self, emit) -> None:
+        self._emit = emit
+        self._state = "seek"  # seek -> body -> done
+        self._seek_buf = ""
+        self._escape = False
+        self._unicode_buf: str | None = None
+        self._emitted = 0
+
+    def feed(self, chunk: str) -> None:
+        if not chunk or self._state == "done":
+            return
+        if self._state == "seek":
+            self._seek_buf += chunk
+            m = _STRATEGY_KEY_RE.search(self._seek_buf)
+            if not m:
+                # 仅保留尾部防跨 chunk 撕裂，避免无界缓存
+                if len(self._seek_buf) > 4096:
+                    self._seek_buf = self._seek_buf[-128:]
+                return
+            rest = self._seek_buf[m.end():]
+            self._seek_buf = ""
+            self._state = "body"
+            if rest:
+                self._consume_body(rest)
+            return
+        self._consume_body(chunk)
+
+    def _consume_body(self, text: str) -> None:
+        out: list[str] = []
+        for ch in text:
+            if self._unicode_buf is not None:
+                self._unicode_buf += ch
+                if len(self._unicode_buf) == 4:
+                    try:
+                        out.append(chr(int(self._unicode_buf, 16)))
+                    except ValueError:
+                        out.append("\\u" + self._unicode_buf)
+                    self._unicode_buf = None
+                continue
+            if self._escape:
+                self._escape = False
+                if ch == "n":
+                    out.append("\n")
+                elif ch == "t":
+                    out.append("\t")
+                elif ch == "r":
+                    out.append("\r")
+                elif ch == "u":
+                    self._unicode_buf = ""
+                else:
+                    out.append(ch)
+                continue
+            if ch == "\\":
+                self._escape = True
+                continue
+            if ch == '"':
+                self._state = "done"
+                break
+            out.append(ch)
+        if out and self._emitted < _STRATEGY_MAX_CHARS:
+            piece = "".join(out)
+            remain = _STRATEGY_MAX_CHARS - self._emitted
+            if len(piece) > remain:
+                piece = piece[:remain]
+            if piece:
+                self._emitted += len(piece)
+                self._emit(piece)
 
 
 def brain_node(state: StrategistState) -> dict:
-    """大脑节点：单次 LLM 产策略四件套（钳制后）。"""
+    """大脑节点：单次流式 JSON LLM 产策略四件套（边收边推 strategy 正文 + 失败窄域修复重试）。"""
+    from services.llm import call_llm
+
     scenario = state.get("scenario_type") or "execution"
     deep_context = state.get("deep_context") or {}
     system, user = build_strategist_prompt(
         scenario, state.get("trigger_input") or "",
         deep_context, state.get("memory_rules") or [])
     status_emitter()("正在组织思路…")  # 单次 LLM 大头过程反馈
-    data = call_llm_json(system, user, max_tokens=_BRAIN_MAX_TOKENS)
+    messages = [{"role": "system", "content": system},
+                {"role": "user", "content": user}]
+    # 仅当调用方接受 on_chunk（含真实 call_llm 与支持流式的替身）且存在流式通道时开启边收边推，
+    # 后台 cron（run_preflight）或三参测试替身零侵入直走 json_mode
+    emit = delta_emitter()
+    use_stream = False
+    try:
+        from langgraph.config import get_stream_writer
+
+        if get_stream_writer() is not None:
+            sig = inspect.signature(call_llm)
+            use_stream = "on_chunk" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+    except Exception:
+        use_stream = False
+    if use_stream:
+        streamer = _StrategyJsonStreamer(emit)
+        raw = call_llm(messages, json_mode=True, max_tokens=_BRAIN_MAX_TOKENS,
+                       on_chunk=streamer.feed)
+    else:
+        raw = call_llm(messages, json_mode=True, max_tokens=_BRAIN_MAX_TOKENS)
+    data = loads_obj(raw)
+    if data is None:
+        logger.warning("[strategist] brain：首轮 JSON 解析失败，窄域修复重试一次（残文头 120 字：%s）",
+                       (raw or "")[:120])
+        retry_user = (
+            user
+            + "\n\n【注意】你上一次的输出不是合法 JSON（开头内容："
+            + (raw or "")[:120].replace("\n", " ")
+            + "…）。请重新回答，只输出一个合法的 JSON 对象——不要解释文字、不要"
+              " markdown 围栏、不要 <think> 思考过程。")
+        data = loads_obj(call_llm(
+            [{"role": "system", "content": system},
+             {"role": "user", "content": retry_user}],
+            json_mode=True, max_tokens=_BRAIN_MAX_TOKENS))
     if not isinstance(data, dict):
         # 兜底轮 checklist 恒空：dispatcher 据此零卡纯文字（cron 轮由 headline
         # 确定性合成，卡上只有空清单——异常路径少 UI 产物原则）

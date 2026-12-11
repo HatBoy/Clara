@@ -399,6 +399,8 @@ async def stream_turn_events(message: str, graph):
     """
     out: asyncio.Queue = asyncio.Queue()
     lock = get_turn_lock()
+    if lock.locked():
+        yield {"type": "status", "text": "上一条对话处理中，正在排队…"}
     await lock.acquire()
 
     async def _turn() -> None:

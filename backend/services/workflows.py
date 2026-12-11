@@ -1060,6 +1060,12 @@ def _collect_priority_plan(db: Session, now: datetime) -> dict | None:
     if len(tasks) < 2:
         return None
     s = get_settings(db)
+    phil_ids = {p.strip() for p in (s.ai_philosophy or "").split(",") if p.strip()}
+    if "mit-3" in phil_ids:
+        # 每日三要事（MIT-3）：高优（priority=1）最多挑 3 项，避免一晚塞满 5 件高优压垮次日
+        high = [t for t in tasks if (t.priority or 2) == 1][:3]
+        rest = [t for t in tasks if (t.priority or 2) != 1]
+        tasks = (high + rest)[:NIGHT_PICK_MAX]
     # 注入上下文单源（2026-11-17 架构批 1）——偏好硬闸 parse_avoid_windows 消费
     # 带分级标签文本；人格不入（草案口吻由引擎承载，2026-11-03 拍板语义保留）
     from services.ai_data import injected_rules
@@ -1124,6 +1130,45 @@ def _run_maintenance(db: Session, now: datetime) -> int:
     expire_episodic_facts(db)
     prune_stale_dismissals(db)
     prune_usage_events(db)
+    # 长期防膨胀维护（Batch 2）：清理 >30d 已终结且无消息引用的旧 proposals、
+    # 剥离 >60d 已终结纪要建议的大体积 source_text、清理 >60d workflow_runs，并做 PRAGMA optimize
+    try:
+        from sqlalchemy import delete as sa_delete, text as sa_text
+        from models import Message, Proposal, WorkflowRun
+
+        cut30 = now - timedelta(days=30)
+        cut60 = now - timedelta(days=60)
+        referenced_ids = select(Message.proposal_id).where(Message.proposal_id.is_not(None))
+        stale_props = db.execute(
+            sa_delete(Proposal).where(
+                Proposal.outcome.in_(("expired", "rejected")),
+                Proposal.created_at < cut30,
+                ~Proposal.id.in_(referenced_ids),
+            )
+        ).rowcount or 0
+        old_minutes = list(db.scalars(
+            select(Proposal).where(
+                Proposal.kind == "minutes",
+                Proposal.outcome != "pending",
+                Proposal.created_at < cut60,
+            )
+        ))
+        stripped = 0
+        for row in old_minutes:
+            if isinstance(row.payload, dict) and row.payload.get("source_text"):
+                row.payload = {k: v for k, v in row.payload.items() if k != "source_text"}
+                stripped += 1
+        old_runs = db.execute(
+            sa_delete(WorkflowRun).where(WorkflowRun.run_date < cut60.date())
+        ).rowcount or 0
+        if stale_props or stripped or old_runs:
+            db.commit()
+            logger.info("长期维护清理：proposals=%d / minutes_src=%d / runs=%d",
+                        stale_props, stripped, old_runs)
+        db.execute(sa_text("PRAGMA optimize"))
+    except Exception:
+        db.rollback()
+        logger.warning("长期维护清理异常（忽略不阻断主流程）", exc_info=True)
     return expired
 
 

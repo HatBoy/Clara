@@ -256,12 +256,11 @@ def auto_schedule_run(db, task_id: str) -> dict:
     busy = busy_intervals(db, days_back=0, days_fwd=SLOT_MAX_DAYS + 1)
     lunch = (s.lunch_start_min, s.lunch_end_min) if s.lunch_enabled else None
     duration = t.duration_mins if t.duration_mins and t.duration_mins > 0 else 60
-    # 记忆接入（2026-11-03 记忆重构批 4）：旧版不传 rules——用户设了「周五下午
-    # 别排事」偏好，单卡智能安排照样排进禁区；plan_slots 规则层（avoid_windows
-    # 硬筛）+ 校验层一次继承，三入口（对话/批量/单卡）偏好口径归一
-    from services.ai_data import list_memory_rules, rule_label
+    # 记忆接入单源（2026-12-11 P1-2 修复）：与对话/夜间预排同走 injected_rules，
+    # 自动并入自定义哲学固定红线，不再漏掉设置页手写的自定义哲学约束
+    from services.ai_data import injected_rules
 
-    rules = [rule_label(r) for r in list_memory_rules(db)]
+    rules = injected_rules(db, settings=s, with_personality=False).all
     finals = plan_slots(
         entries=[{"key": t.id, "title": t.title, "priority": t.priority or 2,
                   "duration": duration, "from": now, "same_clock_first": False}],

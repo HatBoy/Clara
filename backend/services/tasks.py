@@ -431,6 +431,28 @@ def _event_context(db: Session, anchor: datetime | None) -> dict | None:
     }
 
 
+# Tier-2 临时异常关键词（生病/出差/休假/冲刺期间的行为改期不污染长期习惯聚类）
+_TEMP_EXCEPTION_FACT_RE = re.compile(
+    r"(?:生病|发烧|感冒|住院|就医|看病|出差|差旅|休假|请假|年假|病假|旅游|赶交付|冲刺|上线周|熬夜赶)"
+)
+
+
+def _has_active_temp_exception_fact(db: Session, now: datetime) -> bool:
+    """判断当前是否存在未过期的临时异常情境事实（Tier-2 episodic_facts）。"""
+    from models import EpisodicFact
+
+    rows = db.scalars(
+        select(EpisodicFact).where(
+            or_(EpisodicFact.expires_at.is_(None), EpisodicFact.expires_at >= now)
+        ).order_by(EpisodicFact.updated_at.desc()).limit(20)
+    ).all()
+    for f in rows:
+        blob = f"{f.topic or ''} {f.fact or ''}"
+        if _TEMP_EXCEPTION_FACT_RE.search(blob):
+            return True
+    return False
+
+
 def _record_event(db: Session, task: Task, kind: str, *,
                   prev_start: datetime | None = None,
                   new_start: datetime | None = None,
@@ -442,9 +464,11 @@ def _record_event(db: Session, task: Task, kind: str, *,
     try:
         from models import BehaviorEvent, MemoryRule
 
+        now = datetime.now()
         anchor = prev_start or new_start
         context = _event_context(db, anchor)
-        if db.scalar(select(MemoryRule.id).where(MemoryRule.pause_until >= datetime.now().date()).limit(1)):
+        if (db.scalar(select(MemoryRule.id).where(MemoryRule.pause_until >= now.date()).limit(1))
+                or _has_active_temp_exception_fact(db, now)):
             context = {**(context or {}), "temporary_exception": True}
         event = BehaviorEvent(
             task_id=task.id, kind=kind,
@@ -1553,10 +1577,10 @@ def apply_slot_decisions(db: Session, decisions: list[dict]) -> tuple[list[Task]
     # 偏好避让窗（2026-11-03 记忆重构批 4）：落库重验与决策层同口径——旧版
     # 重验不带 avoid_windows，决策与落库之间无并发时口径一致，但决策层
     # （engine.plan_slots 规则层）已消费偏好，此处补齐防微调/直落绕窗
-    from services.ai_data import list_memory_rules, rule_label
+    from services.ai_data import injected_rules
     from services.preference_slots import parse_avoid_windows
 
-    avoid = parse_avoid_windows([rule_label(r) for r in list_memory_rules(db)])
+    avoid = parse_avoid_windows(injected_rules(db, settings=s, with_personality=False).all)
     # now 秒/微秒清零与决策层（auto_schedule_run / plan_slots）同口径：suggest
     # 可产出恰等于网格点 now 的槽，重验若带秒则 start < now 误拒（每刻钟后
     # 约 1 秒的竞态窗口，2026-10-21 test_auto_schedule 间歇 422 的根因）

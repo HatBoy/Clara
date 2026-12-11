@@ -272,10 +272,13 @@ def aggregate_deviations(db: Session, *, days: int = 14) -> list[dict]:
         if len(evs) < _DEVIATION_MIN_COUNT:
             continue
         deltas = [e.delta_min for e in evs if e.delta_min is not None]
+        distinct_days = len({e.created_at.date() for e in evs if e.created_at})
         out.append({
             "event_ids": [ev.id for ev in evs],
             "kind": kind, "weekday": weekday, "period": period,
             "count": len(evs),
+            "distinct_days": distinct_days,
+            "single_day_burst": distinct_days < 2,
             "avg_delta": round(sum(deltas) / len(deltas)) if deltas else None,
             "samples": [
                 {"prev_start": e.prev_start.isoformat() if e.prev_start else None,
@@ -313,6 +316,8 @@ def create_memory_rule(db: Session, body: MemoryRuleCreate) -> MemoryRule:
     满 120 条抛 ValueError（router 翻 422）——手写规则不挤占习惯学习官存量，让用户先清理。"""
     if len(list_memory_rules(db)) >= MEMORY_RULES_MAX:
         raise ValueError(f"记忆规则已达上限 {MEMORY_RULES_MAX} 条，请先删除部分规则")
+    from services.preference_slots import compute_structured_anchor
+
     row = MemoryRule(
         category=body.category,
         content=body.content,
@@ -320,6 +325,7 @@ def create_memory_rule(db: Session, body: MemoryRuleCreate) -> MemoryRule:
         source="user_manual",
         confidence=1.0,
         evidence=body.evidence,
+        structured_anchor=compute_structured_anchor(body.category, body.content, 1.0),
         last_confirmed_at=datetime.now(),
     )
     db.add(row)
@@ -353,7 +359,10 @@ def update_memory_rule(db: Session, rule_id: str, patch: MemoryRuleUpdate) -> Me
         row.last_confirmed_at = datetime.now()
     if "content" in data and (row.evidence or "").startswith(_SEED_EVIDENCE_PREFIX):
         row.evidence = "用户在记忆画像手动修改"  # 溯源失效：不再是自动推导原文
+    from services.preference_slots import compute_structured_anchor
+
     row.slot = slot_of(row.category, row.content)
+    row.structured_anchor = compute_structured_anchor(row.category, row.content, row.confidence)
     db.commit()
     db.refresh(row)
     logger.info("更新记忆规则 %s：字段 %s%s", rule_id, sorted(data),

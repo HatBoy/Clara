@@ -55,6 +55,7 @@ class SchedulerState(TypedDict, total=False):
 
     # —— 规格④ candidate_slots：Node3 输出 [{key, title, slot}]（批 5 泛化）——
     candidate_slots: list[dict]
+    alt_slots: dict[str, list[str]]  # 各 key 其余多样化备选槽（供裁决器跨时段择优）
     clean: list[dict]                # finder 从引擎槽位产的 draft 草案条目
 
     # —— 规格⑤ final_decision：Node4 输出（批 6 落）——

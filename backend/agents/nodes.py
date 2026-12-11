@@ -363,6 +363,15 @@ def center_router(state: AgentState) -> dict:
             and not _QA_VERB_EXCLUDE_RE.search(raw)):
         logger.info("[router] 规则预路由 → qa（零 LLM）")
         return _early("qa")
+    # 高确信幕僚长（coach）预路由（Batch 2 提速）：明确的任务拆解/复盘总结/拖延卡壳诉求，
+    # 且不含删除/偏好/排期动词，零 LLM 直达 Track B 幕僚长（省 1–2s 路由 RTT）
+    if (not pending
+            and re.search(r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)", raw)
+            and not _DELETE_VERB_RE.search(raw)
+            and not _PREF_NEG_RE.search(raw)
+            and not _SCHEDULE_VERB_RE.search(raw)):
+        logger.info("[router] 规则预路由 → coach（零 LLM）")
+        return _early("coach")
     if isinstance(pending, dict) and pending:
         if pending.get("origin") == "strategist":
             # 幕僚长问询消费轮（Track B 批 5）：确认/拒绝短句确定性直达 coach

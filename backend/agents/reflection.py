@@ -60,9 +60,12 @@ from services.episodic import distill_fact_candidates, expire_episodic_facts, up
 # 归纳步的输出 token 上限（候选至多几条，短输出小调用；消解步上限随 arbiter 迁走）
 _REFLECT_MAX_TOKENS = 800
 
-# behavior 信号候选的置信域（用户需求验证级 0.6-0.8；批 7）
+# behavior 信号候选的置信域：收紧上限至 0.75（严格 <0.8 硬锚门槛），
+# 防止单夜行为聚类一步跃升为硬避让窗，须跨夜 keep 印证才晋级 0.8；
+# 单日突发簇（distinct_days < 2）再压至 0.70 避免偶发抖动污染画像。
 _BEHAVIOR_CONF_MIN = 0.6
-_BEHAVIOR_CONF_MAX = 0.8
+_BEHAVIOR_CONF_MAX = 0.75
+_BEHAVIOR_BURST_CONF_MAX = 0.70
 # REFLECT 输出 facts 候选的条数上限（临时状态一晚至多记 3 条）
 _FACTS_MAX = 3
 
@@ -207,14 +210,18 @@ def _reflect_candidates(decisions: list[dict], existing_rules: list[str],
                 continue
             chat_count += 1
             value = min(value, _CHAT_CANDIDATE_CONFIDENCE_CAP)
-        elif signal == "behavior":
-            value = max(_BEHAVIOR_CONF_MIN, min(value, _BEHAVIOR_CONF_MAX))
         sources = ((deviations or []) if signal == "behavior" else decisions if signal == "adjudication" else [])
         idx = c.get("source_idx", 0 if len(sources) == 1 else None)
         refs = []
+        matched_record = None
         if type(idx) is int and 0 <= idx < len(sources):
-            record = sources[idx]
-            refs = record.get("event_ids", []) if signal == "behavior" else [record.get("id")]
+            matched_record = sources[idx]
+            refs = matched_record.get("event_ids", []) if signal == "behavior" else [matched_record.get("id")]
+        if signal == "behavior":
+            cap = (_BEHAVIOR_BURST_CONF_MAX
+                   if (matched_record and matched_record.get("single_day_burst"))
+                   else _BEHAVIOR_CONF_MAX)
+            value = max(_BEHAVIOR_CONF_MIN, min(value, cap))
         candidates.append({
             "source_ids": [key for key in refs if key],
             "category": category.strip() if isinstance(category, str) and category.strip() else "其他",
@@ -390,7 +397,7 @@ def _anchor_high_confidence_rules(db) -> int:
     暴露。返回打锚行数（二轮批 1 口径修正：slot 回填不计入——那是旧行迁移
     补齐不是自进化产物，混计让夜间日志 anchored 虚高误导调参判断）。
     全链闸消费锚形态（state 契约演进）登记后续项。"""
-    from services.preference_slots import parse_avoid_windows
+    from services.preference_slots import compute_structured_anchor, parse_avoid_windows
 
     anchored = backfilled = 0
     for rule in list_memory_rules(db):
@@ -403,7 +410,7 @@ def _anchor_high_confidence_rules(db) -> int:
             backfilled += 1
         text = f"[{rule.category}] {rule.content}"
         windows = parse_avoid_windows([text]) or parse_avoid_windows([rule.content])
-        anchor = windows[0] if (rule.confidence or 0) >= 0.8 and windows else None
+        anchor = compute_structured_anchor(rule.category, rule.content, rule.confidence)
         if getattr(rule, "structured_anchor", None) != anchor:
             rule.structured_anchor = anchor
             anchored += 1

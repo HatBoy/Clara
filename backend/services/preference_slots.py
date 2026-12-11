@@ -65,7 +65,54 @@ _CUSTOM_FRIDAY = re.compile(
     r"\s*(?:以|之)?后[，, ]*(?:绝不安排|禁止安排)任何(?:工作|任务|日程)[。！!]?"
 )
 
-_CLOCK_RE = re.compile(r"[0-9一二两三四五六七八九十]+点")
+_CLOCK_RE = re.compile(r"(?:[0-9一二两三四五六七八九十]+点|\d{1,2}[:：]\d{2})")
+
+# 例外开放区间（如「周三下午不排会，15:00-16:00 例外开放」或「下午别排事，14:00至15:00除外」）：
+# 仅当同时存在例外关键词与 HH:MM-HH:MM 区间时，从基础避让窗中精确挖空该子区间
+_EXCEPTION_WORD_RE = re.compile(r"(?:例外|除外|开放|可以排|允许)")
+_TIME_RANGE_RE = re.compile(
+    r"(\d{1,2})[:：](\d{2})\s*[-–—~到至]\s*(\d{1,2})[:：](\d{2})"
+)
+
+
+def _extract_exception_range(raw: str) -> tuple[int, int] | None:
+    """若文本明确给出例外开放的 HH:MM-HH:MM 区间，返回 (start_min, end_min)。"""
+    if not _EXCEPTION_WORD_RE.search(raw):
+        return None
+    m = _TIME_RANGE_RE.search(raw)
+    if not m:
+        return None
+    h1, m1, h2, m2 = (int(m.group(i)) for i in range(1, 5))
+    if not (0 <= h1 <= 24 and 0 <= h2 <= 24 and 0 <= m1 < 60 and 0 <= m2 < 60):
+        return None
+    lo, hi = h1 * 60 + m1, h2 * 60 + m2
+    return (lo, hi) if lo < hi <= 1440 else None
+
+
+def _carve_window(win: dict, ex: tuple[int, int] | None) -> list[dict]:
+    """按例外区间从单个避让窗中挖空子段；无交集或无例外则返回原窗。"""
+    if ex is None:
+        return [win]
+    lo, hi = win["start_min"], win["end_min"]
+    ex_lo, ex_hi = ex
+    if ex_hi <= lo or ex_lo >= hi:
+        return [win]
+    out: list[dict] = []
+    if ex_lo > lo:
+        out.append({**win, "start_min": lo, "end_min": ex_lo})
+    if ex_hi < hi:
+        out.append({**win, "start_min": ex_hi, "end_min": hi})
+    return out
+
+
+def compute_structured_anchor(category: str, content: str, confidence: float | None) -> dict | None:
+    """单源计算记忆规则的 structured_anchor（高置信 ≥0.8 且可解析为避让窗时落锚）。
+    供 ai_data 增改即时刷新与 reflection 夜间校验共用，消除写入到生效的 24h 滞后。"""
+    if (confidence or 0.0) < _LOW_CONF_HARDGATE_MIN:
+        return None
+    text = f"[{category}] {content}"
+    windows = parse_avoid_windows([text]) or parse_avoid_windows([content])
+    return windows[0] if windows else None
 
 _GENERIC_OBJ_RE = re.compile(r"^(?:[，。；;！？\s]|$|(?:事|会|任务|日程|安排|活动|东西))")
 
@@ -99,8 +146,10 @@ def parse_avoid_windows(rules: list[str]) -> list[dict]:
     if _CACHE is not None and _CACHE[0] == key:
         return _CACHE[1]
 
-    def _gated(m) -> bool:  # 闸②③（与基础形态同口径）
-        return (_CLOCK_RE.search(raw) is None
+    def _gated(m, ex_range: tuple[int, int] | None) -> bool:  # 闸②③（与基础形态同口径）
+        # 有明确例外区间时剔除该区间文本后再检是否还有其他未解析钟点
+        check_raw = _TIME_RANGE_RE.sub("", raw, count=1) if ex_range is not None else raw
+        return (_CLOCK_RE.search(check_raw) is None
                 and bool(_GENERIC_OBJ_RE.match(raw[m.end():m.end() + 3])))
 
     windows: list[dict] = []
@@ -115,25 +164,26 @@ def parse_avoid_windows(rules: list[str]) -> list[dict]:
             windows.append({"weekday": 4, "start_min": 960, "end_min": 1440,
                             "rule": raw.strip(), "hard": True})
             continue
-        if raw.startswith("[自定义哲学]") and re.search(r"\d{1,2}[:：]\d{2}", raw):
+        ex_range = _extract_exception_range(raw)
+        if raw.startswith("[自定义哲学]") and ex_range is None and re.search(r"\d{1,2}[:：]\d{2}", raw):
             continue  # 避免宽松的时段解析截取未识别的钟点句，误判整日禁排
         win: dict | None = None
         # 复杂形态先行（批 6）：「工作日上午不排会」里的「上午…不排」同时命中
         # 基础形态——若基础先行会把工作日语义降级成"每天上午"，A/B 判定须在前
         m = _AVOID_WORKDAY_RE.search(raw)  # 形态 A：工作日 + 时段
-        if m and _gated(m):
+        if m and _gated(m, ex_range):
             lo, hi = _PERIOD_MINS[m.group(3)]
             win = {"workdays": True, "start_min": lo, "end_min": hi,
                    "rule": raw.strip()}
         if win is None:  # 形态 B：月末锚
             m = _AVOID_MONTHEND_RE.search(raw)
-            if m and _gated(m):
+            if m and _gated(m, ex_range):
                 lo, hi = _PERIOD_MINS.get(m.group(3), (0, 1440))
                 win = {"month_last_days": _MONTH_LAST_DAYS,
                        "start_min": lo, "end_min": hi, "rule": raw.strip()}
         if win is None:  # 基础形态：星期/时段 + 避让动词
             for m in _AVOID_RE.finditer(raw):  # 多处避让表达各自成窗
-                if not _gated(m):
+                if not _gated(m, ex_range):
                     continue
                 # 无时段词（带星期分支）= 全天
                 lo, hi = _PERIOD_MINS.get(m.group(2) or m.group(3), (0, 1440))
@@ -144,7 +194,7 @@ def parse_avoid_windows(rules: list[str]) -> list[dict]:
             paused = re.match(r"^\[仅在(\d{4}-\d{2}-\d{2})之后执行\]", raw)
             if paused:
                 win["pause_until"] = paused[1]
-            windows.append(win)
+            windows.extend(_carve_window(win, ex_range))
     _CACHE = (key, windows)
     return windows
 

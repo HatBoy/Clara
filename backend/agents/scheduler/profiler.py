@@ -122,27 +122,39 @@ def _clean_profile(p) -> dict:
     return out
 
 
-def _two_minute_hit(data: dict, philosophy_ids: list[str]) -> str | None:
-    """两分钟法则短路（批 4）：全部条目为新建且预估 ≤2 分钟、用户启用
-    two-minute 哲学 → 返回劝导文案（不排期不落库——立刻做完比排期更省事，
-    GTD 两分钟法则）。条目预估取 profile.est_minutes，缺省回落 duration。
-    返回 None = 不短路照常管道。"""
-    if "two-minute" not in philosophy_ids:
-        return None
-    entries = _raw_entries(data)
-    if not entries or any(e.get("task_id") or e.get("explicit_time") for e in entries):
-        return None  # 空/改既有任务排期不适用
-    for e in entries:
-        p = e.get("profile") if isinstance(e.get("profile"), dict) else {}
-        est = p.get("est_minutes") if is_int(p.get("est_minutes")) else e.get("duration")
-        if not (is_int(est) and 0 < est <= 2):
-            return None
+def _is_two_minute_entry(e: dict) -> bool:
+    """单条是否命中两分钟法则：新建、未明示时刻或未来日期，且预估 ≤2 分钟。"""
+    if e.get("task_id") or e.get("explicit_time"):
+        return False
+    # 明确带未来日期提示（如「明天回微信」「后天发快递」）属于未来预约，不按立刻做掉短路
+    hint = (e.get("date_hint") or "").strip() if isinstance(e.get("date_hint"), str) else ""
+    if hint and any(w in hint for w in ("明天", "明晚", "后天", "大后天", "下周", "周", "星期", "号", "日", "月")):
+        return False
+    if e.get("not_before"):
+        return False
+    p = e.get("profile") if isinstance(e.get("profile"), dict) else {}
+    est = p.get("est_minutes") if is_int(p.get("est_minutes")) else e.get("duration")
+    return bool(is_int(est) and 0 < est <= 2)
+
+
+def _format_two_minute_tip(entries: list[dict], philosophy_ids: list[str]) -> str:
     titles = "、".join(f"「{(e.get('title') or '').strip()[:30]}」"
                       for e in entries if isinstance(e.get("title"), str))
     if "deep-work" in philosophy_ids:
         return f"{titles}只需两分钟，留到下一个休息窗口处理，不打断当前工作。"
     return (f"{titles}这类两分钟内的小事不用排进日历——现在立刻做掉更省心，"
             "做完随时告诉我。")
+
+
+def _two_minute_hit(data: dict, philosophy_ids: list[str]) -> str | None:
+    """两分钟法则短路（批 4）：全部条目为新建且预估 ≤2 分钟（无未来日期限定）、
+    用户启用 two-minute 哲学 → 返回劝导文案（不排期不落库）。"""
+    if "two-minute" not in philosophy_ids:
+        return None
+    entries = _raw_entries(data)
+    if not entries or not all(_is_two_minute_entry(e) for e in entries):
+        return None
+    return _format_two_minute_tip(entries, philosophy_ids)
 
 
 def _raw_entries(data: dict) -> list[dict]:

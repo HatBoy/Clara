@@ -141,20 +141,16 @@ def _eff_duration(e: dict, philosophy: set[str]) -> int:
     return duration
 
 
-def pick_candidate(e: dict, *, now: datetime, philosophy: set, rainy: set,
-               busy_acc: list, ctx: dict, day_load: dict | None,
-               avoid: list | None, same_clock: bool,
-               user_will: bool = False) -> datetime | None:
-    """单条目约束组装（1/2/3/4/7/8）+ 多候选取首个过通勤闸（6）的槽。
-
-    2026-11-17 架构批 6：由 finder_node 内嵌闭包提升为具名模块函数——十约束
-    组装点显式可测（原闭包捕获 9 个外层变量，参数化后契约自明）。
-    user_will（2026-11-05 真机批）：条目钟点是用户原话（_from_user 降级），
-    午休/日预算/偏好避让按用户直落同口径豁免（照排草案待确认）——只有
-    busy 是硬边界（撞了走 conflict 问询，由调用方先行转换）。"""
+def pick_candidates(e: dict, *, now: datetime, philosophy: set, rainy: set,
+                    busy_acc: list, ctx: dict, day_load: dict | None,
+                    avoid: list | None, same_clock: bool,
+                    user_will: bool = False, limit: int = 3) -> list[datetime]:
+    """单条目约束组装 + 过滤通勤闸后返回至多 limit 个多样化候选槽。
+    当 deep-work 将时长抬升至 120m 但无可用 120m 块时，自动降级尝试真实时长，
+    避免平白丢弃 90m 可用空档。"""
     profile = e.get("profile") if isinstance(e.get("profile"), dict) else {}
-    duration = _eff_duration(e, philosophy)
-    # 约束 1/3：日期白名单（工作日限定为底、雨日从中剔除）
+    real_dur = e["duration"] or 60
+    eff_dur = _eff_duration(e, philosophy)
     horizon = {now.date() + timedelta(days=i) for i in range(8)}
     allowed = {d for d in horizon if d.weekday() < 5} \
         if (_needs_weekday(profile) and not user_will) else None
@@ -162,16 +158,10 @@ def pick_candidate(e: dict, *, now: datetime, philosophy: set, rainy: set,
             or "需要好天气" in (profile.get("env_deps") or []))
             and rainy & (allowed or horizon)):
         allowed = (allowed or horizon) - rainy
-    # 约束 2：就医上午闸（标题关键词 + 医疗类画像常识"上午"并入）；
-    # insisted（"坚持安排"）连本闸一并豁免——上午被 daily 系列切碎时
-    # 2h 医疗项在上午域永远零候选，重找仍 no_slot 死循环（2026-11-01
-    # 真机教训：insisted 后原样重复"回复坚持安排"文案）；豁免后引擎可
-    # 荐下午槽，adjudicator 附注仍会提醒就医建议上午
     morning = None if (user_will or e.get("_no_budget")) else _entry_morning_only(e)
-    # 约束 8：低能耗短任务垃圾时间锚定（午休末与日末前 60 分钟优先）
     anchors = None
     if (not user_will and profile.get("energy_drain") == "低"
-            and duration <= GARBAGE_DUR_MAX):
+            and eff_dur <= GARBAGE_DUR_MAX):
         anchors = [a for a in (ctx["lunch"][1] if ctx["lunch"] else None,
                                ctx["day_end_min"] - 60) if a is not None] or None
     elif (not user_will and profile.get("category") == "深度脑力"
@@ -179,30 +169,54 @@ def pick_candidate(e: dict, *, now: datetime, philosophy: set, rainy: set,
         energy = ctx.get("energy") or {}
         peak = (energy.get("peak") or {}).get("hour")
         if isinstance(peak, int) and energy.get("low"):
-            anchors = [peak * 60]  # 只偏好有独立峰谷证据的时段；硬约束仍优先。
-    # 约束 7 + 预算豁免（no_slot"坚持安排"的回落通路）
+            anchors = [peak * 60]
     budget = None if (user_will or e.get("_no_budget")) else ctx["day_budget"]
     from_raw = e.get("_from") or e.get("start") or e.get("not_before")
     start_from = datetime.fromisoformat(from_raw) if from_raw else now
     if start_from <= now:
         start_from = now
-    cands = candidate_slots(
-        start_from, duration, busy_acc,
-        day_start_min=ctx["day_start_min"], day_end_min=ctx["day_end_min"],
-        lunch=None if user_will else ctx["lunch"], morning_only=morning,
-        same_clock_first=same_clock,
-        day_load=dict(day_load) if (day_load is not None and not user_will) else None,
-        day_budget=budget, allowed_dates=allowed, anchor_mins=anchors,
-        avoid_windows=[w for w in avoid if w.get("hard")] if user_will else avoid, k=5)
-    # 约束 6：通勤前置（槽前 30 分钟须空闲——含同批已占与缓冲区）
     commute = _commute_needed(profile)
-    for s in cands:
-        if commute and any(
-                overlaps(s - timedelta(minutes=COMMUTE_MINUTES), s, b0, b1)
-                for b0, b1 in busy_acc):
-            continue
-        return s
-    return None
+
+    def _scan(dur: int) -> list[datetime]:
+        cands = candidate_slots(
+            start_from, dur, busy_acc,
+            day_start_min=ctx["day_start_min"], day_end_min=ctx["day_end_min"],
+            lunch=None if user_will else ctx["lunch"], morning_only=morning,
+            same_clock_first=same_clock,
+            day_load=dict(day_load) if (day_load is not None and not user_will) else None,
+            day_budget=budget, allowed_dates=allowed, anchor_mins=anchors,
+            avoid_windows=[w for w in avoid if w.get("hard")] if user_will else avoid,
+            k=max(8, limit * 3))
+        picked: list[datetime] = []
+        for s in cands:
+            if commute and any(
+                    overlaps(s - timedelta(minutes=COMMUTE_MINUTES), s, b0, b1)
+                    for b0, b1 in busy_acc):
+                continue
+            if not picked or all(
+                    s.date() != prev.date() or abs((s - prev).total_seconds()) >= 3600
+                    for prev in picked):
+                picked.append(s)
+                if len(picked) >= limit:
+                    break
+        return picked
+
+    picked = _scan(eff_dur)
+    if not picked and eff_dur > real_dur:
+        picked = _scan(real_dur)
+    return picked
+
+
+def pick_candidate(e: dict, *, now: datetime, philosophy: set, rainy: set,
+               busy_acc: list, ctx: dict, day_load: dict | None,
+               avoid: list | None, same_clock: bool,
+               user_will: bool = False) -> datetime | None:
+    """兼容出口：返回 pick_candidates 的首推槽。"""
+    picked = pick_candidates(
+        e, now=now, philosophy=philosophy, rainy=rainy,
+        busy_acc=busy_acc, ctx=ctx, day_load=day_load,
+        avoid=avoid, same_clock=same_clock, user_will=user_will, limit=1)
+    return picked[0] if picked else None
 
 
 def finder_node(state: SchedulerState) -> dict:
@@ -250,6 +264,7 @@ def finder_node(state: SchedulerState) -> dict:
                 e["_freq_blocked"] = True  # 剔出待排（下方循环跳过）
 
     slots_out: list[dict] = []  # 规格④ candidate_slots（Node4 裁决消费）
+    alt_slots_out: dict[str, list[str]] = {}
     clean: list[dict] = []
 
     # —— 用户明示钟点降级条目（_from_user，2026-11-05 真机批）：三重复核
@@ -306,35 +321,43 @@ def finder_node(state: SchedulerState) -> dict:
     for e in agent_entries:
         if e.get("_freq_blocked"):
             continue
-        slot = pick_candidate(e, now=now, philosophy=philosophy, rainy=rainy,
-                              busy_acc=busy_acc, ctx=ctx, day_load=day_load,
-                              avoid=avoid, same_clock=False,
-                              user_will=bool(e.get("_from_user")))
+        cands = pick_candidates(e, now=now, philosophy=philosophy, rainy=rainy,
+                                busy_acc=busy_acc, ctx=ctx, day_load=day_load,
+                                avoid=avoid, same_clock=False,
+                                user_will=bool(e.get("_from_user")), limit=3)
+        slot = cands[0] if cands else None
         if slot is None:
             raise_question("no_slot", [e])
             dropped.append(f"「{e['title']}」未来 7 天没有可用空档")
         else:
+            real_dur = e["duration"] or 60
             duration = _eff_duration(e, philosophy)
-            slots_out.append({"key": f"a{len(clean)}", "title": e["title"],
+            key = f"a{len(clean)}"
+            slots_out.append({"key": key, "title": e["title"],
                               "slot": slot.isoformat()})
+            if len(cands) > 1:
+                alt_slots_out[key] = [s.isoformat() for s in cands[1:]]
             entry = {"task_id": e["task_id"], "title": e["title"],
                      "start": slot.isoformat(), "duration": e["duration"]}
-            # profile 回传（2026-11-24 验收批修复，v1.0.0 起丢失的回归）：裁决器
-            # 四段软指引（精力/天气/通勤/组织，build_adjudicator_prompt 段裁剪）
-            # 依赖 entry["profile"]——主流程自 v1.0.0 起恒空致四段静默失效
-            # （conflict_queue 完整条目不受影响）。出壳由 _shell_entry 剥离，
-            # 九键契约零污染。
+            # profile 与豁免标透传（P1-1 修复：_from_user/_no_budget 供裁决器后验消费，
+            # _shell_entry 出口统一剥离，九键契约零污染）
             if isinstance(e.get("profile"), dict):
                 entry["profile"] = e["profile"]
+            if e.get("_from_user"):
+                entry["_from_user"] = True
+            if e.get("_no_budget"):
+                entry["_no_budget"] = True
             if _commute_needed(e.get("profile") if isinstance(e.get("profile"), dict) else {}):
                 # 通勤条目内部标记：裁决器出口在最终槽前插"路上"块随卡出
                 entry["_commute"] = COMMUTE_MINUTES
             clean.append(entry)
             busy_acc.append((slot, slot + timedelta(minutes=duration)))
-            bump_day_load(day_load, slot.date(), duration)
+            # 按真实任务时长扣减日工时预算，避免 deep-work 120m 抬升虚耗预算
+            bump_day_load(day_load, slot.date(), real_dur)
 
     logger.info("[scheduler] finder：十约束后 clean %d 条 / 候选槽 %d / 问询 %s / "
                 "丢弃 %d", len(clean), len(slots_out),
                 question["kind"] if question else "无", len(dropped))
-    return {"candidate_slots": slots_out, "clean": clean, "dropped": dropped,
+    return {"candidate_slots": slots_out, "alt_slots": alt_slots_out,
+            "clean": clean, "dropped": dropped,
             "question": question, "busy_acc": busy_acc, "day_load": day_load}
