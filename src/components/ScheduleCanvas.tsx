@@ -21,6 +21,7 @@ import {
   Clock,
   Coffee,
   Flag,
+  Inbox,
   NotebookPen,
   Repeat,
   Sparkles,
@@ -656,6 +657,27 @@ function ScheduleCanvas({
     () => ghosts?.filter((g) => g.dateOffset === viewedOffset) ?? [],
     [ghosts, viewedOffset],
   );
+  // 改期草案对应的原任务 id 集（Before→After 原卡虚线降淡对比）
+  const ghostReplacingIds = useMemo(
+    () => new Set((ghosts ?? []).map((g) => g.taskId).filter((id): id is string => !!id)),
+    [ghosts],
+  );
+  // 视口外 AI 草案提示（有草案但不在当前查看日/周内时，给出一键定位胶囊）
+  const offscreenGhost = useMemo(() => {
+    if (!ghosts || ghosts.length === 0) return null;
+    if (viewMode === "day") {
+      return ghosts.some((g) => g.dateOffset === viewedOffset) ? null : ghosts[0];
+    }
+    if (viewMode === "week") {
+      const ws = new Date(viewedDate);
+      ws.setDate(ws.getDate() - ((ws.getDay() + 6) % 7));
+      const startOff = epochDayOf(ws) - epochDayOf(new Date());
+      return ghosts.some((g) => g.dateOffset >= startOff && g.dateOffset < startOff + 7)
+        ? null
+        : ghosts[0];
+    }
+    return ghosts[0];
+  }, [ghosts, viewMode, viewedOffset, viewedDate]);
   const lanes = useMemo(
     () =>
       assignLanes([...(lunch ? [lunch] : []), ...dayTimeline, ...dayGhosts]),
@@ -1620,15 +1642,23 @@ function ScheduleCanvas({
             ? shiftMonth(1)
             : shiftDay(1),
       ),
-      // 搜索结果跳转（2026-11-06 搜索批）：切日视图并定位该日期（月视图点格
-      // 跳日同款口径）；ISO 由 SearchModal 传，画布常驻挂载订阅无竞态
+      // 搜索结果跳转（2026-11-06 搜索批）：切日视图、定位该日期并平滑滚到目标时刻
       onCanvasJump((iso) => {
-        setViewedDate(new Date(iso));
+        const dt = new Date(iso);
+        if (Number.isNaN(dt.getTime())) return;
+        setViewedDate(dt);
         setViewMode("day");
+        const targetHour = dt.getHours() + dt.getMinutes() / 60;
+        requestAnimationFrame(() => {
+          const el = scrollRef.current;
+          if (!el) return;
+          const yPos = Math.max(0, (targetHour - START) * HOUR_HEIGHT - el.clientHeight * 0.35);
+          el.scrollTo({ top: yPos, behavior: "smooth" });
+        });
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [viewMode]);
+  }, [viewMode, START]);
 
   // 日程卡片渲染（日/周/月视图共用）：重叠日程经泳道算法分列并排（按事件区宽度平分 + 2px 列缝），
   // 3 列起进入窄卡降级（隐藏项目 pill；周视图列窄恒降级），已过降淡；可拖动调整时间。
@@ -1670,7 +1700,7 @@ function ScheduleCanvas({
     return (
       <div
         key={event.id}
-        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
+        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
         style={{
           ...(opts.compact
             ? { top: opts.compact.top, height: opts.compact.height }
@@ -1894,6 +1924,26 @@ function ScheduleCanvas({
                   isPast: (endHour) => isPastOnDay(offset, endHour),
                 });
               })}
+              {(ghosts ?? [])
+                .filter((g) => g.dateOffset === offset)
+                .map((ghost, gi) => (
+                  <div
+                    key={`wghost-${offset}-${gi}`}
+                    className="timeline-event ghost week-ghost"
+                    style={{
+                      top: y(ghost.start),
+                      height: Math.max(24, y(ghost.end) - y(ghost.start)),
+                      left: 2,
+                      right: 2,
+                    }}
+                    title={`${ghost.title} · ${fmtTime(ghost.start)}（AI 草案）`}
+                  >
+                    <span className="timeline-ghost-title">{ghost.title}</span>
+                    <span className="timeline-ghost-meta">
+                      {fmtTime(ghost.start)} · {ghost.taskId ? "改期" : "草案"}
+                    </span>
+                  </div>
+                ))}
               {weekVirtualBlocks[i].map((b) => (
                 <div
                   key={b.key}
@@ -1979,7 +2029,7 @@ function ScheduleCanvas({
                 {cell.mark}
               </span>
             )}
-            {cell.events.map((event, idx) => {
+            {cell.events.slice(0, 4).map((event, idx) => {
               // 跨格拖动中：卡片 DOM 留源格（保 pointer capture，同周视图跨天技巧），
               // 由 dayShift 反解列/行偏移，按格宽/高 % 平移视觉跨格；同系列多实例只平移被拖实例
               const dayShift =
@@ -2004,6 +2054,9 @@ function ScheduleCanvas({
                 isPast: (endHour) => isPastOnDay(cell.offset, endHour),
               });
             })}
+            {cell.events.length > 4 && (
+              <span className="month-cell-more">+{cell.events.length - 4} 项</span>
+            )}
           </div>
         ))}
       </div>
@@ -2429,6 +2482,32 @@ function ScheduleCanvas({
           onJumpDate={jumpToDate}
           hours={{ start: START, end: END }}
         />
+        {offscreenGhost && (
+          <button
+            type="button"
+            className="schedule-ghost-jump"
+            onClick={() => {
+              const target = new Date();
+              target.setDate(target.getDate() + offscreenGhost.dateOffset);
+              setViewedDate(target);
+              setViewMode("day");
+              requestAnimationFrame(() => {
+                const el = scrollRef.current;
+                if (!el) return;
+                const yPos = Math.max(
+                  0,
+                  (offscreenGhost.start - START) * HOUR_HEIGHT - el.clientHeight * 0.35,
+                );
+                el.scrollTo({ top: yPos, behavior: "smooth" });
+              });
+            }}
+          >
+            <Sparkles size={13} strokeWidth={2} />
+            <span>
+              有 {ghosts?.length ?? 1} 条 AI 排期草案待预览（{offscreenGhost.title.slice(0, 12)} · {fmtTime(offscreenGhost.start)}）· 点击定位
+            </span>
+          </button>
+        )}
       </header>
 
       <div
@@ -2561,7 +2640,7 @@ function ScheduleCanvas({
                   >
                     <span className="timeline-ghost-title">{ghost.title}</span>
                     <span className="timeline-ghost-meta">
-                      {fmtTime(ghost.start)} · AI 草案
+                      {fmtTime(ghost.start)} · {ghost.taskId ? "AI 改期草案" : "AI 草案"}
                     </span>
                   </div>
                 );
@@ -3098,6 +3177,24 @@ function ScheduleCanvas({
                 onClick={applyDetailWhen}
               >
                 <CalendarSync size={14} strokeWidth={2} />
+              </button>
+            )}
+            {!detailTask.recurrence && (
+              <button
+                type="button"
+                className="inbox-todo-icon"
+                aria-label="退回收件箱"
+                title="取消排期并退回收件箱"
+                onClick={() => {
+                  onUpdateTask(detailTask.id, {
+                    start: undefined,
+                    end: undefined,
+                    dateOffset: undefined,
+                  });
+                  setDetail(null);
+                }}
+              >
+                <Inbox size={14} strokeWidth={2} />
               </button>
             )}
             {/* 删除日程：二次确认气泡（任务已删草稿无意义，确认后不走 closeDetail 提交路径）；

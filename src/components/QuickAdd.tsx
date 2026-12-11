@@ -11,9 +11,11 @@ import {
   CalendarRange,
   CloudSun,
   CornerDownLeft,
+  Flag,
   Plus,
   Repeat,
   Sunrise,
+  Timer,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import type { Project } from "../data/tasks";
@@ -37,24 +39,43 @@ const WHEN_OPTIONS: { label: string; Icon: LucideIcon }[] = [
   { label: "每月", Icon: CalendarClock },
 ];
 
-// 弹层选项统一形状：项目（色点）或时间（图标）
+const DURATION_OPTIONS: { label: string; Icon: LucideIcon }[] = [
+  { label: "15m", Icon: Timer },
+  { label: "30m", Icon: Timer },
+  { label: "45m", Icon: Timer },
+  { label: "1h", Icon: Timer },
+  { label: "2h", Icon: Timer },
+];
+
+const PRIORITY_OPTIONS: { label: string; color: string; Icon: LucideIcon }[] = [
+  { label: "高", color: "var(--danger)", Icon: Flag },
+  { label: "中", color: "var(--orange)", Icon: Flag },
+  { label: "低", color: "var(--green)", Icon: Flag },
+];
+
+// 弹层选项统一形状：项目（色点）或时间/耗时/优先级（图标）
 type Option = { label: string; color?: string; Icon?: LucideIcon };
 
-// 光标所在的触发 token（# / @ 打字中即可用，不依赖解析成功——"@明" 未成完整文法
-// 也要弹面板）：从光标向前找最近空白，若该段起点是 #/@ 且位于串首/空白后即激活
+// 光标所在的触发 token（# / @ / ~ / ! 打字中即可用）：从光标向前找最近空白，若该段起点位于串首/空白后即激活
 function activeTrigger(
   text: string,
   caret: number,
-): { kind: "#" | "@"; start: number; end: number; query: string } | null {
+): { kind: "#" | "@" | "~" | "!"; start: number; end: number; query: string } | null {
   if (caret <= 0) return null;
-  const m = text.slice(0, caret).match(/([#@])(\S*)$/);
+  const m = text.slice(0, caret).match(/([#@~!！])(\S*)$/);
   if (!m || m.index === undefined) return null;
   const start = m.index;
   if (start > 0 && !/\s/.test(text[start - 1])) return null;
   const after = text.slice(start + 1);
   const endRel = after.search(/\s/);
   const end = start + 1 + (endRel === -1 ? after.length : endRel);
-  return { kind: m[1] as "#" | "@", start, end, query: text.slice(start + 1, end) };
+  const rawKind = m[1] === "！" ? "!" : m[1];
+  return {
+    kind: rawKind as "#" | "@" | "~" | "!",
+    start,
+    end,
+    query: text.slice(start + 1, end),
+  };
 }
 
 // @ 查询的尾部钟点段（如 "明天9:00" → "9:00"）：补全替换日期段时保留已输入的钟点
@@ -99,7 +120,7 @@ export default function QuickAdd({
   ]);
   const trigger = useMemo(() => activeTrigger(text, caret), [text, caret]);
 
-  // 弹层选项：# → 项目名 substring 过滤；@ → 剥掉尾部钟点段后与固定选项 label 做 includes
+  // 弹层选项：# → 项目；~ → 耗时快捷档；! → 优先级；@ → 日期周期
   const options = useMemo<Option[]>(() => {
     if (!trigger) return [];
     if (trigger.kind === "#") {
@@ -107,6 +128,14 @@ export default function QuickAdd({
       return projects
         .filter((p) => p.name.toLowerCase().includes(q))
         .map((p) => ({ label: p.name, color: p.color }));
+    }
+    if (trigger.kind === "~") {
+      const q = trigger.query.toLowerCase();
+      return DURATION_OPTIONS.filter((o) => o.label.includes(q));
+    }
+    if (trigger.kind === "!") {
+      const q = trigger.query.trim();
+      return PRIORITY_OPTIONS.filter((o) => !q || o.label.includes(q));
     }
     const dateQuery = trigger.query.slice(0, trigger.query.length - timeSuffixOf(trigger.query).length);
     return WHEN_OPTIONS.filter((o) => o.label.includes(dateQuery)).map((o) => ({
@@ -137,7 +166,11 @@ export default function QuickAdd({
     const token =
       trigger.kind === "#"
         ? `#${opt.label} `
-        : `@${opt.label}${timeSuffixOf(trigger.query)}`;
+        : trigger.kind === "~"
+          ? `~${opt.label} `
+          : trigger.kind === "!"
+            ? `!${opt.label} `
+            : `@${opt.label}${timeSuffixOf(trigger.query)}`;
     const next = text.slice(0, trigger.start) + token + text.slice(trigger.end);
     const nextCaret = trigger.start + token.length;
     setText(next);
@@ -146,10 +179,17 @@ export default function QuickAdd({
     requestAnimationFrame(() => inputRef.current?.setSelectionRange(nextCaret, nextCaret));
   };
 
-  // Enter 的补全判定：补全核心（不含 # 的尾随空格）与当前 token 文本一致 = 已完整，
-  // 此时 Enter 应提交而非重复补全（#Alpha Launch / @明天9:00 已完整时直接回车建任务）
+  // Enter 的补全判定：补全核心（不含尾随空格）与当前 token 文本一致 = 已完整，
+  // 此时 Enter 应提交而非重复补全
   const completionCore = (label: string) =>
-    trigger && (trigger.kind === "#" ? `#${label}` : `@${label}${timeSuffixOf(trigger.query)}`);
+    trigger &&
+    (trigger.kind === "#"
+      ? `#${label}`
+      : trigger.kind === "~"
+        ? `~${label}`
+        : trigger.kind === "!"
+          ? `!${label}`
+          : `@${label}${timeSuffixOf(trigger.query)}`);
 
   const flashInvalid = () => {
     setInvalid(true);
@@ -239,7 +279,7 @@ export default function QuickAdd({
           ref={inputRef}
           className="quick-add-input"
           value={text}
-          placeholder="添加日程，或输入指令（#项目 ~耗时 @时间，如：看书 #阅读 ~2h @明天9:00）..."
+          placeholder="添加日程，或输入指令（#项目 ~耗时 @时间 !高/中/低，如：看书 #阅读 ~1h @明天9:00 !高）..."
           spellCheck={false}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
@@ -278,6 +318,14 @@ export default function QuickAdd({
           </div>
         )}
       </div>
+      {parsed.title.length >= TITLE_MAX_LEN - 6 && (
+        <span
+          className={`quick-add-len${parsed.title.length > TITLE_MAX_LEN ? " over" : ""}`}
+          title={`标题最多 ${TITLE_MAX_LEN} 字`}
+        >
+          {parsed.title.length}/{TITLE_MAX_LEN}
+        </span>
+      )}
       <span className="schedule-enter-pill">
         <CornerDownLeft size={11} strokeWidth={2} />
         Enter

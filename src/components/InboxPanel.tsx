@@ -36,7 +36,8 @@ import {
   durationText,
 } from "../data/tasks";
 import { TODO_MIME } from "../lib/dnd";
-import { fetchEstimateHint, manualPickToRelative } from "../lib/api";
+import { fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
+import { dispatchCanvasJump } from "../lib/shortcuts";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
 import WhenPicker, { WhenTimePicker } from "./WhenPicker";
@@ -48,7 +49,9 @@ type EditDraft = Pick<Task, "minutes" | "duration" | "priority" | "recurrence">;
 // 耗时快捷档（编辑区胶囊）：点击同写 minutes + duration 展示文本（durationText 统一口径）
 // export 供对话框草案卡编辑区同款消费（2026-10-26 草案卡改版）
 export const DURATION_PRESETS = [
+  { minutes: 15, label: "15m", duration: durationText(15) },
   { minutes: 30, label: "30m", duration: durationText(30) },
+  { minutes: 45, label: "45m", duration: durationText(45) },
   { minutes: 60, label: "1h", duration: durationText(60) },
   { minutes: 120, label: "2h", duration: durationText(120) },
 ] as const;
@@ -133,9 +136,8 @@ function InboxPanel({
   onUpdateTask: (taskId: string, patch: Partial<Task>) => void;
   // 删除待办
   onDeleteTask: (taskId: string) => void;
-  // 一键智能安排（统一排期引擎，纯规则直落）：失败抛错（err.detail 文案可直显），
-  // 面板 catch 提示；多任务批量排期不走按钮——对日程助手说"把所有待办排期"
-  onAutoSchedule: (taskId: string) => Promise<void>;
+  // 一键智能安排（统一排期引擎，纯规则直落）：返回排期后的任务供精准提示与定位
+  onAutoSchedule: (taskId: string) => Promise<Task | void>;
   // 手动选时间排期（2026-10-24）：编辑区「安排时间」行提交，与拖拽同一写回链路
   onScheduleChange: (
     taskId: string,
@@ -156,6 +158,10 @@ function InboxPanel({
   loadError?: string | null;
   onRetry?: () => void;
 }) {
+  // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务
+  const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
+  const [schedToast, setSchedToast] = useState<{ text: string; iso: string } | null>(null);
+  const schedToastTimerRef = useRef<number | null>(null);
   // 头部开关（默认关）：inbox=只看未归属项目的，project=只看未排期的；
   // project 模式受控化（2026-11-10 项目筛选联动）——App 传入 projectToggleOn 时
   // 开关值走 App 态（打开同步触发中栏日历过滤），本地 state 仅 inbox 模式使用
@@ -228,8 +234,18 @@ function InboxPanel({
     if (autoId !== null) return;
     setAutoId(todo.id);
     try {
-      await onAutoSchedule(todo.id);
-      showNotice(`已安排「${todo.title}」`);
+      const result = await onAutoSchedule(todo.id);
+      if (result && isScheduled(result)) {
+        const iso = scheduleToISO(result.dateOffset, result.start);
+        setSchedToast({
+          text: `已排入 ${scheduleText(result)}`,
+          iso,
+        });
+        if (schedToastTimerRef.current) window.clearTimeout(schedToastTimerRef.current);
+        schedToastTimerRef.current = window.setTimeout(() => setSchedToast(null), 6000);
+      } else {
+        showNotice(`已安排「${todo.title}」`);
+      }
     } catch (e) {
       showNotice(errDetail(e, "智能安排失败，请稍后重试"), true);
     } finally {
@@ -517,6 +533,11 @@ function InboxPanel({
         (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
       );
   }
+  if (quickFilter === "high") {
+    list = list.filter((t) => t.priority === "high");
+  } else if (quickFilter === "short") {
+    list = list.filter((t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30);
+  }
 
   const filteredEmpty =
     mode === "inbox" &&
@@ -586,6 +607,39 @@ function InboxPanel({
       </header>
 
       <div className="inbox-main">
+        <div className="inbox-quick-filters" role="group" aria-label="快捷筛选">
+          {(
+            [
+              ["all", "全部"],
+              ["high", "高优"],
+              ["short", "≤30m"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`inbox-filter-pill${quickFilter === id ? " active" : ""}`}
+              onClick={() => setQuickFilter(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {schedToast && (
+          <div className="inbox-sched-toast" role="status">
+            <span>{schedToast.text}</span>
+            <button
+              type="button"
+              className="inbox-sched-toast-btn"
+              onClick={() => {
+                dispatchCanvasJump(schedToast.iso);
+                setSchedToast(null);
+              }}
+            >
+              定位
+            </button>
+          </div>
+        )}
         <div className="inbox-list">
           {loadError ? (
             <EmptyState

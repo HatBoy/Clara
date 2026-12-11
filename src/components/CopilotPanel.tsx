@@ -1,7 +1,7 @@
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { ArrowUp, Check, ChevronDown, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Square, Timer, Trash2, X } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -854,10 +854,21 @@ function CopilotPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
-  // 消息流自动滚底（新消息与发送指示都跟随；单面板低频，用户上翻被打断可接受）
+  // 智能吸底滚动：仅当用户位于底部附近（<90px）时跟随新消息，向上翻阅历史不被打断
+  const stickBottomRef = useRef(true);
   useEffect(() => {
     const el = feedRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    if (!el) return;
+    const onScroll = () => {
+      stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    const el = feedRef.current;
+    if (el && stickBottomRef.current) el.scrollTop = el.scrollHeight;
   }, [messages, sending]);
 
   // —— 本地指令（2026-10-21）：联想面板保证输入正确，sendText 只认全等执行 ——
@@ -1321,15 +1332,27 @@ function CopilotPanel({
               if (e.key === "Enter" && !composing) send();
             }}
           />
-          <button
-            type="button"
-            className="copilot-send"
-            aria-label="发送"
-            disabled={!input.trim() || sending || !aiEnabled}
-            onClick={send}
-          >
-            <ArrowUp size={15} strokeWidth={2} className="copilot-send-icon" />
-          </button>
+          {sending ? (
+            <button
+              type="button"
+              className="copilot-send stopping"
+              aria-label="停止生成"
+              title="停止生成"
+              onClick={() => runCommand("/stop")}
+            >
+              <Square size={12} strokeWidth={2.5} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="copilot-send"
+              aria-label="发送"
+              disabled={!input.trim() || !aiEnabled}
+              onClick={send}
+            >
+              <ArrowUp size={15} strokeWidth={2} className="copilot-send-icon" />
+            </button>
+          )}
         </div>
       </footer>
     </section>

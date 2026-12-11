@@ -62,38 +62,53 @@ export function WhenTimeColumns({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
-    <div className="inbox-todo-when-time-cols">
-      <div className="inbox-todo-when-time-col" ref={hourColRef}>
-        {Array.from({ length: 24 }, (_, h) => {
-          const hh = String(h).padStart(2, "0");
-          return (
-            <button
-              key={h}
-              type="button"
-              className={`inbox-todo-when-time-item${hour === hh ? " on" : ""}`}
-              disabled={disabled}
-              onClick={() => onPick(hh, minute || "00")}
-            >
-              {hh}
-            </button>
-          );
-        })}
+    <div className="inbox-todo-when-time-wrap">
+      <div className="inbox-todo-when-quarters" role="group" aria-label="快捷分钟">
+        {(["00", "15", "30", "45"] as const).map((q) => (
+          <button
+            key={q}
+            type="button"
+            className={`inbox-todo-when-quarter${minute === q ? " on" : ""}`}
+            disabled={disabled}
+            onClick={() => onPick(hour || "09", q)}
+          >
+            :{q}
+          </button>
+        ))}
       </div>
-      <div className="inbox-todo-when-time-col" ref={minColRef}>
-        {Array.from({ length: 60 }, (_, m) => {
-          const mm = String(m).padStart(2, "0");
-          return (
-            <button
-              key={m}
-              type="button"
-              className={`inbox-todo-when-time-item${minute === mm ? " on" : ""}`}
-              disabled={disabled}
-              onClick={() => onPick(hour || "09", mm)}
-            >
-              {mm}
-            </button>
-          );
-        })}
+      <div className="inbox-todo-when-time-cols">
+        <div className="inbox-todo-when-time-col" ref={hourColRef}>
+          {Array.from({ length: 24 }, (_, h) => {
+            const hh = String(h).padStart(2, "0");
+            return (
+              <button
+                key={h}
+                type="button"
+                className={`inbox-todo-when-time-item${hour === hh ? " on" : ""}`}
+                disabled={disabled}
+                onClick={() => onPick(hh, minute || "00")}
+              >
+                {hh}
+              </button>
+            );
+          })}
+        </div>
+        <div className="inbox-todo-when-time-col" ref={minColRef}>
+          {Array.from({ length: 60 }, (_, m) => {
+            const mm = String(m).padStart(2, "0");
+            return (
+              <button
+                key={m}
+                type="button"
+                className={`inbox-todo-when-time-item${minute === mm ? " on" : ""}`}
+                disabled={disabled}
+                onClick={() => onPick(hour || "09", mm)}
+              >
+                {mm}
+              </button>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

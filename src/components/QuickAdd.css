@@ -58,6 +58,24 @@
   color: var(--orange);
 }
 
+.quick-add-tok-priority {
+  color: var(--accent-deep);
+  background: var(--accent-softer);
+  border-radius: 4px;
+}
+
+.quick-add-len {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.quick-add-len.over {
+  color: var(--danger);
+  font-weight: 600;
+}
+
 /* 弹层：输入框正下方气泡，z-index 40 对齐 ConfirmPopover 阶梯（压过详情浮层 30）；
    毛玻璃改版：叶子弹层直接挂 frost（无 fixed 后代），锚定 .quick-add-wrap 不受影响 */
 .quick-add-pop {

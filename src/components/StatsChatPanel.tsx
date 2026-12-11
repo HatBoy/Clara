@@ -11,7 +11,7 @@
 // UI 与日程助手（CopilotPanel）同规格统一：面板底/header/feed/气泡/一体胶囊
 // 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact /review（联想弹层）。
 import { memo, useEffect, useRef, useState } from "react";
-import { ArrowUp, MessageCircle, PanelRightClose } from "lucide-react";
+import { ArrowUp, MessageCircle, PanelRightClose, Square } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -73,6 +73,10 @@ function StatsChatPanel({
     null,
   );
   const [factSaving, setFactSaving] = useState(false);
+  const [cmdIdx, setCmdIdx] = useState(0);
+  const [cmdDismissed, setCmdDismissed] = useState(false);
+  const feedRef = useRef<HTMLDivElement>(null);
+  const stickBottomRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -94,9 +98,21 @@ function StatsChatPanel({
     };
   }, []);
 
-  // 自动滚动到底部
+  // 智能吸底滚动：向上翻阅历史不被新消息强行拽回底部
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    const el = feedRef.current;
+    if (!el) return;
+    const onScroll = () => {
+      stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
+    };
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, []);
+
+  useEffect(() => {
+    if (stickBottomRef.current) {
+      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages, pendingFacts]);
 
   const updateLast = (content: string) => {
@@ -126,7 +142,7 @@ function StatsChatPanel({
         {
           role: "assistant",
           content:
-            "统计问答不保留历史记录（每轮仅携带最近几条对话），无需压缩。",
+            "统计对话已持久化并支持多端同步，每轮问答仅携带最近 6 条上下文，无需手动压缩。",
         },
       ]);
     } else if (name === "/review") {
@@ -293,17 +309,43 @@ function StatsChatPanel({
     ]);
   };
 
+  // 斜杠命令联想（输入以 / 开头时过滤）
+  const cmdMatches =
+    input.startsWith("/") && !cmdDismissed
+      ? COMMANDS.filter((c) => c.name.startsWith(input.trim()) || !input.trim())
+      : [];
+  const activeCmdIdx = Math.min(cmdIdx, Math.max(0, cmdMatches.length - 1));
+
   const handleKeyDown = (e: React.KeyboardEvent) => {
+    if (e.nativeEvent.isComposing) return;
+    if (cmdMatches.length > 0) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        setCmdDismissed(true);
+        return;
+      }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setCmdIdx((i) => (i + 1) % cmdMatches.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setCmdIdx((i) => (i - 1 + cmdMatches.length) % cmdMatches.length);
+        return;
+      }
+      if (e.key === "Enter" && !e.shiftKey) {
+        e.preventDefault();
+        runCommand(cmdMatches[activeCmdIdx].name);
+        return;
+      }
+    }
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
+      stickBottomRef.current = true;
       handleSend();
     }
   };
-
-  // 斜杠命令联想（输入以 / 开头时过滤）
-  const cmdMatches = input.startsWith("/")
-    ? COMMANDS.filter((c) => c.name.startsWith(input.trim()) || !input.trim())
-    : [];
 
   const streaming =
     isStreaming && messages[messages.length - 1]?.role === "assistant";
@@ -333,7 +375,7 @@ function StatsChatPanel({
         </div>
       </header>
 
-      <div className="stats-chat-feed">
+      <div className="stats-chat-feed" ref={feedRef}>
         {messages.map((msg, i) => {
           const isLastStreaming = i === messages.length - 1 && streaming;
           return (
@@ -411,11 +453,12 @@ function StatsChatPanel({
       <footer className="stats-chat-footer">
         {cmdMatches.length > 0 && (
           <div className="stats-cmd-pop">
-            {cmdMatches.map((c) => (
+            {cmdMatches.map((c, idx) => (
               <button
                 key={c.name}
                 type="button"
-                className="stats-cmd-item"
+                className={`stats-cmd-item${idx === activeCmdIdx ? " active" : ""}`}
+                onMouseEnter={() => setCmdIdx(idx)}
                 onClick={() => runCommand(c.name)}
               >
                 <span className="stats-cmd-name">{c.name}</span>
@@ -433,19 +476,38 @@ function StatsChatPanel({
                 : `问我关于近 ${days} 天数据的问题…（/ 查看命令）`
             }
             value={input}
-            onChange={(e) => setInput(e.target.value)}
+            onChange={(e) => {
+              setInput(e.target.value);
+              setCmdIdx(0);
+              setCmdDismissed(false);
+            }}
             onKeyDown={handleKeyDown}
             rows={1}
           />
-          <button
-            type="button"
-            className="stats-send"
-            aria-label="发送"
-            disabled={!input.trim() || isStreaming}
-            onClick={handleSend}
-          >
-            <ArrowUp size={15} strokeWidth={2} className="stats-send-icon" />
-          </button>
+          {isStreaming ? (
+            <button
+              type="button"
+              className="stats-send stopping"
+              aria-label="停止生成"
+              title="停止生成"
+              onClick={() => abortRef.current?.abort()}
+            >
+              <Square size={12} strokeWidth={2.5} fill="currentColor" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="stats-send"
+              aria-label="发送"
+              disabled={!input.trim()}
+              onClick={() => {
+                stickBottomRef.current = true;
+                void handleSend();
+              }}
+            >
+              <ArrowUp size={15} strokeWidth={2} className="stats-send-icon" />
+            </button>
+          )}
         </div>
       </footer>
     </div>

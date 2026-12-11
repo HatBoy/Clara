@@ -530,3 +530,20 @@
 .stats-send:disabled .stats-send-icon {
   color: var(--text-muted);
 }
+
+/* —— Batch 3 UI/UX 精修（流式停止按钮与统计斜杠命令激活态） —— */
+.copilot-send.stopping,
+.stats-send.stopping {
+  background: var(--danger);
+  color: #fff;
+}
+
+.copilot-send.stopping:hover,
+.stats-send.stopping:hover {
+  opacity: 0.9;
+}
+
+.stats-cmd-item.active {
+  background: var(--grid-line);
+  color: var(--accent-deep);
+}

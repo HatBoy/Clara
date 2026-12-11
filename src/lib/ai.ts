@@ -340,6 +340,7 @@ export type GhostBlock = {
   start: number; // 小时小数
   end: number; // start + duration/60（可越 24 = 跨天，画布自然裁剪）
   title: string;
+  taskId?: string | null; // 改期草案对应的原任务 id（Before→After 原卡降淡对比用）
 };
 
 export function draftToGhost(item: DraftPlanItem): GhostBlock {
@@ -351,5 +352,6 @@ export function draftToGhost(item: DraftPlanItem): GhostBlock {
     start: hour,
     end: hour + item.duration / 60,
     title: item.title,
+    taskId: item.task_id ?? null,
   };
 }

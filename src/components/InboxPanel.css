@@ -1318,3 +1318,121 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 .inbox-est-hint button:hover {
   background: var(--accent-softer);
 }
+
+/* —— Batch 3 UI/UX 精修（WhenPicker 整刻钟快捷栏 + 收件箱快筛胶囊） —— */
+.inbox-todo-when-time-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.inbox-todo-when-quarters {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+
+.inbox-todo-when-quarter {
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.inbox-todo-when-quarter:hover:not(:disabled) {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.inbox-todo-when-quarter.on {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-weight: 600;
+}
+
+.inbox-todo-when-quarter:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.inbox-todo-when-quarter:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.inbox-quick-filters {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 16px 8px;
+  flex-wrap: wrap;
+}
+
+.inbox-filter-pill {
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.inbox-filter-pill:hover {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.inbox-filter-pill.active {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-weight: 500;
+}
+
+.inbox-filter-pill:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.inbox-sched-toast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 16px 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--accent-border);
+  border-radius: 8px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-size: 12px;
+}
+
+.inbox-sched-toast-btn {
+  border: none;
+  background: transparent;
+  color: var(--accent-deep);
+  font-size: 12px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  text-decoration: underline;
+  flex-shrink: 0;
+}
+
+.inbox-sched-toast-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
+}

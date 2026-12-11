@@ -2198,3 +2198,53 @@
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
+
+/* —— Batch 3 UI/UX 精修（幽灵对照 / 视口外草案定位 / 月视图溢出提示） —— */
+.timeline-event.card.ghost-replacing {
+  opacity: 0.48;
+  border-style: dashed;
+}
+
+.timeline-event.ghost.week-ghost {
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+.schedule-ghost-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-size: 12px;
+  font-weight: 500;
+  font-family: inherit;
+  cursor: pointer;
+  align-self: flex-start;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.schedule-ghost-jump:hover {
+  background: var(--accent-soft);
+}
+
+.schedule-ghost-jump:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.month-cell-more {
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  bottom: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--accent-deep);
+  line-height: 16px;
+  pointer-events: none;
+}

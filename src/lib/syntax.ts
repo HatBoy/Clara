@@ -6,7 +6,7 @@
 // 绝不猜测意图——只有耗时没有 @ 的输入落收件箱，排期交给用户拖拽。
 // 用户定稿的语义决策（2026-09-14）：日期无钟点默认 09:00；未知 # 项目名（1..20 字）
 // 回车提交时顺手创建该项目；已排期任务创建后由调用方跳转查看该日。
-import type { Recurrence } from "../data/tasks";
+import type { Recurrence, Task } from "../data/tasks";
 import { PROJECT_NAME_MAX_LEN } from "../data/tasks";
 
 // 时间轴区间默认值（parseInput 的 hours 参数缺省时使用；实际值由设置驱动，
@@ -22,7 +22,7 @@ const DEFAULT_HOUR = 9;
 export type SyntaxToken = {
   start: number;
   end: number;
-  kind: "project" | "duration" | "when";
+  kind: "project" | "duration" | "when" | "priority";
 };
 
 // 解析产物：title = 已消费 token 剥离 + 空白折叠；同类多个 token 后者胜（更近的
@@ -35,6 +35,8 @@ export type ParsedInput = {
   newProject?: string;
   /** ~ 耗时（分钟，1..1440） */
   minutes?: number;
+  /** ! 优先级（!高/!中/!低 或 !1/!2/!3） */
+  priority?: Task["priority"];
   /** 以下三字段置位 = 已排期（@日期 或 @周期 都算；周期锚今天） */
   dateOffset?: number;
   /** 钟点（小时小数），显式或默认 9 */
@@ -202,6 +204,14 @@ function parseDuration(body: string): number | null {
   return null;
 }
 
+// ! 优先级：!高/!1 → high，!中/!2 → medium，!低/!3 → low
+function parsePriority(body: string): Task["priority"] | null {
+  if (body === "高" || body === "1" || body === "high") return "high";
+  if (body === "中" || body === "2" || body === "medium") return "medium";
+  if (body === "低" || body === "3" || body === "low") return "low";
+  return null;
+}
+
 // # 后按已有项目名做最长前缀匹配（前缀重叠时长名胜，如 "Alpha" 与 "Alpha Launch"）
 function matchProjectName(after: string, names: string[]): string | undefined {
   let best: string | undefined;
@@ -244,13 +254,22 @@ export function parseInput(
   while (i < text.length) {
     const ch = text[i];
     const atTokenStart = i === 0 || /\s/.test(text[i - 1]);
-    if (!atTokenStart || (ch !== "#" && ch !== "~" && ch !== "@")) {
+    if (!atTokenStart || (ch !== "#" && ch !== "~" && ch !== "@" && ch !== "!" && ch !== "！")) {
       i++;
       continue;
     }
     const after = text.slice(i + 1);
     const body = after.match(/^\S+/)?.[0] ?? "";
-    if (ch === "#") {
+    if (ch === "!" || ch === "！") {
+      const prio = parsePriority(body.toLowerCase());
+      if (prio) {
+        out.tokens.push({ start: i, end: i + 1 + body.length, kind: "priority" });
+        out.priority = prio;
+        skipToken(i, i + 1 + body.length);
+        i += 1 + body.length;
+        continue;
+      }
+    } else if (ch === "#") {
       const name = matchProjectName(after, names);
       if (name) {
         out.tokens.push({ start: i, end: i + 1 + name.length, kind: "project" });

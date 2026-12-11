@@ -38,6 +38,23 @@ const SLOT_GROUPS: { key: string; label: string }[] = [
   { key: "other", label: "其他" },
 ];
 
+// 将 structured_anchor 翻译为可读中文窗描述（如「周五 12:00–18:00」）
+const WEEK_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
+const fmtMin = (m: number) =>
+  `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+function describeAnchor(anchor: Record<string, unknown> | null | undefined): string {
+  if (!anchor) return "硬约束";
+  const lo = typeof anchor.start_min === "number" ? anchor.start_min : 0;
+  const hi = typeof anchor.end_min === "number" ? anchor.end_min : 1440;
+  const span = lo === 0 && hi >= 1440 ? "全天" : `${fmtMin(lo)}–${fmtMin(hi)}`;
+  if (anchor.workdays) return `硬约束 · 工作日 ${span}`;
+  if (typeof anchor.month_last_days === "number")
+    return `硬约束 · 月末${anchor.month_last_days}天 ${span}`;
+  if (typeof anchor.weekday === "number" && anchor.weekday >= 0 && anchor.weekday <= 6)
+    return `硬约束 · ${WEEK_CN[anchor.weekday]} ${span}`;
+  return `硬约束 · 每日 ${span}`;
+}
+
 // 置信分级（三档）：法则 = 用户明示（user_manual/chat 源）；验证 = 0.6-0.8
 // （行为反复印证自动升档）；推测 = 单次归纳软参考
 function tierOf(r: AiMemoryRule): { key: string; label: string } {
@@ -371,6 +388,14 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                         }
                       />
                       <div className="mem-ops">
+                        {r.source !== "user_manual" && (
+                          <span
+                            className="mem-evidence"
+                            style={{ alignSelf: "center", marginRight: 4 }}
+                          >
+                            保存后锁定为手动法则
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="mem-icon-btn"
@@ -404,9 +429,9 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                         {r.structured_anchor && (
                           <span
                             className="mem-anchor"
-                            title="该规则已解析为避让窗，排期引擎硬性避让"
+                            title="该规则已解析为结构化避让窗，排期引擎硬性避让"
                           >
-                            硬约束
+                            {describeAnchor(r.structured_anchor)}
                           </span>
                         )}
                         <span className={`mem-source ${r.source}`}>
@@ -421,9 +446,20 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                           title={`置信度 ${Math.round(r.confidence * 100)}%${r.observation_count > 0 ? ` · 已印证 ${r.observation_count} 次` : ""}`}
                         >
                           {tierOf(r).label}
+                          {r.source === "ai_reflect" && r.confidence < 0.8
+                            ? ` ${Math.min(3, r.observation_count)}/3`
+                            : ""}
                         </span>
                       </div>
                       <div className="mem-ops">
+                        {r.source !== "user_manual" && (
+                          <span
+                            className="mem-evidence"
+                            style={{ alignSelf: "center", marginRight: 4 }}
+                          >
+                            保存后锁定为手动法则
+                          </span>
+                        )}
                         <button
                           type="button"
                           className="mem-icon-btn"

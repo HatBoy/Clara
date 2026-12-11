@@ -351,6 +351,7 @@ function ReportsPanel({
   style?: React.CSSProperties;
 }) {
   const [summary, setSummary] = useState<StatsSummary | null>(null);
+  const [heatmapMode, setHeatmapMode] = useState<"done" | "defer">("done");
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarySeq, setSummarySeq] = useState(0);
   const [insight, setInsight] = useState<string | null>(null);
@@ -732,10 +733,30 @@ function ReportsPanel({
               </section>
               {habits && (
                 <section className="report-card report-habits">
-                  <span className="report-card-title">
-                    <Flame size={13} strokeWidth={2} className="report-title-ico" />
-                    习惯分析
-                  </span>
+                  <div className="report-card-head">
+                    <span className="report-card-title">
+                      <Flame size={13} strokeWidth={2} className="report-title-ico" />
+                      习惯分析
+                    </span>
+                    {habits.heatmap_done && habits.heatmap_defer && (
+                      <div className="report-hm-toggle" role="group" aria-label="热力图维度">
+                        <button
+                          type="button"
+                          className={`report-hm-btn${heatmapMode === "done" ? " on" : ""}`}
+                          onClick={() => setHeatmapMode("done")}
+                        >
+                          完成分布
+                        </button>
+                        <button
+                          type="button"
+                          className={`report-hm-btn${heatmapMode === "defer" ? " on" : ""}`}
+                          onClick={() => setHeatmapMode("defer")}
+                        >
+                          推迟热点
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="report-habits-body">
                     <div className="report-habit-chips">
                       {habits.best_slot && (
@@ -763,8 +784,15 @@ function ReportsPanel({
                         <span className="report-empty">暂无习惯数据——完成几项待办后再来看看</span>
                       )}
                     </div>
-                    {habits.heatmap_done && (
-                      <HabitHeatmap data={habits.heatmap_done} mode="done" />
+                    {(heatmapMode === "defer" ? habits.heatmap_defer : habits.heatmap_done) && (
+                      <HabitHeatmap
+                        data={
+                          heatmapMode === "defer"
+                            ? habits.heatmap_defer!
+                            : habits.heatmap_done!
+                        }
+                        mode={heatmapMode}
+                      />
                     )}
                   </div>
                 </section>

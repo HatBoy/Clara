@@ -187,9 +187,13 @@ function App() {
   // 序号防同刻多事件撞键）
   const [reminderToasts, setReminderToasts] = useState<ReminderToastItem[]>([]);
   const toastKeyRef = useRef(0);
-  // 全局撤销条（2026-11-17 批 1）：只展示后端栈顶（最近一次编辑/删除）
+  // 全局撤销条（2026-11-17 批 1）：Toast 6 秒自动淡出，但 hasUndoStack 独立保持，
+  // 淡出后仍可随时按 Ctrl+Z 撤销栈顶操作
   const [undoHint, setUndoHint] = useState<{ label: string } | null>(null);
+  const [hasUndoStack, setHasUndoStack] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
+  const [writeError, setWriteError] = useState<string | null>(null);
+  const writeErrTimerRef = useRef<number | null>(null);
   // AI 排期草案（幽灵方块，阶段二）：chat 的 draft 事件驱动，采纳/拒绝后清空。
   // 仅主窗口内存态（不经 notifyPeer——widget 无画布消费方）
   const [aiDraft, setAiDraft] = useState<{
@@ -650,27 +654,34 @@ function App() {
   // 结果丢弃/in-flight 守卫全在 store；窗口起点读 store 当前值——闭包零陈旧）
   const reloadTasks = taskStore.reloadPruned;
 
-  // 写请求失败自愈：乐观更新已生效（错值可能已推给 widget），本地重拉 + 通知对端 reload
-  // 把两窗都拉回后端真值——不回滚本地（无快照机制，重拉语义等价且能顺带纠偏对端）
+  // 写请求失败自愈：乐观更新已生效（错值可能已推给 widget），本地重拉 + 通知对端 reload，
+  // 并显式给出可关闭错误条提示，避免静默回滚令用户困惑
   const recoverFromWriteError = useCallback(
     (label: string, e: unknown) => {
       console.error(label, e);
       setUndoHint(null); // 写失败已重拉真值，旧快照不可再撤销
+      setHasUndoStack(false);
+      const detail = (e as { detail?: string })?.detail;
+      setWriteError(detail ? `${label}：${detail}` : `${label}，已回滚为最新数据`);
+      if (writeErrTimerRef.current) window.clearTimeout(writeErrTimerRef.current);
+      writeErrTimerRef.current = window.setTimeout(() => setWriteError(null), 5000);
       reloadTasks();
       notifyPeer("main", { kind: "reload" });
     },
     [reloadTasks],
   );
 
-  // —— 撤销最近一次操作（2026-11-17 批 1）：写成功后刷新栈顶，6 秒自动收 ——
+  // —— 撤销最近一次操作（2026-11-17 批 1）：写成功后刷新栈顶，6 秒自动收条但保留 Ctrl+Z ——
   const refreshUndo = useCallback(() => {
     fetchUndoState()
       .then((s) => {
         if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
         if (!s.available) {
           setUndoHint(null);
+          setHasUndoStack(false);
           return;
         }
+        setHasUndoStack(true);
         setUndoHint({ label: s.label ?? "上一步操作" });
         undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
       })
@@ -682,13 +693,15 @@ function App() {
     applyUndo()
       .then(() => {
         setUndoHint(null);
+        // 撤销后复查后端是否仍有更早栈帧
+        fetchUndoState()
+          .then((s) => setHasUndoStack(Boolean(s.available)))
+          .catch(() => setHasUndoStack(false));
         reloadTasks();
         notifyPeer("main", { kind: "reload" });
       })
       .catch((e) => {
         console.error("撤销失败", e);
-        // 失败可见（二轮批 1：旧版静默收条，用户不知为何没撤销）：条上直显
-        // 后端 detail（如「项目名已存在」），按钮仍可重试
         const detail = (e as { detail?: string })?.detail;
         setUndoHint({
           label: detail ? `撤销失败：${detail}` : "撤销失败，请稍后重试",
@@ -698,9 +711,9 @@ function App() {
       });
   };
 
-  // Ctrl+Z 撤销：输入框/可编辑区内不拦截（保留文字撤销语义）
+  // Ctrl+Z 撤销：与 6 秒 Toast 显隐解耦，只要后端撤销栈非空随时可用（输入框内不拦截）
   useEffect(() => {
-    if (!undoHint) return;
+    if (!hasUndoStack) return;
     const onKey = (e: KeyboardEvent) => {
       if (
         !(e.ctrlKey || e.metaKey) ||
@@ -934,13 +947,15 @@ function App() {
   // upsert + 同步 widget（口径同任务写回）；错误向上抛——收件箱面板 catch 后用
   // err.detail 显示瞬时提示（后端 422 无空档 / 409 已排期文案可直显）
   const handleAutoSchedule = useCallback(
-    async (taskId: string) => {
+    async (taskId: string): Promise<Task> => {
       const updated = await autoScheduleTask(taskId);
       const frontend = toFrontendTask(updated, projectNameById);
       upsertTasks([frontend]);
       notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+      refreshUndo();
+      return frontend;
     },
-    [projectNameById, upsertTasks],
+    [projectNameById, upsertTasks, refreshUndo],
   );
 
   // 新建项目（色点从十色板随机取一；同名守卫——侧栏 key 与任务 project 字段都以 name 为准）。
@@ -1003,6 +1018,9 @@ function App() {
         ...(draft.allDay ? { all_day: true } : {}), // 全天/跨天（批 B）：钟点 0 + 后端归一
         ...(draft.recurrence
           ? { recurrence_rule: toRrule(draft.recurrence) ?? undefined }
+          : {}),
+        ...(draft.priority
+          ? { priority: draft.priority === "high" ? 1 : draft.priority === "low" ? 3 : 2 }
           : {}),
         ...(projectId ? { project_id: projectId } : {}),
       };
@@ -1386,6 +1404,14 @@ function App() {
   return (
     <div className="app">
       {/* 首拉反馈：新装机后台同步中（数据到达经 SSE reloadTasks 自然接管） */}
+      {writeError && (
+        <div className="sync-boot-hint error" role="alert">
+          {writeError}{" "}
+          <button type="button" onClick={() => setWriteError(null)}>
+            关闭
+          </button>
+        </div>
+      )}
       {decisionError && !bulkDraft && (
         <div className="sync-boot-hint" role="alert">
           {decisionError}{" "}

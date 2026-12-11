@@ -625,7 +625,7 @@ export type TaskPatchBody = {
   notes?: string | null;
   priority?: Task["priority"];
   duration_mins?: number | null;
-  start_time?: string; // naive 本地 ISO；null = 取消排期（本期前端不发）
+  start_time?: string | null; // naive 本地 ISO；null = 取消排期退回收件箱
   end_time?: string | null; // null = 清结束时刻
   all_day?: boolean; // 全天/跨天开关（false = 转回普通；后端归一日期区间并豁免 duration）
   recurrence_rule?: string | null;
@@ -1014,6 +1014,11 @@ export function toTaskPatch(patch: Partial<Task>): TaskPatchBody {
   if ("done" in patch) body.done = patch.done; // 完成标记直译（boolean 不可 undefined 翻 null，语义本就是开关）
   if ("allDay" in patch && patch.allDay !== undefined)
     body.all_day = patch.allDay; // 全天开关（后端按库中 start/end 归一日期区间）
+  if ("start" in patch && patch.start === undefined) {
+    // 取消排期退回收件箱（后端 tasks.py:565 同步清 end_time）
+    body.start_time = null;
+    body.end_time = null;
+  }
   if ("checklist" in patch)
     // 清单键出现即全量替换（undefined 翻空数组 = 清空）；行内 id 不回传（后端重生成）
     body.subtasks = (patch.checklist ?? []).map((s) => ({ title: s.title, done: !!s.done }));
