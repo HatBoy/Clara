@@ -3,7 +3,7 @@ from datetime import date
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 from database import get_db
-from schemas import MemoryRuleOut
+from schemas import MemoryRuleOut, TaskOut
 from services import time_strategy as strategy
 
 router = APIRouter(prefix='/api/strategy', tags=['strategy'])
@@ -37,4 +37,12 @@ def pause_rule(rule_id: str, pause: bool, db: Session = Depends(get_db)):
     try:
         return strategy.pause_this_week(db, rule_id, pause)
     except ValueError as error:
+        raise HTTPException(404, str(error)) from error
+
+
+@router.post('/tasks/{task_id}/icebreak', response_model=TaskOut)
+def icebreak_task(task_id: str, db: Session = Depends(get_db)):
+    try:
+        return strategy.icebreak_stalled_task(db, task_id)
+    except KeyError as error:
         raise HTTPException(404, str(error)) from error

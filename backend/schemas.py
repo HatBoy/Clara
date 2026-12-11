@@ -93,6 +93,8 @@ class TaskOut(BaseModel):
     # 重复系列已取消实例的日期列表（前端 occursOn 展开时跳过；非重复任务恒 None）。
     # 来源：service 聚合墓碑行（parent_id + original_time）生成，非表列直出
     cancelled_dates: Optional[list[str]] = None
+    # 累计改期次数（Batch 4 提案 3：≥3 次未完成任务在前端触发「15 分钟破冰」徽标与建议）
+    reschedule_count: int = 0
     project_id: Optional[str] = None  # 空 = 纯收件箱
     priority: Priority
     notes: Optional[str] = None

@@ -56,6 +56,7 @@ export type ApiTask = {
   done_at: string | null; // 完成时刻；null = 未完成（与软删正交，见 Task.done 注释）
   project_id: string | null;
   source_key: string | null; // 采集/纪要溯源键（null = 手建；纪要回看区块消费，2026-11-10）
+  reschedule_count?: number; // 累计改期次数（Batch 4 提案 3）
 };
 export type ApiProject = { id: string; name: string; color: string; starred: boolean };
 
@@ -607,6 +608,7 @@ export function toFrontendTask(t: ApiTask, projectNameById: Map<string, string>)
     cancelledDates: t.cancelled_dates?.length ? t.cancelled_dates : undefined,
     done: t.done_at !== null ? true : undefined,
     sourceKey: t.source_key ?? undefined,
+    rescheduleCount: t.reschedule_count && t.reschedule_count > 0 ? t.reschedule_count : undefined,
     dateOffset,
     start,
     end,
@@ -749,6 +751,10 @@ export const fetchEstimateHint = (title: string) =>
 //（err.detail 文案可直显）/ 404 不存在
 export const autoScheduleTask = (id: string) =>
   request<ApiTask>("POST", `/api/tasks/${id}/auto-schedule`);
+
+/** 滞留任务 15 分钟微启动破冰（Batch 4 提案 3）：自动拆建并排入 15m 启动块 */
+export const icebreakTask = (id: string) =>
+  request<ApiTask>("POST", `/api/strategy/tasks/${id}/icebreak`);
 
 export const updateProject = (id: string, body: ProjectPatchBody) =>
   request<ApiProject>("PATCH", `/api/projects/${id}`, body);

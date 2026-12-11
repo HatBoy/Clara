@@ -17,6 +17,7 @@ import {
   Repeat,
   Timer,
   Trash2,
+  Zap,
 } from "lucide-react";
 import EmptyState from "./EmptyState";
 import {
@@ -927,8 +928,16 @@ function InboxPanel({
                         {todo.title}
                       </p>
                     )}
-                    {todo.duration || scheduled || proj ? (
+                    {todo.duration || scheduled || proj || (!todo.done && (todo.rescheduleCount ?? 0) >= 3) ? (
                       <div className="inbox-todo-meta">
+                        {!todo.done && (todo.rescheduleCount ?? 0) >= 3 && (
+                          <span
+                            className="timeline-stalled-badge"
+                            title={`已累计推迟 ${todo.rescheduleCount} 次，建议拆分为 15 分钟破冰任务`}
+                          >
+                            <Zap size={10} strokeWidth={2.4} />×{todo.rescheduleCount}
+                          </span>
+                        )}
                         {scheduled || todo.duration ? (
                           <>
                             <Clock size={13} strokeWidth={2} />

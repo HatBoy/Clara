@@ -53,6 +53,8 @@ export type Task = {
   /** 溯源键（后端 source_key 派生，2026-11-10 批 2）："minutes:<会议id>" = 会后
    *  纪要行动项（详情浮层回看区块按此前缀匹配）；采集溯源键同字段，前端只读 */
   sourceKey?: string;
+  /** 累计改期次数（Batch 4 提案 3：≥3 次未完成触发 15 分钟微启动破冰提示） */
+  rescheduleCount?: number;
   /** 以下三项 dateOffset 与 start 同时有值即"已排期"（dateOffset 为相对运行当天的天偏移；小时小数表分钟） */
   dateOffset?: number;
   start?: number;

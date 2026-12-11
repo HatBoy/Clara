@@ -180,6 +180,9 @@ export type AiMemoryRule = {
   // 高置信规则的结构化避让窗锚（非空 = 已生效为排期硬约束，行显徽标）
   structured_anchor: {
     weekday?: number | null;
+    workdays?: boolean;
+    month_last_days?: number;
+    hard?: boolean;
     start_min: number;
     end_min: number;
     rule?: string;

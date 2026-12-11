@@ -145,3 +145,46 @@ def pause_this_week(db: Session, rule_id: str, pause: bool):
     row.pause_until = date.today() + timedelta(days=6-date.today().weekday()) if pause else None
     db.commit()
     return row
+
+
+def icebreak_stalled_task(db: Session, task_id: str) -> Task:
+    """滞留任务 15 分钟微启动破冰（Batch 4 提案 3，纯规则零 LLM）：
+    为反复顺延的任务拆分一个 15 分钟最小启动块，复用既有排期引擎避让午休/工时/红线，
+    自动排入最近可用空档（若 7 天满载则落收件箱待办），助用户零阻力启动。"""
+    from agents.engine import plan_slots
+    from schemas import TaskCreate
+    from services.ai_data import injected_rules
+    from services.settings import get_settings
+    from services.tasks import SLOT_MAX_DAYS, busy_intervals, create_task, get_task
+
+    src = get_task(db, task_id)
+    if src is None:
+        raise KeyError('任务不存在或已删除')
+    short = (src.title or '任务').strip()[:18]
+    ice_title = f'破冰·{short}'[:30]
+    s = get_settings(db)
+    now = datetime.now().replace(second=0, microsecond=0)
+    busy = busy_intervals(db, days_back=0, days_fwd=SLOT_MAX_DAYS + 1)
+    lunch = (s.lunch_start_min, s.lunch_end_min) if s.lunch_enabled else None
+    rules = injected_rules(db, settings=s, with_personality=False).all
+    finals = plan_slots(
+        entries=[{
+            'key': 'ice', 'title': ice_title, 'priority': 1,
+            'duration': 15, 'from': now, 'same_clock_first': False,
+        }],
+        busy=busy, now=now,
+        day_start_min=s.calendar_start_min, day_end_min=s.calendar_end_min,
+        lunch=lunch, use_ai=False, day_budget=s.work_minutes_per_day,
+        rules=rules,
+    )
+    slot = finals.get('ice')
+    body = TaskCreate(
+        title=ice_title,
+        duration_mins=15,
+        start_time=slot,
+        end_time=(slot + timedelta(minutes=15)) if slot is not None else None,
+        project_id=src.project_id,
+        priority=1,
+        notes=f'针对「{src.title}」的 15 分钟最小启动破冰块：只做第一步打开局面，不追求一次做完。',
+    )
+    return create_task(db, body)
