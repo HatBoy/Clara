@@ -1472,8 +1472,9 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 }
 
 /* 3.2.3 键盘焦点行与 3.2.4 whenDraft 未提交主色确认胶囊 */
-.inbox-list:focus {
-  outline: none;
+.inbox-list:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px;
 }
 
 .inbox-todo.kb-focus {

@@ -136,7 +136,7 @@ def test_reflection_reverse_unanchor_after_two_completed_overrides(fresh_db):
             category="会议偏好",
             content="周五下午不排会",
             source="ai_reflect",
-            confidence=0.8,
+            confidence=0.95,
             evidence="历史行为",
             structured_anchor={"weekday": 4, "start_min": 720, "end_min": 1080},
         )
@@ -160,7 +160,7 @@ def test_reflection_reverse_unanchor_after_two_completed_overrides(fresh_db):
 
         reflection.run_reflection(db)
         refreshed = db.get(MemoryRule, rid)
-        assert refreshed.confidence <= 0.65
+        assert refreshed.confidence <= 0.75
         assert refreshed.structured_anchor is None
 
 
@@ -273,3 +273,54 @@ def test_icebreak_hybrid_uses_llm_steps_when_active_and_falls_back(fresh_db, cli
     subs = [s["title"] for s in client.get("/api/tasks/t-hard-llm").json()["subtasks"]]
     assert len(subs) == 3
     assert "列三页提纲骨架" in subs and "撰写执行里程碑" in subs
+
+    # LLM 抛异常时必须无缝降级为零 LLM 15m 破冰
+    with TestingSessionLocal() as db:
+        db.add(Task(
+            id="t-hard-fallback", title="重构报表导出逻辑",
+            priority=1, duration_mins=90, reschedule_count=4,
+        ))
+        db.commit()
+
+    def _boom(*a, **k):
+        raise RuntimeError("upstream timeout")
+
+    monkeypatch.setattr(agents_nodes, "build_hardtask_brief", _boom)
+    r_fb = client.post("/api/strategy/tasks/t-hard-fallback/icebreak")
+    assert r_fb.status_code == 200
+    assert r_fb.json()["duration_mins"] == 15
+    fb_subs = [s["title"] for s in client.get("/api/tasks/t-hard-fallback").json()["subtasks"]]
+    assert any("15 分钟启动" in s for s in fb_subs)
+
+
+def test_focus_preview_created_flag_detects_new_task_focus_loss(fresh_db, client):
+    """Spec Bug #2 回归：新建已排期任务落库后调 created=true，能正确检出专注段破碎。"""
+    tomorrow = date.today() + timedelta(days=1)
+    with TestingSessionLocal() as db:
+        # 明日仅留 09:00-11:00 一段 2h 整块专注窗，其余排满
+        db.add(Task(
+            id="fill-am", title="早会",
+            start_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 8, 0),
+            end_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 9, 0),
+        ))
+        db.add(Task(
+            id="fill-pm", title="下午开发",
+            start_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 11, 0),
+            end_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 22, 0),
+        ))
+        # 新建任务已落库插在 09:45-10:15，把 2h 整块切碎为两段 45m
+        db.add(Task(
+            id="new-cut", title="临时对齐",
+            start_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 9, 45),
+            end_time=datetime(tomorrow.year, tomorrow.month, tomorrow.day, 10, 15),
+        ))
+        db.commit()
+
+    r = client.get(
+        f"/api/strategy/focus?task_id=new-cut&original={tomorrow.isoformat()}"
+        f"&day={tomorrow.isoformat()}&start={9*60+45}&end={10*60+15}&created=true"
+    )
+    assert r.status_code == 200
+    body = r.json()
+    assert body["before"] == 120 and body["after"] == 45
+    assert body["last_focus"] is True

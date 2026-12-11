@@ -174,3 +174,27 @@ def last_auto_backup_at(directory: Path | None = None) -> object:
     if not files:
         return None
     return datetime.fromtimestamp(max(f.stat().st_mtime for f in files))
+
+
+def prepare_restore_resolve(
+    db: Session, mode: str
+) -> tuple[bool, str | None, str | None]:
+    """覆盖恢复后同步冲突二选一业务编排（由 routers/sync.py 薄壳调用）：
+    返回 (started, error, runner_kind)，runner_kind 为 'push_local' | 'merge' | None。"""
+    from services import backup as backup_service
+    from services import sync_engine
+
+    if mode == "dismiss":
+        backup_service.clear_restore_sync_pending()
+        return False, None, None
+    if sync_engine.is_syncing():
+        return False, "上一轮同步仍在进行，请稍候", None
+    row = get_sync_config(db)
+    if not row.webdav_url:
+        backup_service.clear_restore_sync_pending()
+        return False, "未配置 WebDAV 服务地址", None
+    backup_service.clear_restore_sync_pending()
+    row.webdav_enabled = True
+    row.last_sync_error = None
+    db.commit()
+    return True, None, mode

@@ -250,11 +250,42 @@ function App() {
   // upsertProjects 的 App 侧调用点已全部收敛 setProjects/updateProjects/applyPeer）
   const upsertTasks = taskStore.upsertTasks;
 
-  // 项目 id → name 映射（窗口扩展批的任务转换用）；启动批直接用当次请求的 apiProjects 建
+  // 项目 id → name 与 name → id 双向映射（窗口扩展任务转换 + 详情浮层改项目持久化）
   const projectNameById = useMemo(
     () =>
       new Map(projects.flatMap((p) => (p.id ? [[p.id, p.name] as const] : []))),
     [projects],
+  );
+  const projectIdByName = useMemo(
+    () =>
+      new Map(projects.flatMap((p) => (p.id ? [[p.name, p.id] as const] : []))),
+    [projects],
+  );
+
+  // 覆盖恢复后同步二选一结算（P0-1）：检查 HTTP 200 started 标志，失败保条提示，成功挂 60s 兜底隐藏
+  const handleResolveRestore = useCallback(
+    (mode: "push_local" | "merge") => {
+      setRestoreSyncBusy(true);
+      void resolveRestoreSync(mode)
+        .then((res) => {
+          if (!res.started) {
+            setWriteError(res.error || "未能启动同步，请稍后在设置 → 同步备份重试");
+            return;
+          }
+          setRestoreSyncPending(false);
+          setSyncBootHint(true);
+          window.setTimeout(() => setSyncBootHint(false), 60_000);
+        })
+        .catch(() =>
+          setWriteError(
+            mode === "push_local"
+              ? "覆盖推送失败，请稍后在设置 → 同步备份重试"
+              : "合并同步启动失败，请稍后重试",
+          ),
+        )
+        .finally(() => setRestoreSyncBusy(false));
+    },
+    [],
   );
 
   // 启动四请求并行：项目 + 未排期待办（全量）+ 已排期任务（历史窗口起点今天-30，未来侧
@@ -910,7 +941,7 @@ function App() {
         // 最简（只 upsert 新行会让它上面的系列主行副本缺 cancelledDates/until，该日
         // 虚拟实例与例外实体双渲染——取舍同下方删除 this/following 分支）
         notifyPeer("main", { kind: "reload" });
-        updateTask(taskId, toTaskPatch(patch), opts)
+        updateTask(taskId, toTaskPatch(patch, projectIdByName), opts)
           .then((created) => {
             upsertTasks([toFrontendTask(created, projectNameById)]);
             refreshUndo();
@@ -930,13 +961,20 @@ function App() {
       // 条目——刷条会把上一条旧操作的撤销入口当新操作误弹（收件箱 4 秒局部撤销
       // 是勾选反转的唯一入口）
       const doneOnly = Object.keys(patch).length === 1 && "done" in patch;
-      updateTask(taskId, toTaskPatch(patch))
+      updateTask(taskId, toTaskPatch(patch, projectIdByName))
         .then(() => {
           if (!doneOnly) refreshUndo();
         })
         .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
     },
-    [tasks, projectNameById, upsertTasks, refreshUndo, recoverFromWriteError],
+    [
+      tasks,
+      projectNameById,
+      projectIdByName,
+      upsertTasks,
+      refreshUndo,
+      recoverFromWriteError,
+    ],
   );
 
   // 删除任务三分支（与后端 DELETE mode 对齐）：this = 墓碑挖空单次（追加 cancelledDates，
@@ -1468,16 +1506,7 @@ function App() {
               type="button"
               className="copilot-prop-btn primary"
               disabled={restoreSyncBusy}
-              onClick={() => {
-                setRestoreSyncBusy(true);
-                void resolveRestoreSync("push_local")
-                  .then(() => {
-                    setRestoreSyncPending(false);
-                    setSyncBootHint(true);
-                  })
-                  .catch(() => setWriteError("覆盖推送失败，请稍后在设置 → 同步备份重试"))
-                  .finally(() => setRestoreSyncBusy(false));
-              }}
+              onClick={() => handleResolveRestore("push_local")}
             >
               以恢复为准推云端
             </button>
@@ -1485,16 +1514,7 @@ function App() {
               type="button"
               className="copilot-prop-btn secondary"
               disabled={restoreSyncBusy}
-              onClick={() => {
-                setRestoreSyncBusy(true);
-                void resolveRestoreSync("merge")
-                  .then(() => {
-                    setRestoreSyncPending(false);
-                    setSyncBootHint(true);
-                  })
-                  .catch(() => setWriteError("合并同步启动失败，请稍后重试"))
-                  .finally(() => setRestoreSyncBusy(false));
-              }}
+              onClick={() => handleResolveRestore("merge")}
             >
               与云端合并
             </button>

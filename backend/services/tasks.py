@@ -1436,6 +1436,38 @@ def day_high_priority_counts(
     return counts
 
 
+def recent_manual_done_tasks(db: Session, *, days: int = 30) -> list[Task]:
+    """查询近 days 天内手动排期且已完成的非全天任务（供反思链反向破锚消费，严禁 agents 直查 ORM）。"""
+    cutoff = datetime.now() - timedelta(days=days)
+    return list(db.scalars(
+        select(Task).where(
+            Task.is_deleted.is_(False),
+            Task.done_at.is_not(None),
+            Task.start_time.is_not(None),
+            Task.start_time >= cutoff,
+            Task.source_key.is_(None),
+            Task.all_day.is_(False),
+        )
+    ))
+
+
+def append_subtasks_dedup(db: Session, task_id: str, titles: list[str]) -> int:
+    """为指定任务追加去重后的子任务条目（供滞留任务破冰等服务层统一写入，避免跨层直插 Subtask）。"""
+    existing = list(db.scalars(select(Subtask).where(Subtask.task_id == task_id)))
+    seen = {s.title for s in existing}
+    added = 0
+    for title in titles:
+        clean = (title or "").strip()[:100]
+        if not clean or clean in seen:
+            continue
+        db.add(Subtask(task_id=task_id, title=clean, sort_order=len(existing) + added))
+        seen.add(clean)
+        added += 1
+    if added:
+        db.commit()
+    return added
+
+
 def _gates_ok(t: datetime, duration: int, busy: list[tuple[datetime, datetime]], *,
               day_start_min: int, cap_min: int, lunch: tuple[int, int] | None,
               day_load: dict[date, int] | None, day_budget: int | None,

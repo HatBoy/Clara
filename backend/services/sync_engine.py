@@ -978,7 +978,7 @@ def force_push_local_once() -> dict:
     """以本地恢复数据为准强制覆盖推送到 WebDAV 云端并重写本地 Base 快照（P0-1）。"""
     if not _sync_lock.acquire(timeout=0):
         return {"busy": True}
-    take_dirty_tables()
+    dirty = take_dirty_tables()
     try:
         with database.SessionLocal() as db:
             cfg = get_sync_config(db)
@@ -1023,6 +1023,7 @@ def force_push_local_once() -> dict:
                 _broadcast_sync(True, None, len(SYNC_TABLES))
                 return {"tables_changed": len(SYNC_TABLES), "bytes_pushed": bytes_pushed}
             except (WebDavError, OSError) as e:
+                mark_tables_dirty(dirty)
                 cfg.last_sync_at = datetime.now()
                 cfg.last_sync_ok = False
                 cfg.last_sync_error = str(e)[:400]
@@ -1030,6 +1031,21 @@ def force_push_local_once() -> dict:
                 logger.warning("恢复覆盖推送失败：%s", e)
                 _broadcast_sync(False, str(e)[:200], 0)
                 return {"error": str(e)[:400]}
+            except Exception as e:
+                mark_tables_dirty(dirty)
+                logger.exception("恢复覆盖推送非预期异常")
+                try:
+                    db.rollback()
+                    with database.SessionLocal() as db2:
+                        cfg2 = get_sync_config(db2)
+                        cfg2.last_sync_at = datetime.now()
+                        cfg2.last_sync_ok = False
+                        cfg2.last_sync_error = f"恢复推送异常：{type(e).__name__}"
+                        db2.commit()
+                except Exception:
+                    logger.debug("恢复推送失败状态回写失败", exc_info=True)
+                _broadcast_sync(False, f"恢复推送异常：{type(e).__name__}", 0)
+                return {"error": f"恢复推送异常：{type(e).__name__}"}
             finally:
                 client.close()
     finally:

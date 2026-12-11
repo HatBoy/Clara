@@ -7,7 +7,7 @@ from statistics import median
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import AppSettings, BehaviorEvent, EstimatePreference, MemoryRule, Subtask, Task
+from models import AppSettings, BehaviorEvent, EstimatePreference, MemoryRule, Task
 
 logger = logging.getLogger(__name__)
 from services.job_rules import MEETING_KEYWORDS_RE
@@ -29,7 +29,7 @@ def _longest(lo, hi, busy):
     return int(max(longest, (hi - cursor).total_seconds() / 60))
 
 
-def focus_preview(db: Session, task_id: str, original: date, day: date, start_min: int, end_min: int, *, earlier=()):
+def focus_preview(db: Session, task_id: str, original: date, day: date, start_min: int, end_min: int, *, earlier=(), created: bool = False):
     task = db.get(Task, task_id)
     if not task or task.is_deleted or task.all_day or end_min <= start_min:
         raise ValueError('无效的候选区间或任务')
@@ -58,7 +58,8 @@ def focus_preview(db: Session, task_id: str, original: date, day: date, start_mi
             dest.append(buffered(begin, begin + span, row.title))
     others.extend(buffered(begin, end, title) for begin, end, title in earlier)
     new = buffered(at(start_min), at(end_min), task.title)
-    before = _longest(lo, hi, others + removed)
+    # created=True（新建日程/首次拖入后评估）：before 排除刚入库的新任务自身，避免 before===after 失真
+    before = _longest(lo, hi, others if created else (others + removed))
     after = _longest(lo, hi, others + [new])
     lost = day == date.today() + timedelta(days=1) and before >= FOCUS_MIN > after
     alternative = None
@@ -252,7 +253,7 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
     from services.ai_data import injected_rules
     from services.llm import check_ai
     from services.settings import get_settings
-    from services.tasks import SLOT_MAX_DAYS, busy_intervals, create_task, get_task
+    from services.tasks import SLOT_MAX_DAYS, append_subtasks_dedup, busy_intervals, create_task, get_task
 
     src = get_task(db, task_id)
     if src is None:
@@ -316,18 +317,9 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
         ),
     )
     created = create_task(db, body)
-    # 同步将拆解步骤（或默认启动项）写入原任务子任务清单（去重）
+    # 同步将拆解步骤（或默认启动项）经 tasks 服务写入原任务子任务清单（去重）
     steps_to_add = llm_steps if llm_steps else [f'15 分钟启动：{short}']
-    existing_subs = list(db.scalars(select(Subtask).where(Subtask.task_id == src.id)))
-    existing_titles = {sub.title for sub in existing_subs}
-    added = 0
-    for st in steps_to_add:
-        if st not in existing_titles:
-            db.add(Subtask(task_id=src.id, title=st, sort_order=len(existing_subs) + added))
-            existing_titles.add(st)
-            added += 1
-    if added:
-        db.commit()
+    append_subtasks_dedup(db, src.id, steps_to_add)
     logger.info(
         '滞留任务破冰：src=%s「%s」→ ice=%s（%s，steps=%d）',
         src.id, src.title, created.id,

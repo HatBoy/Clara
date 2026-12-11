@@ -393,11 +393,9 @@ def run_reflection(db: Session) -> ReflectionReport:
 
 def _reverse_unanchor_contradicted_rules(db: Session) -> int:
     """反向破锚（2.2 抗污染自愈）：当用户在 ai_reflect 硬约束禁区内主动手动排入任务
-    并勾选完成达 2 次时，衰减 confidence -0.15 并摘除 structured_anchor 退回软参考。"""
-    from datetime import datetime, timedelta
-    from sqlalchemy import select
-    from models import Task
+    并勾选完成达 2 次时，衰减 confidence（严格压至 <0.80 软参考线防立刻重锚）并摘除 structured_anchor。"""
     from services.preference_slots import hits_window, parse_avoid_windows
+    from services.tasks import recent_manual_done_tasks
 
     anchored_ai = [
         r for r in list_memory_rules(db)
@@ -405,17 +403,7 @@ def _reverse_unanchor_contradicted_rules(db: Session) -> int:
     ]
     if not anchored_ai:
         return 0
-    cutoff = datetime.now() - timedelta(days=30)
-    done_tasks = list(db.scalars(
-        select(Task).where(
-            Task.is_deleted.is_(False),
-            Task.done_at.is_not(None),
-            Task.start_time.is_not(None),
-            Task.start_time >= cutoff,
-            Task.source_key.is_(None),
-            Task.all_day.is_(False),
-        )
-    ))
+    done_tasks = recent_manual_done_tasks(db, days=30)
     if len(done_tasks) < 2:
         return 0
     today_iso = date.today().isoformat()
@@ -439,7 +427,7 @@ def _reverse_unanchor_contradicted_rules(db: Session) -> int:
             if hits_window(t.start_time, max(15, dur), windows) is not None:
                 hits.append(key)
         if len(hits) >= 2:
-            rule.confidence = round(max(0.5, (rule.confidence or 0.8) - 0.15), 2)
+            rule.confidence = round(min(0.75, max(0.5, (rule.confidence or 0.8) - 0.15)), 2)
             rule.structured_anchor = None
             for k in hits:
                 seen[k] = today_iso

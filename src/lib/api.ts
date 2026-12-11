@@ -414,16 +414,18 @@ export type StatsReportRow = {
 export const fetchStatsSummary = (days: 7 | 30 | 90) =>
   getJson<StatsSummary>(`/api/stats/summary?days=${days}`);
 
-/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成）。 */
+/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s）。 */
 export const fetchStatsInsight = (days: 7 | 30 | 90, refresh = false) =>
-  getJson<{ insight: string }>(`/api/stats/insight?days=${days}${refresh ? "&refresh=1" : ""}`)
-    .then(d => d.insight);
+  getJson<{ insight: string }>(
+    `/api/stats/insight?days=${days}${refresh ? "&refresh=1" : ""}`,
+    130_000,
+  ).then(d => d.insight);
 
 export const fetchStatsReports = () => getJson<StatsReportRow[]>("/api/stats/reports");
 
-/** 生成周/月报（LLM 秒级，60s 超时兜底）。 */
+/** 生成周/月报（P1-7：LLM 生成统一 130s 超时兜底）。 */
 export const generateStatsReport = (period: "week" | "month") =>
-  request<StatsReportRow>("POST", "/api/stats/reports", { period }, 60_000);
+  request<StatsReportRow>("POST", "/api/stats/reports", { period }, 130_000);
 
 /** 导出报告为 .md（path 来自原生保存对话框，后端落盘）。 */
 export const exportStatsReport = (id: string, path: string) =>
@@ -1033,15 +1035,24 @@ export function manualPickToRelative(
  * 前端编辑 patch → 任务 PATCH 请求体。核心：用 `"key" in patch` 判键是否被显式设置
  * （不是 `!== undefined`）——组件约定"显式 undefined = 清空该字段"（如 note.trim() || undefined），
  * 而 JSON.stringify 会丢弃 undefined 键，必须翻译成 null 后端才认作清空。
- * 不处理：duration（展示文本，库由 duration_mins 派生）、project/dateOffset/start/end
- * （归属走 handleTodoToProject、排期走 handleScheduleChange，各有专属通道）。
+ * project 通过 projectIdByName 映射为 project_id（undefined 翻 null 表移除归属）；
+ * 不处理：duration（展示文本，库由 duration_mins 派生）、dateOffset/start(非空)/end
+ * （排期走 handleScheduleChange 专属通道）。
  */
-export function toTaskPatch(patch: Partial<Task>): TaskPatchBody {
+export function toTaskPatch(
+  patch: Partial<Task>,
+  projectIdByName?: Map<string, string>,
+): TaskPatchBody {
   const body: TaskPatchBody = {};
   if ("title" in patch) body.title = patch.title;
   if ("note" in patch) body.notes = patch.note ?? null;
   if ("minutes" in patch) body.duration_mins = patch.minutes ?? null;
   if ("priority" in patch) body.priority = patch.priority;
+  if ("project" in patch) {
+    body.project_id = patch.project
+      ? (projectIdByName?.get(patch.project) ?? null)
+      : null;
+  }
   if ("recurrence" in patch) body.recurrence_rule = toRrule(patch.recurrence);
   if ("done" in patch) body.done = patch.done; // 完成标记直译（boolean 不可 undefined 翻 null，语义本就是开关）
   if ("allDay" in patch && patch.allDay !== undefined)

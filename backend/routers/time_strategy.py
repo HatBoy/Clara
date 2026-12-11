@@ -11,9 +11,9 @@ router = APIRouter(prefix='/api/strategy', tags=['strategy'])
 
 @router.get('/focus')
 def preview(task_id: str, original: date, day: date, start: int = Query(ge=0, lt=1440),
-            end: int = Query(gt=0, le=1440), db: Session = Depends(get_db)):
+            end: int = Query(gt=0, le=1440), created: bool = False, db: Session = Depends(get_db)):
     try:
-        return strategy.focus_preview(db, task_id, original, day, start, end)
+        return strategy.focus_preview(db, task_id, original, day, start, end, created=created)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 

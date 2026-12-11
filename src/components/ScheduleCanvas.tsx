@@ -215,6 +215,34 @@ const weekLaneRight = ({
 }) =>
   `calc(100% * ${columns - 1 - column} / ${columns}${column < columns - 1 ? " + 2px" : ""})`;
 
+// 统一构造专注块熔断提示载荷（拖拽松手与新建/拖入检测共用）
+function buildFocusAlert(
+  taskId: string,
+  dayOffset: number,
+  durationHours: number,
+  before: number,
+  after: number,
+  alternative: string | null,
+) {
+  let dayLabel: string;
+  if (dayOffset === 1) {
+    dayLabel = "明日";
+  } else if (dayOffset === 0) {
+    dayLabel = "今日";
+  } else {
+    const d = new Date();
+    d.setDate(d.getDate() + dayOffset);
+    dayLabel = `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
+  }
+  return {
+    taskId,
+    dayOffset,
+    durationHours,
+    text: `${dayLabel}最后一段完整专注时间被切碎（最长空档 ${before} → ${after} 分钟）`,
+    alternative,
+  };
+}
+
 // 小时刻度与横向网格线（日/周视图共用：刻度居左，网格线跨事件区）；
 // hours 为区间内整数钟点列，startHour 为区间起点（y 公式的零点）
 export function renderHourMarks(hours: number[], startHour: number) {
@@ -1434,19 +1462,16 @@ function ScheduleCanvas({
     onScheduleChange(src.id, targetOffset, start, newEnd);
     const fm = lastFocusMetaRef.current;
     if (fm && fm.taskId === src.id && fm.last_focus) {
-      const dayLabel =
-        targetOffset === 1
-          ? "明日"
-          : targetOffset === 0
-            ? "今日"
-            : detailDate(targetOffset);
-      setFocusAlert({
-        taskId: src.id,
-        dayOffset: targetOffset,
-        durationHours: fm.durationHours,
-        text: `${dayLabel}最后一段完整专注时间被切碎（最长空档 ${fm.before} → ${fm.after} 分钟）`,
-        alternative: fm.alternative,
-      });
+      setFocusAlert(
+        buildFocusAlert(
+          src.id,
+          targetOffset,
+          fm.durationHours,
+          fm.before,
+          fm.after,
+          fm.alternative,
+        ),
+      );
     }
   };
 
@@ -1667,7 +1692,7 @@ function ScheduleCanvas({
   // 浮层误显按钮（真机批发现）；全天判定用任务级 detailTask.allDay
   const detailEnded = !!detail && detail.offset <= 0 && !detailTask?.allDay;
 
-  // 统一检查新建或拖入排期后的专注块熔断（提案 2：拖拽/新建全覆盖）
+  // 统一检查新建或拖入排期后的专注块熔断（提案 2：拖拽/新建全覆盖，created=true 让后端 before 排除新建任务本身）
   const checkFocusBreaker = useCallback(
     (taskId: string, dayOffset: number, startHour: number, endHour?: number) => {
       const durHours = Math.max(0.25, (endHour ?? startHour + 1) - startHour);
@@ -1678,6 +1703,7 @@ function ScheduleCanvas({
         day: dayKey,
         start: String(Math.round(startHour * 60)),
         end: String(Math.round((startHour + durHours) * 60)),
+        created: "true",
       });
       void getJson<{
         before: number;
@@ -1687,15 +1713,16 @@ function ScheduleCanvas({
       }>(`/api/strategy/focus?${qs}`)
         .then((v) => {
           if (!v.last_focus) return;
-          const dayLabel =
-            dayOffset === 1 ? "明日" : dayOffset === 0 ? "今日" : detailDate(dayOffset);
-          setFocusAlert({
-            taskId,
-            dayOffset,
-            durationHours: durHours,
-            text: `${dayLabel}最后一段完整专注时间被切碎（最长空档 ${v.before} → ${v.after} 分钟）`,
-            alternative: v.alternative,
-          });
+          setFocusAlert(
+            buildFocusAlert(
+              taskId,
+              dayOffset,
+              durHours,
+              v.before,
+              v.after,
+              v.alternative,
+            ),
+          );
         })
         .catch(() => {});
     },
@@ -2123,6 +2150,21 @@ function ScheduleCanvas({
                   }
                 />
               ))}
+              {(drag !== null || todoHovering) &&
+                energyProfile?.peak &&
+                energyProfile.peak.hour >= START &&
+                energyProfile.peak.hour < END &&
+                (todoHovering ||
+                  events.find((ev) => ev.id === drag?.eventId)?.priority === "high") && (
+                  <div
+                    className="schedule-peak-lens week"
+                    style={{
+                      top: y(energyProfile.peak.hour),
+                      height: HOUR_HEIGHT,
+                    }}
+                    title={`黄金专注区 · ${fmtTime(energyProfile.peak.hour)}–${fmtTime(energyProfile.peak.hour + 1)}`}
+                  />
+                )}
               {(drag !== null || todoHovering) &&
                 avoidLensesForDate(
                   memoryRules,

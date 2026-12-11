@@ -2342,6 +2342,13 @@
   padding: 4px 10px;
 }
 
+.schedule-peak-lens.week {
+  left: 2px;
+  right: 2px;
+  border-radius: 6px;
+  padding: 0;
+}
+
 .schedule-peak-label {
   font-size: 11px;
   font-weight: 500;
@@ -2432,6 +2439,10 @@
   background: var(--scrim-soft);
 }
 
+.schedule-detail-project-menu::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
+}
+
 .schedule-detail-project-opt {
   display: flex;
   align-items: center;
@@ -2460,7 +2471,7 @@
 
 .schedule-detail-project-opt:focus-visible {
   outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 .schedule-overload-bar {
