@@ -1116,7 +1116,9 @@ function App() {
       if (!items.length || items.some((it) => !it.item_id))
         throw new Error("建议已变更，请刷新");
       try {
-        return await decideProposal(id, items);
+        const res = await decideProposal(id, items);
+        notifyPeer("main", { kind: "reload" });
+        return res;
       } finally {
         reloadTasks();
         setAiRefreshKey((k) => k + 1);
@@ -1186,13 +1188,18 @@ function App() {
     [],
   );
 
-  // chat 的 applied 事件（2026-10-17 快录直落）：任务已由后端壳写库，这里只做
-  // 前端落位——转换 + upsert + widget 同步（模式同 applyDraftItems 新建尾段；
-  // 不依赖 refreshKey——那只会重拉面板不刷画布，快录必须立即出现在中栏）
+  // chat 的 applied 事件（快录直落 / 对话快捷确认）：任务已由后端写库，这里立即
+  // 清除对应草案的旧幽灵预览块，再转换 + upsert + 通知桌面小部件同步刷新
   const handleAppliedEvent = useCallback(
-    (apiTasks: ApiTask[]) => {
+    (apiTasks: ApiTask[], proposalId?: string) => {
+      setAiDraft((prev) =>
+        prev && (!proposalId || prev.proposalId === proposalId) ? null : prev,
+      );
       const frontend = apiTasks.map((t) => toFrontendTask(t, projectNameById));
-      if (!frontend.length) return;
+      if (!frontend.length) {
+        notifyPeer("main", { kind: "reload" });
+        return;
+      }
       upsertTasks(frontend);
       notifyPeer("main", { kind: "upsert", tasks: frontend });
     },

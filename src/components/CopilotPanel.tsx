@@ -22,7 +22,7 @@ import {
 } from "../lib/ai";
 import { fetchModels, type ApiTask } from "../lib/api";
 import { onShortcutCmd } from "../lib/shortcuts";
-import { PRIORITY_COLORS } from "../data/tasks";
+import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
 // 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
 // 档位复用共享组件 / 常量，优先级圆点复用 inbox-todo-prio-item 类族（CSS 单源）
 import WhenPicker from "./WhenPicker";
@@ -234,7 +234,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
       if (removed.has(i)) return { item_id, action: "reject" };
       const it = editSource[i], d = edits[i];
       return { item_id, action: "modify", entry: {
-        title: d.title.trim() || it.title,
+        title: (d.title.trim() || it.title).slice(0, TITLE_MAX_LEN),
         ...(proposal.kind === "hardtask" ? {} : { duration: d.minutes || it.duration, priority: d.priority }),
         ...(proposal.kind === "schedule" ? { start: d.start ? `${d.start}:00` : it.start } : {}),
       } };
@@ -332,7 +332,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
                 <input
                   className="copilot-edit-title"
                   value={d.title}
-                  maxLength={60}
+                  maxLength={TITLE_MAX_LEN}
                   placeholder="标题"
                   onChange={(e) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, title: e.target.value } : p)))}
                 />
@@ -719,11 +719,28 @@ function fmtPrepWhen(start: string) {
   return `${md} ${hhmm}`;
 }
 
-// draft 条目 → "HH:MM · N 分钟"（start 为 naive 本地 ISO，按本地解析同 toFrontendTask 口径）
+// draft 条目 → "今天/明天/后天/MM-DD HH:MM–HH:MM"（start 为 naive 本地 ISO，按本地解析同 toFrontendTask 口径）
 function fmtDraftItem(item: DraftPlanItem) {
   const s = new Date(item.start);
-  const hhmm = `${String(s.getHours()).padStart(2, "0")}:${String(s.getMinutes()).padStart(2, "0")}`;
-  return `${hhmm} · ${item.duration} 分钟`;
+  if (Number.isNaN(s.getTime())) {
+    return item.duration ? `${item.duration} 分钟` : "";
+  }
+  const now = new Date();
+  const dayMs = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diffDays = Math.round((dayMs(s) - dayMs(now)) / 86_400_000);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const dateLabel =
+    diffDays === 0 ? "今天"
+    : diffDays === 1 ? "明天"
+    : diffDays === 2 ? "后天"
+    : diffDays === -1 ? "昨天"
+    : `${pad(s.getMonth() + 1)}-${pad(s.getDate())}`;
+  const startStr = `${pad(s.getHours())}:${pad(s.getMinutes())}`;
+  const mins = typeof item.duration === "number" && item.duration > 0 ? item.duration : 0;
+  if (!mins) return `${dateLabel} ${startStr}`;
+  const e = new Date(s.getTime() + mins * 60_000);
+  const endStr = `${pad(e.getHours())}:${pad(e.getMinutes())}`;
+  return `${dateLabel} ${startStr}–${endStr}`;
 }
 
 // 溯源时间 → " MM-dd" 后缀（缺省/坏值 → 空串，行内其余部分照常显示）
@@ -765,9 +782,9 @@ function CopilotPanel({
   // draft 事件上抛（App 置幽灵方块）
   onDraft: (items: DraftPlanItem[], proposalId: string) => void;
   onDecide: (id: string, items: ProposalDecision[]) => Promise<DecisionResult>;
-  // 快录直落（applied 帧，2026-10-17）：origin=user 已由后端写库任务直通 App 刷画布——
-  // 不入面板本地列表（finally 重拉纠偏），面板自身零卡片零按钮
-  onApplied: (tasks: ApiTask[]) => void;
+  // 快录直落 / 对话快捷确认（applied 帧）：origin=user 或快捷确认已由后端写库，直通 App
+  // 刷画布、清对应旧幽灵并同步小部件——不入面板本地列表（finally 重拉纠偏）
+  onApplied: (tasks: ApiTask[], proposalId?: string) => void;
   // 采集轮完成（ingest_done 帧，2026-10-25 功能边界）：建议卡只落数据源页，
   // 对话框零卡片——App 递增 aiRefreshKey 刷数据源徽标/面板（不弹通知）
   onIngestDone?: () => void;
@@ -840,10 +857,22 @@ function CopilotPanel({
       .catch(() => {});
 
   // 重拉会话历史 / 建议列表（挂载、发送收尾、工作流广播递增 refreshKey 三处复用）
+  const draftIdRef = useRef<string | null>(draft?.proposalId ?? null);
+  useEffect(() => {
+    draftIdRef.current = draft?.proposalId ?? null;
+  }, [draft?.proposalId]);
   const proposalRead = useRef(0);
   const refreshProposals = () => {
     const gen = ++proposalRead.current;
-    void fetchAiProposals().then(rows => { if (gen === proposalRead.current) setProposals(rows); }).catch(() => {});
+    void fetchAiProposals().then((rows) => {
+      if (gen !== proposalRead.current) return;
+      setProposals(rows);
+      const activeDraftId = draftIdRef.current;
+      if (activeDraftId) {
+        const matched = rows.find((r) => r.id === activeDraftId);
+        if (matched && matched.outcome !== null) onDiscardDraft();
+      }
+    }).catch(() => {});
   };
   const refreshAll = () => {
     void fetchAiMessages().then((rows) => setMessages(toPanelMessages(rows))).catch(() => {});
@@ -1080,8 +1109,8 @@ function CopilotPanel({
             ...prev,
           ]);
         } else if (ev.type === "applied") {
-          // 快录直落：任务已由壳写库，直通 App 刷新画布（不能依赖 refreshKey——它只重拉面板）
-          onApplied(ev.tasks);
+          // 快录直落 / 对话快捷确认：任务已由后端写库，直通 App 刷画布、清旧幽灵并同步小部件
+          onApplied(ev.tasks, ev.proposal_id);
         } else if (ev.type === "ingest_done") {
           // 采集轮收尾：卡在数据源页（面板零卡片），上抛 App 刷数据源徽标/面板
           onIngestDone?.();

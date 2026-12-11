@@ -1264,11 +1264,15 @@ def apply_plan_entries(db: Session, entries: list[dict]) -> list[Task]:
     """
     bodies: list[TaskCreate] = []
     updates: list[tuple[str, TaskUpdate]] = []
+    seen_tids: set[str] = set()
     for e in entries:
         if not (isinstance(e, dict) and isinstance(e.get("title"), str) and e["title"].strip()):
             raise ValueError("自动落库条目缺标题")
         if e.get("task_id"):
             tid = str(e["task_id"])
+            if tid in seen_tids:
+                raise ValueError(f"同批存在重复任务 ID：{tid}")
+            seen_tids.add(tid)
             if _fetch_active(db, tid) is None:
                 raise ValueError(f"待改期任务不存在：{tid}")
             raw = e.get("start")

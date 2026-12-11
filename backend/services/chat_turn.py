@@ -48,6 +48,34 @@ def build_initial_state(db: Session, user_input: str) -> dict:
     }
 
 
+def _dedupe_draft_task_ids(
+    entries: list[dict], evidence: list[dict] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """普通排期批次内同一非空 task_id 仅保留首条，防止采纳时串行覆盖写回。"""
+    seen: set[str] = set()
+    kept: list[dict] = []
+    idx_map: dict[int, int] = {}
+    for i, entry in enumerate(entries):
+        tid = entry.get("task_id") if isinstance(entry, dict) else None
+        if tid:
+            key = str(tid)
+            if key in seen:
+                logger.warning("[chat] 普通排期草案存在重复 task_id=%s，已去重跳过：%r",
+                               key, entry.get("title"))
+                continue
+            seen.add(key)
+        idx_map[i] = len(kept)
+        kept.append(entry)
+    if not evidence:
+        return kept, []
+    remapped = [
+        {**ev, "idx": idx_map[ev["idx"]]}
+        for ev in evidence
+        if isinstance(ev, dict) and ev.get("idx") in idx_map
+    ]
+    return kept, remapped
+
+
 def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> list[dict]:
     """graph 最终 state → 持久化 + SSE 事件序列（同步纯函数，测试直测）。
 
@@ -78,7 +106,10 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     is_ingest = final.get("intent") == "ingest"
     is_bulk = final.get("bulk") is True
     events: list[dict] = []
-    first_proposal_id: str | None = None
+    draft_anchor_id: str | None = None
+    action_card_id: str | None = None
+    question_id: str | None = None
+    secondary_anchor_id: str | None = None
     reply = final.get("final_reply")
     reply = reply if isinstance(reply, str) else ""
 
@@ -104,7 +135,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
                     applied_tasks = [get_task(db, r['task_id']) for r in result['receipts'] if r['task_id']]
                     events.append({'type':'applied', 'proposal_id':row.id, 'tasks':[
                         TaskOut.model_validate(t).model_dump(mode='json') for t in applied_tasks if t]})
-                first_proposal_id = row.id
+                secondary_anchor_id = secondary_anchor_id or row.id
         else:
             settled = ai_data.record_proposal_outcome(db, resolved['proposal_id'], outcome)
             if settled is not None:
@@ -124,7 +155,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         if reply:
             payload["ask_text"] = reply  # ROUTER 问询前缀与 active_pending 快照都读它
         q_row = ai_data.create_proposal(db, kind="question", payload=payload)
-        first_proposal_id = q_row.id
+        question_id = q_row.id
 
     # —— 高可信直通拆分（2026-10-24，workflows.run_ingest_now 同款）——trusted 源
     # todo/calendar 域条目免确认直落（结构性数据可信；笔记/文档提炼的域为 doc
@@ -153,7 +184,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
                        "evidence": split["evidence_direct"], "auto": True}
             prop = ai_data.create_proposal(db, kind="schedule", payload=payload)
             ai_data.record_proposal_outcome(db, prop.id, "accepted")
-            first_proposal_id = first_proposal_id or prop.id
+            secondary_anchor_id = secondary_anchor_id or prop.id
             data_ingest.mark_items_proposed(
                 db, data_ingest.payload_refs("schedule", payload))
             events.append({"type": "applied", "proposal_id": prop.id,
@@ -210,7 +241,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
             payload = {"draft_plan": applied, "auto": True}
             prop = ai_data.create_proposal(db, kind="schedule", payload=payload)
             ai_data.record_proposal_outcome(db, prop.id, "accepted")
-            first_proposal_id = first_proposal_id or prop.id
+            secondary_anchor_id = secondary_anchor_id or prop.id
             events.append({
                 "type": "applied", "proposal_id": prop.id,
                 "tasks": [TaskOut.model_validate(t).model_dump(mode="json") for t in created],
@@ -219,14 +250,16 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     draft_plan = final.get("draft_plan")
     ingest_card_count = 0
     if draft_plan:
+        draft_plan, evidence = _dedupe_draft_task_ids(draft_plan, final.get("evidence") or [])
         payload = {"draft_plan": draft_plan}
-        evidence = final.get("evidence") or []
         if evidence:
             payload["evidence"] = evidence
         if is_ingest:
             payload["from_ingest"] = True  # 数据源页过滤依据（缺标即两处视图都不见）
         if is_bulk:
             payload["bulk"] = True  # 审计标记：弹窗确认的批量草案卡
+        if not is_ingest and not is_bulk and question_id:
+            payload["_question_id"] = question_id
         proposal = ai_data.create_proposal(db, kind="schedule", payload=payload)
         data_ingest.mark_items_proposed(db, data_ingest.payload_refs("schedule", payload))
         if is_ingest:
@@ -238,7 +271,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
             events.append({"type": "bulk", "proposal_id": proposal.id,
                            "draft_plan": draft_plan})
         else:
-            first_proposal_id = first_proposal_id or proposal.id
+            draft_anchor_id = draft_anchor_id or proposal.id
             events.append(
                 {"type": "draft", "proposal_id": proposal.id, "draft_plan": draft_plan}
             )
@@ -255,8 +288,12 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         payload["headline"] = minutes_meta.get("headline") or ""
         payload["items"] = inbox_items
         payload["source_text"] = minutes_meta.get("source_text") or ""
-        proposal = ai_data.create_proposal(db, kind="minutes", payload=payload)
-        first_proposal_id = first_proposal_id or proposal.id
+        stored_payload = (
+            {**payload, "_question_id": question_id}
+            if question_id and not draft_anchor_id and not action_card_id else payload
+        )
+        proposal = ai_data.create_proposal(db, kind="minutes", payload=stored_payload)
+        action_card_id = action_card_id or proposal.id
         events.append(
             {"type": "proposal", "proposal_id": proposal.id, "kind": "minutes",
              "payload": payload}
@@ -268,12 +305,14 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         inbox_payload: dict = {"items": inbox_items}
         if is_ingest:
             inbox_payload["from_ingest"] = True
+        elif question_id and not draft_anchor_id and not action_card_id:
+            inbox_payload["_question_id"] = question_id
         proposal = ai_data.create_proposal(db, kind="inbox", payload=inbox_payload)
         data_ingest.mark_items_proposed(db, data_ingest.payload_refs("inbox", {"items": inbox_items}))
         if is_ingest:
             ingest_card_count += len(inbox_items)
         else:
-            first_proposal_id = first_proposal_id or proposal.id
+            action_card_id = action_card_id or proposal.id
             events.append(
                 {"type": "proposal", "proposal_id": proposal.id, "kind": "inbox",
                  "payload": {"items": inbox_items}}
@@ -288,7 +327,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     preflight = final.get("preflight")
     if preflight:
         proposal = ai_data.create_proposal(db, kind="preflight", payload=preflight)
-        first_proposal_id = first_proposal_id or proposal.id
+        secondary_anchor_id = secondary_anchor_id or proposal.id
         events.append(
             {"type": "proposal", "proposal_id": proposal.id, "kind": "preflight", "payload": preflight}
         )
@@ -299,11 +338,19 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
                    if isinstance(it, dict) and it.get("task_id")]
     if delete_plan:
         payload = {"tasks": delete_plan}
-        proposal = ai_data.create_proposal(db, kind="delete", payload=payload)
-        first_proposal_id = first_proposal_id or proposal.id
+        stored_payload = (
+            {**payload, "_question_id": question_id}
+            if question_id and not draft_anchor_id and not action_card_id else payload
+        )
+        proposal = ai_data.create_proposal(db, kind="delete", payload=stored_payload)
+        action_card_id = action_card_id or proposal.id
         events.append(
             {"type": "proposal", "proposal_id": proposal.id, "kind": "delete", "payload": payload}
         )
+
+    first_proposal_id = (
+        draft_anchor_id or action_card_id or question_id or secondary_anchor_id
+    )
 
     for event in events:
         if event["type"] in ("draft", "proposal", "bulk"):

@@ -17,8 +17,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_serializer, field_valid
 # 枚举集中定义，service / 测试都从这里取（与前端 PRIORITY_COLORS 键对齐）
 Priority = Literal["high", "medium", "low"]
 
-# ORM 的 priority 存 INT（1/2/3），出参转字符串
-_PRIORITY_BY_INT = {1: "high", 2: "medium", 3: "low"}
+# ORM 的 priority 存 INT（1/2/3），出参与 TaskUpdate 转字符串（与 PRIORITY_INT 互逆）
+PRIORITY_BY_INT: dict[int, Priority] = {1: "high", 2: "medium", 3: "low"}
+_PRIORITY_BY_INT = PRIORITY_BY_INT
 
 # 入参 priority 字符串 → 库内 INT（seed 与写路径 service 共用单一来源，与 _PRIORITY_BY_INT 互逆）
 PRIORITY_INT: dict[str, int] = {"high": 1, "medium": 2, "low": 3}
@@ -1227,8 +1228,8 @@ class ProposalOut(BaseModel):
 
     @field_serializer('payload')
     def public_payload(self, payload: dict) -> dict:
-        # 回执摘要和可见条目标识已有公开字段；不要把内部原始清单/signature 复制给 WebView。
-        return {k: v for k, v in payload.items() if k != '_decisions'}
+        # 回执摘要、可见条目标识与关联问询属于内部状态，不要复制给 WebView。
+        return {k: v for k, v in payload.items() if k not in ('_decisions', '_question_id')}
 
 
 class ProposalDecisionItem(BaseModel):

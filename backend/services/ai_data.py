@@ -901,6 +901,11 @@ def active_pending(db: Session) -> dict | None:
     确定性分流，旧表行天然全覆盖零迁移），planner 的 resolution 判定与
     ROUTER 问询前缀都读它。"""
     row = _anchor_proposal(db)
+    if row is None:
+        return None
+    if row.kind != "question":
+        qid = (row.payload or {}).get("_question_id")
+        row = get_proposal(db, qid) if isinstance(qid, str) and qid else None
     if row is None or row.outcome is not None or row.kind != "question":
         return None  # 最后锚点行不是活跃问询（已被新卡顶替 / 已决）→ 无 pending
     p = dict(row.payload or {})

@@ -8,7 +8,7 @@ from uuid import NAMESPACE_URL, uuid5
 from sqlalchemy.orm import Session
 
 from models import Message, Proposal, Task
-from schemas import TaskCreate, TaskUpdate
+from schemas import PRIORITY_BY_INT, PRIORITY_INT, TaskCreate, TaskUpdate
 from services import tasks, undo
 
 KEYS = {'schedule': 'draft_plan', 'inbox': 'items', 'minutes': 'items', 'hardtask': 'steps', 'delete': 'tasks'}
@@ -118,7 +118,10 @@ def _apply(db, row, ledger, cmd, n):
         notes = (f'{notes}（{origin}）' if notes else origin)[:500]
         if mid:
             ref = {'source_key': f'minutes:{mid}'}
-    fields = dict(title=data.get('title'), notes=notes, priority=data.get('priority'),
+    raw_priority = data.get('priority')
+    if isinstance(raw_priority, str) and raw_priority in PRIORITY_INT:
+        raw_priority = PRIORITY_INT[raw_priority]
+    fields = dict(title=data.get('title'), notes=notes, priority=raw_priority,
                   recurrence_rule=data.get('recurrence_rule'), source_key=ref.get('source_key'),
                   source_fingerprint=ref.get('fingerprint') or None, source_evidence=data.get('evidence') or evidence.get('evidence'),
                   duration_mins=data.get('duration'))
@@ -139,7 +142,9 @@ def _apply(db, row, ledger, cmd, n):
     if tid:
         patch = {'start_time': body.start_time, 'end_time': body.end_time}
         if action == 'modify':
-            patch.update({k: getattr(body, k) for k in ('title','priority','notes','recurrence_rule') if k in overlay})
+            patch.update({k: getattr(body, k) for k in ('title', 'notes', 'recurrence_rule') if k in overlay})
+            if 'priority' in overlay and body.priority is not None:
+                patch['priority'] = PRIORITY_BY_INT[body.priority]
         task = tasks.update_task(db, tid, TaskUpdate(**patch))
         if task is None:
             raise ValueError('原任务已删除，不会重新创建')
@@ -182,7 +187,16 @@ def decide(db, pid, commands):
             else:
                 if row.outcome or identity not in ledger['ids']:
                     raise ValueError('建议已变更，请刷新')
-                receipt = _apply(writer, row, ledger, cmd, ledger['ids'].index(identity))
+                idx = ledger['ids'].index(identity)
+                if row.kind == 'schedule' and cmd['action'] not in ('reject', 'skip'):
+                    orig = ledger['entries'][idx]
+                    target_tid = orig.get('task_id') if isinstance(orig, dict) else None
+                    if target_tid and any(
+                        r.get('task_id') == target_tid and r.get('action') not in ('reject', 'skip')
+                        for k, r in ledger['receipts'].items() if k != identity
+                    ):
+                        raise ValueError('同一建议中存在重复任务，请刷新后核对')
+                receipt = _apply(writer, row, ledger, cmd, idx)
                 ledger['receipts'][identity] = receipt
                 changed = True
             results.append({k: v for k, v in dict(item_id=identity, **receipt).items() if k in ('item_id','action','task_id','scheduled')})

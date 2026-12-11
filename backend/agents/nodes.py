@@ -233,6 +233,8 @@ def confirm_shortcut(state: AgentState) -> dict:
 
     raw = (state.get("user_input") or "").strip()
     with SessionLocal() as db:
+        if state.get("pending") or ai_data.active_pending(db) is not None:
+            return {}
         draft = ai_data.active_draft(db)
         pending_delete = ai_data.active_delete(db)
         if draft is not None:
