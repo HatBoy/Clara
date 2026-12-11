@@ -79,8 +79,14 @@ export type ReminderEvent = {
 };
 
 // export 供 lib/ai.ts（AI 助手数据接入）复用同一请求底座与错误口径
-export async function getJson<T>(path: string): Promise<T> {
-  const res = await withStartupRetry(() => fetch(`${API_BASE}${path}`));
+export async function getJson<T>(path: string, timeoutMs = 15_000): Promise<T> {
+  const res = await withStartupRetry(() => {
+    const signal =
+      timeoutMs > 0 && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
+        ? AbortSignal.timeout(timeoutMs)
+        : undefined;
+    return fetch(`${API_BASE}${path}`, signal ? { signal } : undefined);
+  });
   if (!res.ok) throw new Error(`GET ${path} 失败: ${res.status}`);
   return res.json() as Promise<T>;
 }
@@ -571,13 +577,17 @@ export function toFrontendTask(t: ApiTask, projectNameById: Map<string, string>)
   let end: number | undefined;
   if (t.start_time !== null) {
     const s = new Date(t.start_time);
-    const todayStart = dayStartMs(new Date());
-    dateOffset = Math.round((dayStartMs(s) - todayStart) / 86_400_000);
-    start = s.getHours() + s.getMinutes() / 60;
-    if (t.end_time !== null) {
-      const e = new Date(t.end_time);
-      // 跨天 end：按钟点 + 24×天差累加（seed 无跨天数据；出现时画布自然裁剪，待后续支持）
-      end = e.getHours() + e.getMinutes() / 60 + 24 * Math.round((dayStartMs(e) - dayStartMs(s)) / 86_400_000);
+    if (!Number.isNaN(s.getTime())) {
+      const todayStart = dayStartMs(new Date());
+      dateOffset = Math.round((dayStartMs(s) - todayStart) / 86_400_000);
+      start = s.getHours() + s.getMinutes() / 60;
+      if (t.end_time !== null) {
+        const e = new Date(t.end_time);
+        if (!Number.isNaN(e.getTime())) {
+          // 跨天 end：按钟点 + 24×天差累加（seed 无跨天数据；出现时画布自然裁剪，待后续支持）
+          end = e.getHours() + e.getMinutes() / 60 + 24 * Math.round((dayStartMs(e) - dayStartMs(s)) / 86_400_000);
+        }
+      }
     }
   }
   const minutes = t.duration_mins ?? undefined;

@@ -20,8 +20,30 @@ const WINDOW_STATE_FLAGS: StateFlags = StateFlags::SIZE
     .union(StateFlags::POSITION)
     .union(StateFlags::MAXIMIZED);
 
-// 边车子进程句柄；应用退出时取出并 kill，防止僵尸进程
-struct SidecarChild(Mutex<Option<(CommandChild, std::sync::mpsc::Receiver<()>)>>);
+// Windows Job Object 句柄封装：Drop 时 CloseHandle 触发 KILL_ON_JOB_CLOSE，
+// 一次性终止 PyInstaller onefile bootloader 及其解压出的真 Python 进程树。
+#[cfg(target_os = "windows")]
+struct SidecarJob(windows_sys::Win32::Foundation::HANDLE);
+
+#[cfg(target_os = "windows")]
+unsafe impl Send for SidecarJob {}
+
+#[cfg(target_os = "windows")]
+impl Drop for SidecarJob {
+    fn drop(&mut self) {
+        if !self.0.is_null() {
+            unsafe {
+                windows_sys::Win32::Foundation::CloseHandle(self.0);
+            }
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+struct SidecarJob;
+
+// 边车子进程句柄（含 Job Object 灭树句柄）；重启或应用退出时取出并安全收尾
+struct SidecarChild(Mutex<Option<(CommandChild, std::sync::mpsc::Receiver<()>, Option<SidecarJob>)>>);
 
 // 关闭主窗口的行为："hide" = 隐藏到托盘（默认，与后端 AppSettings.close_action
 // 默认一致）/ "quit" = 完全退出。前端拉到设置后经 set_close_behavior 命令同步，
@@ -477,7 +499,8 @@ fn toggle_widget(app: &tauri::AppHandle) {
 // 作业句柄时由内核杀死作业内全部进程，边车不残留；
 // 用户手动启动的 uvicorn 未加入作业，完全不受影响。
 #[cfg(target_os = "windows")]
-fn confine_child_to_job(child_pid: u32) {
+fn confine_child_to_job(child_pid: u32) -> Option<SidecarJob> {
+    use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
@@ -491,7 +514,7 @@ fn confine_child_to_job(child_pid: u32) {
         let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
         if job.is_null() {
             eprintln!("创建 Job Object 失败，边车进程可能残留");
-            return;
+            return None;
         }
         let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
         info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
@@ -503,24 +526,32 @@ fn confine_child_to_job(child_pid: u32) {
         ) == 0
         {
             eprintln!("设置 Job Object KILL_ON_JOB_CLOSE 失败");
-            return;
+            CloseHandle(job);
+            return None;
         }
-        // 句柄带 PROCESS_TERMINATE：Job Object 亦可代替 Exit 回调终止边车
+        // 句柄带 PROCESS_TERMINATE：Job Object 亦可代替 Exit 回调终止整棵边车进程树
         let process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE, 0, child_pid);
         if process.is_null() {
             eprintln!("OpenProcess({child_pid}) 失败，边车进程可能残留");
-            return;
+            CloseHandle(job);
+            return None;
         }
-        if AssignProcessToJobObject(job, process) == 0 {
+        let ok = AssignProcessToJobObject(job, process) != 0;
+        CloseHandle(process);
+        if !ok {
             eprintln!("AssignProcessToJobObject 失败，边车进程可能残留");
+            CloseHandle(job);
+            return None;
         }
-        // 故意不 CloseHandle：作业句柄留在本进程生命周期内，进程退出时
-        // OS 自动关闭句柄并触发 KILL_ON_JOB_CLOSE
+        // 交由 SidecarJob 持有并在 restart_backend / 进程退出时释放以触发内核灭树
+        Some(SidecarJob(job))
     }
 }
 
 #[cfg(not(target_os = "windows"))]
-fn confine_child_to_job(_child_pid: u32) {}
+fn confine_child_to_job(_child_pid: u32) -> Option<SidecarJob> {
+    None
+}
 
 // 验证端口上是否 Clara 后端：手写最小 HTTP/1.1 GET /api/health（不引 HTTP 库），
 // 读首块响应判状态行 200 即认定——本机回环特定端口上其他服务恰对此路径返回
@@ -580,12 +611,12 @@ fn spawn_sidecar(app: &tauri::AppHandle, port: u16) -> Result<(), String> {
     let (mut rx, child) = sidecar_command
         .spawn()
         .map_err(|e| format!("启动 Python 边车失败: {e}"))?;
-    confine_child_to_job(child.pid());
+    let job = confine_child_to_job(child.pid());
     let (stopped, wait) = std::sync::mpsc::channel();
     if let Some(state) = app.try_state::<SidecarChild>() {
-        *state.0.lock().unwrap() = Some((child, wait));
+        *state.0.lock().unwrap() = Some((child, wait, job));
     } else {
-        app.manage(SidecarChild(Mutex::new(Some((child, wait)))));
+        app.manage(SidecarChild(Mutex::new(Some((child, wait, job)))));
     }
 
     // 监听 Python 进程的终端输出（用于在 Rust 控制台查看 Python 日志）
@@ -618,21 +649,32 @@ fn restart_backend(app: tauri::AppHandle) -> Result<(), String> {
     }
     let state = app.state::<SidecarChild>();
     let existing = state.0.lock().unwrap().take();
-    let Some((child, _)) = existing else {
+    let Some((mut child, wait, job)) = existing else {
         return Err("后端进程非本应用管理（可能复用了外部实例），请重启应用".to_string());
     };
-    child
-        .kill()
-        .map_err(|e| format!("终止后端进程失败: {e}"))?;
+    // 先发私有优雅退出指令让 Python 正常收尾释放 SQLite WAL；超时则释放 Job Object
+    // 由内核终止 PyInstaller bootloader + 解压子进程整棵进程树（单杀 child.pid 杀不死真 Python）。
+    let graceful = child.write(b"clara:quit\n").is_ok()
+        && wait.recv_timeout(std::time::Duration::from_secs(5)).is_ok();
+    if !graceful {
+        drop(job);
+        let _ = child.kill();
+    } else {
+        drop(job);
+    }
 
-    // kill 异步生效：轮询端口释放再重启（PyInstaller bootloader 与其运行时
-    // 子进程退场有先后；8s 未释放视为异常，交给用户手动重启兜底）
+    // 轮询端口释放再重启；8s 仍未释放必须报错中止，绝不盲拉第二进程撞 WAL 锁
     let port = read_server_port(&app);
+    let mut released = false;
     for _ in 0..40 {
         if TcpStream::connect(("127.0.0.1", port)).is_err() {
+            released = true;
             break;
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+    if !released {
+        return Err(format!("旧后端进程未能在 8 秒内释放端口 {port}，请手动重启应用以完成恢复"));
     }
     spawn_sidecar(&app, port)
 }
@@ -956,13 +998,14 @@ pub fn run() {
             if let tauri::RunEvent::Exit = event {
                 if let Some(state) = app.try_state::<SidecarChild>() {
                     let owned = state.0.lock().ok().and_then(|mut state| state.take());
-                    if let Some((mut child, wait)) = owned {
+                    if let Some((mut child, wait, job)) = owned {
                         // 私有标准输入通道：只关闭当前宿主实际拉起的进程。
-                        if child.write(b"clara:quit
-").is_ok()
+                        if child.write(b"clara:quit\n").is_ok()
                             && wait.recv_timeout(std::time::Duration::from_secs(24)).is_ok() {
+                            drop(job);
                             return;
                         }
+                        drop(job);
                         if let Err(e) = child.kill() {
                             eprintln!("退出时杀死 Python 边车失败: {e}");
                         }

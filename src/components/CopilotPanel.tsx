@@ -27,6 +27,7 @@ import { PRIORITY_COLORS } from "../data/tasks";
 // 档位复用共享组件 / 常量，优先级圆点复用 inbox-todo-prio-item 类族（CSS 单源）
 import WhenPicker from "./WhenPicker";
 import { DURATION_PRESETS } from "./InboxPanel";
+import { ErrorBoundary } from "./ErrorBoundary";
 import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
 import "./CopilotPanel.css";
 
@@ -147,18 +148,31 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
   // question 行经消息 proposalId 关联到这里被跳过
   if (proposal.kind === "question") return null;
 
+  const payload = proposal.payload ?? {};
   const draftItems =
-    proposal.kind === "schedule" ? ((proposal.payload.draft_plan as DraftPlanItem[]) ?? []) : [];
+    proposal.kind === "schedule" && Array.isArray(payload.draft_plan)
+      ? (payload.draft_plan as DraftPlanItem[])
+      : [];
   const inboxItems =
-    proposal.kind === "inbox" ? ((proposal.payload.items as InboxItem[]) ?? []) : [];
+    proposal.kind === "inbox" && Array.isArray(payload.items)
+      ? (payload.items as InboxItem[])
+      : [];
   const minutesItems =
-    proposal.kind === "minutes" ? ((proposal.payload.items as InboxItem[]) ?? []) : [];
+    proposal.kind === "minutes" && Array.isArray(payload.items)
+      ? (payload.items as InboxItem[])
+      : [];
   const hardtaskSteps =
-    proposal.kind === "hardtask" ? ((proposal.payload.steps as string[]) ?? []) : [];
+    proposal.kind === "hardtask" && Array.isArray(payload.steps)
+      ? (payload.steps as string[])
+      : [];
   const deleteItems =
-    proposal.kind === "delete" ? ((proposal.payload.tasks as DeletePlanItem[]) ?? []) : [];
+    proposal.kind === "delete" && Array.isArray(payload.tasks)
+      ? (payload.tasks as DeletePlanItem[])
+      : [];
   const evidence =
-    proposal.kind === "schedule" ? ((proposal.payload.evidence as EvidenceEntry[]) ?? []) : [];
+    proposal.kind === "schedule" && Array.isArray(payload.evidence)
+      ? (payload.evidence as EvidenceEntry[])
+      : [];
   // 溯源行：schedule 按 evidence.idx 对齐 draft_plan 序，inbox 逐条 source_ref；缺失 →「无溯源」
   const traceRows =
     proposal.kind === "schedule"
@@ -274,7 +288,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
         )}
       </div>
 
-      {pending && proposal.kind === "schedule" && !editing && [...new Set(draftItems.map(item => item.start.slice(0, 10)))].map(day => (
+      {pending && proposal.kind === "schedule" && !editing && [...new Set(draftItems.map(item => typeof item?.start === "string" ? item.start.slice(0, 10) : "").filter(Boolean))].map(day => (
         <button key={day} type="button" className="copilot-proposal-trace-toggle" onClick={() => onPreviewDay(draftItems, day)}>查看 {day} 预览</button>
       ))}
       {proposal.kind === "schedule" && !editing && (
@@ -442,14 +456,14 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
           + 清单条目；多会议一次 LLM 合并产出，组间留白分隔 */}
       {proposal.kind === "prep" && (
         <div className="copilot-proposal-preflight">
-          {(proposal.payload.meetings as PrepMeeting[] | undefined)?.map((m, i) => (
+          {(Array.isArray(payload.meetings) ? (payload.meetings as PrepMeeting[]) : []).map((m, i) => (
             <div key={m.task_id || i} className="copilot-proposal-prep-group">
               <p className="copilot-proposal-headline">
                 {fmtPrepWhen(m.start)} · {m.title}
               </p>
               <p className="copilot-proposal-note">{m.headline}</p>
               <ul className="copilot-proposal-items">
-                {m.checklist.map((line, j) => (
+                {(Array.isArray(m.checklist) ? m.checklist : []).map((line, j) => (
                   <li key={j} className="copilot-proposal-item">
                     <span className="copilot-proposal-item-title">{line}</span>
                   </li>
@@ -1224,13 +1238,15 @@ function CopilotPanel({
                 )}
               </div>
               {m.role === "assistant" && linked && (
-                <ProposalCard
-                  proposal={linked}
-                  key={`${linked.id}:${linked.item_ids.join(",")}`}
-                  onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
-                  onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
-                  onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
-                />
+                <ErrorBoundary compact label="建议卡片" key={`eb:${linked.id}`}>
+                  <ProposalCard
+                    proposal={linked}
+                    key={`${linked.id}:${linked.item_ids.join(",")}`}
+                    onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
+                    onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
+                    onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
+                  />
+                </ErrorBoundary>
               )}
             </div>
           );

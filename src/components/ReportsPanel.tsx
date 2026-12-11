@@ -40,10 +40,13 @@ import {
   fetchStatsSummary,
   generateStatsReport,
   setStatsAdvice,
+  toFrontendTask,
   type StatsAdviceItem,
   type StatsReportRow,
   type StatsSummary,
 } from "../lib/api";
+import { notifyPeer } from "../lib/sync";
+import { removeTasks, upsertTasks } from "../lib/taskStore";
 import { saveStatsImagePath, saveStatsReportPath } from "../lib/tauri";
 import WeeklyCalibration from "./WeeklyCalibration";
 import EnergyCurve from "./EnergyCurve";
@@ -70,12 +73,14 @@ const DeltaBadge = ({ value, fmt }: { value: number; fmt?: (n: number) => string
 
 const fmtReportDate = (iso: string) => {
   const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "—";
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 };
 
 /** 周期区间：周报 = start ~ +6 天；月报 = ~ 当月最后一天 */
 const fmtPeriodRange = (type: "week" | "month", startIso: string) => {
   const s = new Date(startIso);
+  if (Number.isNaN(s.getTime())) return "—";
   const e = new Date(s);
   if (type === "week") e.setDate(e.getDate() + 6);
   else e.setMonth(e.getMonth() + 1, 0); // 次月 0 天 = 当月最后一天
@@ -156,6 +161,8 @@ function AdviceChecklist({
       if (leavingInbox && cur.todo_id) {
         try {
           await deleteTask(cur.todo_id);
+          removeTasks([cur.todo_id]);
+          notifyPeer("main", { kind: "delete", taskIds: [cur.todo_id] });
         } catch {
           /* 任务可能已在收件箱被处理/删除——清锚点照常继续 */
         }
@@ -174,6 +181,10 @@ function AdviceChecklist({
     setTodoBusy(index);
     try {
       const created = await createTask({ title: text.slice(0, 30) });
+      // P2-3：同步写入前端 taskStore 并广播小部件，确保左侧栏收件箱计数与列表即时更新
+      const feTask = toFrontendTask(created, new Map());
+      upsertTasks([feTask]);
+      notifyPeer("main", { kind: "upsert", tasks: [feTask] });
       // 状态 + 任务锚点同步落 payload（2026-11-17 修复：此前只标本地态切页即丢）
       onUpdate(await setStatsAdvice(report.id, index, "inboxed", created.id));
     } catch {

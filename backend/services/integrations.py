@@ -119,13 +119,18 @@ def _require_client(db: Session):
 
 
 def get_key_settings(db: Session) -> IntegrationSettings:
-    """数据接入配置单行（id 恒 1，get_or_create——同 settings.get_settings 先例）。"""
+    """数据接入配置单行（id 恒 1，并发首访 ON CONFLICT DO NOTHING 防 409）。"""
     row = db.get(IntegrationSettings, 1)
     if row is None:
-        row = IntegrationSettings(id=1)
-        db.add(row)
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        db.execute(
+            sqlite_insert(IntegrationSettings)
+            .values(id=1)
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
         db.commit()
-        db.refresh(row)
+        row = db.get(IntegrationSettings, 1)
     return row
 
 

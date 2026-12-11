@@ -6,6 +6,7 @@ import "@fontsource-variable/inter";
 import "../styles/tokens.css";
 import "./reminder.css";
 import ReminderWindow from "./ReminderWindow";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { initApiBase } from "../lib/api";
 import { disablePageContextMenu } from "../lib/contextMenu";
 
@@ -14,7 +15,9 @@ void initApiBase().then(() => {
   disablePageContextMenu();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <ReminderWindow />
+      <ErrorBoundary>
+        <ReminderWindow />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 });

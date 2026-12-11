@@ -729,7 +729,6 @@ def run_sync(db: Session, client: WebDavClient, cfg) -> dict:
     stats = {"tables_changed": 0, "inserted": 0, "updated": 0,
              "bytes_pushed": 0, "bytes_pulled": 0}
     pushed_tables: dict[str, dict] = {}
-    snapshots: dict[str, list[dict]] = {}  # 与推送同源的 Base 落盘内容
     any_pushed = False  # 是否发生过表文件推送（False 且 manifest 未变 → 也不推）
     plans: list[dict] = []  # 阶段 1 产物：每表合并决策（写库/推送都消费它）
 
@@ -826,29 +825,30 @@ def run_sync(db: Session, client: WebDavClient, cfg) -> dict:
             if ins or upd or doomed:
                 stats["tables_changed"] += 1
 
-    # —— 阶段 3：推送（网络；本地已提交——推送失败不回滚用户数据）—————————
+    # —— 阶段 2.5：纯拉取表立即落盘 Base 快照（零网络 IO）———————————————
+    # 凡是本地已提交且与远端一致的纯拉取表，不依赖任何后续网络推送，立即落盘
+    # Base 快照——即便阶段 3 任意待推表遇 503 中断，所有纯拉取表均保持 L==Base
+    # 严格一致，绝不因拓扑顺序在出错表之后而留下幽灵复活窗口。
+    to_push: list[tuple[dict, str]] = []
     for p in plans:
         name, actual = p["name"], p["actual"]
         actual_hash = _hash_rows(actual)
         if actual_hash == p["remote_hash"] and name in remote_tables:
-            # 纯拉取轮：远端 manifest 已收录该表且合并结果与远端一致（本地
-            # 只是应用了远端变更）——不回推同内容（2026-11-16 真机批：对端
-            # 改→我拉的轮次曾全量回推 22 表 + manifest，请求翻倍撞限频）。
-            # 「name in remote_tables」前提不可省：**运行中新增的空表**内容
-            # 与远端（无文件=空）一致，若跳过则 manifest 永不收录该表，而
-            # Base 已落快照 → 下轮表级守卫误拦「远端缺失表文件」（真机二
-            # 轮实测抓到）——新表必须推一次让对端知晓
-            snapshots[name] = actual
+            _save_base(name, actual)
             pushed_tables[name] = {"sha1": actual_hash, "rows": len(actual),
                                    "updated_at": datetime.now().isoformat(timespec="seconds")}
-            continue
+        else:
+            to_push.append((p, actual_hash))
+
+    # —— 阶段 3：逐表推送待推表（Base 留待 manifest 原子提交成功后统一落盘）———
+    for p, actual_hash in to_push:
+        name, actual = p["name"], p["actual"]
         payload = {"table": name, "rows": actual}
         if not actual and p["clear_from"]:
             payload["cleared_from"] = p["clear_from"]
         client.push_table(name, payload)
         any_pushed = True
         stats["bytes_pushed"] += len(json.dumps(payload, ensure_ascii=False))
-        snapshots[name] = actual  # Base 与推送字节级同源（hash 恒一致）
         pushed_tables[name] = {"sha1": actual_hash, "rows": len(actual),
                                "updated_at": datetime.now().isoformat(timespec="seconds")}
 
@@ -878,11 +878,9 @@ def run_sync(db: Session, client: WebDavClient, cfg) -> dict:
         }
         client.push_manifest(manifest_out)
 
-    # 快照落地（与推送同源的 actual——manifest.sha1 与 Base 内容 hash 恒一致，
-    # 「远端未变」判定才可靠；跳过的表 Base 本就未变不重写。失败 = 整轮失败，
-    # TabDav 教训：否则下轮无法检测删除）
-    for name, rows in snapshots.items():
-        _save_base(name, rows)
+    # 待推表 Base 快照与元数据在 manifest 原子提交成功后落盘（与远端提交点对齐）
+    for p, _ in to_push:
+        _save_base(p["name"], p["actual"])
     _save_base_meta(cfg.device_id or "")
     # 远端探测记忆（2026-11-15 迭代四）：30s 轻探测的比对基准 = **远端 manifest
     # 现状**——推了 manifest 记推送形态；纯拉取轮（manifest 未推）记拉到的原

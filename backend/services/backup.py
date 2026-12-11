@@ -39,7 +39,12 @@ import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from services.device_secrets import portable, strip_database
+from services.device_secrets import (
+    capture_local_secret_refs,
+    portable,
+    reconcile_local_secret_refs,
+    strip_database,
+)
 from config import DATABASE_PATH, IS_PACKAGED, get_data_dir
 
 logger = logging.getLogger(__name__)
@@ -351,6 +356,11 @@ def prune_auto_backups(dest_dir: str | None = None, keep_days: int = 7) -> int:
     return removed
 
 
+def has_pending_restore() -> bool:
+    """是否存在待应用的覆盖恢复标记（用于退出阶段跳过 WebDAV 冲刷）。"""
+    return (get_data_dir() / _STAGING_DIR / _PENDING_FLAG).is_file()
+
+
 def apply_pending_restore() -> bool:
     """恢复第二阶段（新进程 lifespan 最前调用，须先于任何数据库连接）：
     staging 存在 PENDING 标记则原子替换库/配置快照并清理（Tauri 偏好自
@@ -369,11 +379,13 @@ def apply_pending_restore() -> bool:
     if DATABASE_PATH.exists():
         _standalone_db(DATABASE_PATH)
     local_sync = _read_sync_settings_row(DATABASE_PATH)
+    local_secrets = capture_local_secret_refs(DATABASE_PATH)
     with tempfile.TemporaryDirectory(dir=staging) as work:
         candidate = Path(work) / "clara.db"
         shutil.copy2(new_db, candidate)
         strip_database(candidate)
         _reconcile_sync_settings_after_restore(local_sync, candidate)
+        reconcile_local_secret_refs(local_secrets, candidate)
         _standalone_db(candidate)
         os.replace(candidate, DATABASE_PATH)
 
@@ -449,13 +461,12 @@ def _reconcile_sync_settings_after_restore(local_row: dict | None, db_path: Path
             conn = sqlite3.connect(db_path)
             cols = {r[1] for r in conn.execute("PRAGMA table_info(sync_settings)")}
         if local_row is None:
-            # 本机首装：备份带来的行只换 device_id（防署名复用），凭证照单全收
+            # 本机首装：备份带来的行只换 device_id（防署名复用），凭证照单全收；
+            # 若原备份开着同步，暂停自动同步防 2s 后冷启动 LWW 被云端较新数据反冲
             if restored is not None and restored.get("device_id"):
                 conn.execute("UPDATE sync_settings SET device_id = ?",
                              (str(_uuid.uuid4()),))
-                conn.commit()
-            return
-        if restored is not None and (restored.get("webdav_url") or "").strip():
+        elif restored is not None and (restored.get("webdav_url") or "").strip():
             # 只沿用同地址且同账号的本机授权，不从灾备包继承秘密。
             same = all(local_row.get(k) == restored.get(k) for k in ("webdav_url", "webdav_username"))
             conn.execute("UPDATE sync_settings SET device_id = ?, webdav_password = ?",
@@ -470,6 +481,20 @@ def _reconcile_sync_settings_after_restore(local_row: dict | None, db_path: Path
                     "INSERT OR REPLACE INTO sync_settings (" + ", ".join(keys)
                     + ") VALUES (" + ", ".join("?" for _ in keys) + ")",
                     tuple(local_row[k] for k in keys))
+        # 安全暂停自动同步（P0-1）：覆盖恢复已清同步基线，若放任 2s 后自动冷启动
+        # union+LWW，云端较新记录会立即反冲覆盖刚恢复的旧备份。改为置停并留清晰提示。
+        if "webdav_enabled" in cols:
+            enabled_row = conn.execute(
+                "SELECT webdav_enabled FROM sync_settings WHERE id = 1").fetchone()
+            if enabled_row and enabled_row[0]:
+                if "last_sync_error" in cols:
+                    conn.execute(
+                        "UPDATE sync_settings SET webdav_enabled = 0, last_sync_ok = 0, "
+                        "last_sync_error = ? WHERE id = 1",
+                        ("已从备份恢复本地数据，为防云端较新记录自动覆盖已暂停同步；"
+                         "请确认数据后手动点击「立即同步」（与云端合并）或清空云端目录再重新开启",))
+                else:
+                    conn.execute("UPDATE sync_settings SET webdav_enabled = 0 WHERE id = 1")
         conn.commit()
     finally:
         conn.close()

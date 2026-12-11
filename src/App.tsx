@@ -29,6 +29,7 @@ import ReminderToast, {
 } from "./components/ReminderToast";
 import UndoBar from "./components/UndoBar";
 import OnboardingWizard from "./components/OnboardingWizard";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
   PROJECT_COLORS,
   isScheduled,
@@ -1471,27 +1472,29 @@ function App() {
           onMouseDown={(e) => startResize(e, "right")}
         />
       )}
-      <CopilotPanel
-        style={copilotStyle}
-        onCollapse={collapseRight}
-        onOpenSettings={handleOpenSettings}
-        // AI 总闸状态（2026-10-21 五点修缮）：关闭时面板进入引导态——
-        // 「AI 助手已关闭」引导卡 + 输入禁用，总闸效果前端可见
-        aiEnabled={settings.aiEnabled}
-        draft={aiDraft}
-        // 收到结算回执后再撤幽灵方块。
-        onDiscardDraft={discardDraft}
-        onDraft={handleDraftEvent}
-        onDecide={handleDecide}
-        onApplied={handleAppliedEvent}
-        // 采集轮收尾（ingest_done 帧）：卡在数据源页对话框零卡片，递增钥匙刷
-        // 数据源徽标/面板——chat 轮出卡不递增的既有纪律只对对话框内可见卡成立
-        onIngestDone={ingestDone}
-        // 批量排期草案（bulk 帧）→ 开弹窗清单确认
-        onBulk={handleBulkEvent}
-        // 工作流事件后的重拉信号（morning/ingest/nightly 递增）
-        refreshKey={aiRefreshKey}
-      />
+      <ErrorBoundary compact label="助手面板">
+        <CopilotPanel
+          style={copilotStyle}
+          onCollapse={collapseRight}
+          onOpenSettings={handleOpenSettings}
+          // AI 总闸状态（2026-10-21 五点修缮）：关闭时面板进入引导态——
+          // 「AI 助手已关闭」引导卡 + 输入禁用，总闸效果前端可见
+          aiEnabled={settings.aiEnabled}
+          draft={aiDraft}
+          // 收到结算回执后再撤幽灵方块。
+          onDiscardDraft={discardDraft}
+          onDraft={handleDraftEvent}
+          onDecide={handleDecide}
+          onApplied={handleAppliedEvent}
+          // 采集轮收尾（ingest_done 帧）：卡在数据源页对话框零卡片，递增钥匙刷
+          // 数据源徽标/面板——chat 轮出卡不递增的既有纪律只对对话框内可见卡成立
+          onIngestDone={ingestDone}
+          // 批量排期草案（bulk 帧）→ 开弹窗清单确认
+          onBulk={handleBulkEvent}
+          // 工作流事件后的重拉信号（morning/ingest/nightly 递增）
+          refreshKey={aiRefreshKey}
+        />
+      </ErrorBoundary>
       {/* 右栏与拖拽条：日程/收件箱/项目/数据源页显示（统计页单独处理） */}
       {!rightCollapsed &&
         activeView !== "reports" &&

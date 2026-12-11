@@ -90,14 +90,20 @@ _CLOCK_FIELDS = ("morning_brief_min", "ingest_brief_min", "nightly_start_min")
 
 
 def get_settings(db: Session) -> AppSettings:
-    """读取设置行；无则按 DEFAULTS 落行（GET 即 get_or_create，二次幂等）。"""
+    """读取设置行；无则按 DEFAULTS 原子幂等落行（并发首访 ON CONFLICT DO NOTHING 防 409）。"""
     row = db.get(AppSettings, SETTINGS_ROW_ID)
     if row is None:
-        row = AppSettings(id=SETTINGS_ROW_ID, **DEFAULTS)
-        db.add(row)
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        res = db.execute(
+            sqlite_insert(AppSettings)
+            .values(id=SETTINGS_ROW_ID, **DEFAULTS)
+            .on_conflict_do_nothing(index_elements=["id"])
+        )
         db.commit()
-        db.refresh(row)
-        logger.info("初始化设置行：按默认值落库 %s", DEFAULTS)
+        row = db.get(AppSettings, SETTINGS_ROW_ID)
+        if res.rowcount:
+            logger.info("初始化设置行：按默认值落库 %s", DEFAULTS)
     return row
 
 

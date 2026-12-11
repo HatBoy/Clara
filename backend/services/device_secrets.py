@@ -190,3 +190,98 @@ def prune_orphaned_secrets(data_dir: Path, *, now=None) -> int:
     except (OSError, sqlite3.Error, ValueError) as exc:
         logging.getLogger(__name__).warning('凭证维护未完成（%s），保留未清理文件', type(exc).__name__)
         return 0
+
+
+_RESTORE_LOOKUP = {
+    'model_providers': ('id', 'name'),
+    'integration_settings': ('id',),
+    'chat_channels': ('provider', 'id'),
+    'mcp_servers': ('id', 'name'),
+}
+
+
+def _valid_local_ref(table: str, raw) -> bool:
+    """校验裸列值是否为本机 credentials/ 目录中真实存在的 DPAPI 句柄引用。"""
+    if raw is None or raw == '':
+        return False
+    val = raw
+    if table == 'mcp_servers' and isinstance(raw, str):
+        try:
+            val = json.loads(raw)
+        except ValueError:
+            return False
+    if not isinstance(val, str) or not re.fullmatch(_PREFIX + '[a-f0-9]{32}', val):
+        return False
+    token = val[len(_PREFIX):]
+    return (get_data_dir() / 'credentials' / token).is_file()
+
+
+def capture_local_secret_refs(db_path: Path) -> dict[str, list[dict]]:
+    """覆盖恢复前从本机旧库摘取非 sync_settings 表的有效本机 DPAPI 引用与端点身份，
+    供本机恢复同身份同端点自动回填，避免恢复一次日程误清本机全部 API Key/渠道密钥。"""
+    if not db_path.exists():
+        return {}
+    saved: dict[str, list[dict]] = {}
+    with closing(sqlite3.connect(db_path.as_uri() + '?mode=ro', uri=True)) as db:
+        for table, keys in _RESTORE_LOOKUP.items():
+            cols = {c[1] for c in db.execute(f'PRAGMA table_info({table})')}
+            fields = [f for f in _FIELDS[table] if f in cols]
+            if not fields:
+                continue
+            select_cols = list(dict.fromkeys([*(k for k in keys if k in cols),
+                                              *(d for d in _DEST.get(table, ()) if d in cols),
+                                              *fields]))
+            rows = []
+            for rec in db.execute(f"SELECT {','.join(select_cols)} FROM {table}"):
+                row = dict(zip(select_cols, rec))
+                valid_fields = {f: row[f] for f in fields if _valid_local_ref(table, row.get(f))}
+                if valid_fields:
+                    rows.append({
+                        'keys': {k: row.get(k) for k in keys if k in row},
+                        'dest': {d: row.get(d) for d in _DEST.get(table, ()) if d in row},
+                        'fields': valid_fields,
+                    })
+            if rows:
+                saved[table] = rows
+    return saved
+
+
+def reconcile_local_secret_refs(saved: dict[str, list[dict]], db_path: Path) -> int:
+    """将本机旧库的有效 DPAPI 句柄安全回填到恢复库中同身份且端点未变的对应行。
+    跨设备灾备包在陌生设备无对应本机句柄或端点不匹配，自然保持为空，零越权继承。"""
+    if not saved or not db_path.exists():
+        return 0
+    restored = 0
+    with closing(sqlite3.connect(db_path)) as db:
+        for table, entries in saved.items():
+            cols = {c[1] for c in db.execute(f'PRAGMA table_info({table})')}
+            keys = [k for k in _RESTORE_LOOKUP.get(table, ()) if k in cols]
+            dest_cols = [d for d in _DEST.get(table, ()) if d in cols]
+            fields = [f for f in _FIELDS[table] if f in cols]
+            if not keys or not fields:
+                continue
+            select_cols = list(dict.fromkeys(['rowid', *keys, *dest_cols]))
+            target_rows = [dict(zip(select_cols, r))
+                           for r in db.execute(f"SELECT {','.join(select_cols)} FROM {table}")]
+            for t_row in target_rows:
+                matched = None
+                for k in keys:
+                    if t_row.get(k) is None:
+                        continue
+                    matched = next((e for e in entries if e['keys'].get(k) == t_row[k]), None)
+                    if matched is not None:
+                        break
+                if matched is None:
+                    continue
+                if any(matched['dest'].get(d) != t_row.get(d) for d in dest_cols):
+                    continue  # 端点已变：拒绝沿用旧凭证
+                updates = {f: v for f, v in matched['fields'].items() if f in fields}
+                if not updates:
+                    continue
+                assigns = ', '.join(f'{f}=?' for f in updates)
+                db.execute(f'UPDATE {table} SET {assigns} WHERE rowid=?',
+                           (*updates.values(), t_row['rowid']))
+                restored += 1
+        if restored:
+            db.commit()
+    return restored

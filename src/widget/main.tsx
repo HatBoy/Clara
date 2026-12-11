@@ -13,6 +13,7 @@ import "../components/InboxPanel.css";
 import "../components/ConfirmPopover.css";
 import "./widget.css";
 import WidgetWindow from "./WidgetWindow";
+import { ErrorBoundary } from "../components/ErrorBoundary";
 import { initApiBase } from "../lib/api";
 import { disablePageContextMenu } from "../lib/contextMenu";
 
@@ -21,7 +22,9 @@ void initApiBase().then(() => {
   disablePageContextMenu();
   ReactDOM.createRoot(document.getElementById("root") as HTMLElement).render(
     <React.StrictMode>
-      <WidgetWindow />
+      <ErrorBoundary>
+        <WidgetWindow />
+      </ErrorBoundary>
     </React.StrictMode>,
   );
 });

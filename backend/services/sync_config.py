@@ -27,20 +27,26 @@ SYNC_ROW_ID = 1
 
 
 def get_sync_config(db: Session) -> SyncSettings:
-    """读取配置行；无则按默认值落行 + 生成 device_id（get_or_create，二次幂等）。"""
+    """读取配置行；无则按默认值原子幂等落行 + 生成 device_id（并发首访防 409）。"""
     row = db.get(SyncSettings, SYNC_ROW_ID)
     if row is None:
-        row = SyncSettings(
-            id=SYNC_ROW_ID,
-            webdav_enabled=False,
-            auto_backup_enabled=True,
-            device_id=str(uuid.uuid4()),
+        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+        res = db.execute(
+            sqlite_insert(SyncSettings)
+            .values(
+                id=SYNC_ROW_ID,
+                webdav_enabled=False,
+                auto_backup_enabled=True,
+                device_id=str(uuid.uuid4()),
+            )
+            .on_conflict_do_nothing(index_elements=["id"])
         )
-        db.add(row)
         db.commit()
-        db.refresh(row)
-        logger.info("初始化同步备份配置行（device_id=%s）", row.device_id)
-    if not row.device_id:  # 防御：异常历史行补签
+        row = db.get(SyncSettings, SYNC_ROW_ID)
+        if res.rowcount and row is not None:
+            logger.info("初始化同步备份配置行（device_id=%s）", row.device_id)
+    if row is not None and not row.device_id:  # 防御：异常历史行补签
         row.device_id = str(uuid.uuid4())
         db.commit()
     return row

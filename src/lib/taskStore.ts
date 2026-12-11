@@ -169,9 +169,12 @@ export function reloadPruned(): void {
         if (seq !== reloadSeq) return;
         const fresh = batches.flat().map((t) => toFrontendTask(t, nameById));
         const freshIds = new Set(fresh.map((t) => t.id));
+        // P0-5：fromDay 为绝对 epoch day，t.dateOffset 为相对今日偏移——先换算同基准
+        // 再比对，避免 "+7 < 20768" 恒真导致同步/撤销已删日程永久残留画布。
+        const minOffset = fromDay - epochDayOf(new Date());
         tasks = [
           ...tasks.filter((t) =>
-            freshIds.has(t.id) ? false : isScheduled(t) && t.dateOffset < fromDay),
+            freshIds.has(t.id) ? false : isScheduled(t) && t.dateOffset < minOffset),
           ...fresh,
         ];
         commit();

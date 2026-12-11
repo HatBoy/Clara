@@ -574,13 +574,23 @@ def _migrate_updated_at_columns(eng) -> None:
                 "WHERE updated_at IS NULL"))
 
 
+# 其余同步表（原本自带 updated_at 列与 ORM onupdate，2026-12-11 P2-4 一并挂
+# WHEN 守卫触发器：ORM 写路径显式带新时间戳不重触发，裸 SQL / Core UPDATE 漏带
+# updated_at 时由触发器自动补盖，彻底堵住 LWW 时间戳漏更面）
+_EXTRA_SYNC_UA_TABLES = [
+    "projects", "tasks", "app_settings", "model_providers",
+    "integration_settings", "mcp_servers", "cli_tools", "chat_channels",
+    "chat_state", "memory_rules", "custom_briefs", "ingest_sources",
+]
+
+
 def _ensure_updated_at_triggers(eng) -> None:
     """updated_at 的 WHEN 守卫触发器（同步备份地基，机制同 _ensure_episodic_fts：
     create_all 不建触发器，新库老库恒经本函数；IF NOT EXISTS 幂等，drop_all 后
     随表删除、重建后由 init_db / conftest 再挂）。
 
     WHEN NEW.updated_at IS OLD.updated_at 的两向语义：
-    - 业务写路径（ORM UPDATE 不含未修改列）→ NEW==OLD → 触发器盖本地 now ✓
+    - 业务写路径（ORM UPDATE 不含未修改列或裸 SQL）→ NEW==OLD → 触发器盖本地 now ✓
     - 同步引擎显式写远端 updated_at → NEW!=OLD → 不触发（否则每次 pull 都把远端
       时间戳污染成本地 now，三路合并的 LWW 判据变脏）✓
     recursive_triggers 默认 OFF：内层 UPDATE 不会再触发自身，也不会连锁本表其他
@@ -589,8 +599,9 @@ def _ensure_updated_at_triggers(eng) -> None:
     from sqlalchemy import inspect, text
 
     tables = set(inspect(eng).get_table_names())
+    trigger_targets = list(dict.fromkeys([*_NEEDS_UPDATED_AT, *_EXTRA_SYNC_UA_TABLES]))
     with eng.begin() as conn:
-        for name in _NEEDS_UPDATED_AT:
+        for name in trigger_targets:
             if name not in tables:
                 continue
             pk_cols = list(Base.metadata.tables[name].primary_key.columns)

@@ -232,6 +232,14 @@ def apply_merge(db: Session, path: str, strategy: str) -> dict:
                             skipped += 1
                             continue
                         key, local_row, collided = hit[pk], hit, True
+                if name == "memory_rules" and local_row.get("source") in ("user_manual", "chat"):
+                    # 兑现 analyze_merge 的受保护规则承诺（P0-3）：用户手动锁定/对话明示
+                    # 规则不被旧备份或 AI 推导行覆盖；仅当备份同样是用户明示且更新才允许。
+                    backup_user = row.get("source") in ("user_manual", "chat")
+                    lt, rt = row_codec.row_ts(local_row), row_codec.row_ts(row)
+                    if (not backup_user) or (lt is not None and (rt is None or lt >= rt)):
+                        skipped += 1
+                        continue
                 if name == 'proposals' and ('_decisions' in (row.get('payload') or {}) or
                                             '_decisions' in (local_row.get('payload') or {})):
                     # 指纹回执是已执行副作用，不是可随旧备份丢弃的普通内容。
@@ -255,6 +263,25 @@ def apply_merge(db: Session, path: str, strategy: str) -> dict:
                 db.execute(table.update().where(
                     getattr(table.c, pk) == key).values(**values))
                 updated += 1
+        # 守住 memory_rules 120 条总量上限（超限仅裁剪低置信 ai_reflect，绝不删手动规则）
+        if tables.get("memory_rules"):
+            from sqlalchemy import delete as sa_delete, select as sa_select
+            from models import MemoryRule
+            from services.ai_data import MEMORY_RULES_MAX
+
+            all_rules = list(db.scalars(
+                sa_select(MemoryRule).order_by(
+                    MemoryRule.source != "user_manual",
+                    MemoryRule.source != "chat",
+                    MemoryRule.confidence.desc(),
+                    MemoryRule.updated_at.desc(),
+                )))
+            overflow = len(all_rules) - MEMORY_RULES_MAX
+            if overflow > 0:
+                victims = [r.id for r in reversed(all_rules)
+                           if r.source not in ("user_manual", "chat")][:overflow]
+                if victims:
+                    db.execute(sa_delete(MemoryRule).where(MemoryRule.id.in_(victims)))
     if inserted or updated:
         mark_tables_dirty([n for n in tables if tables[n]])
         schedule_now()  # 合并结果防抖推上远端

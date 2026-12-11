@@ -342,24 +342,10 @@ function InboxPanel({
     showNotice(`已将「${todo.title}」执行时间改到 ${hhmm}`);
   };
 
-  // 编辑区开关：点已展开卡收起（先显式落盘备注与属性草稿——卸载不走 blur/无
-  // 提交点），点新卡换目标并装载该卡草稿
-  const toggleExpand = (todo: Task) => {
-    if (expandedId === todo.id) {
-      finishNote(todo);
-      flushDraft(todo);
-      setDraft(null);
-      setExpandedId(null);
-      setRecurrenceOpen(false);
-      setWhenOpen(false);
-      setTimeOpen(false);
-      setWhenDraft("");
-      setTimeDraft("");
-      return;
-    }
-    // 换目标前显式落盘旧卡草稿：键盘路径（Tab 聚焦编辑按钮后 Enter）只产生 click
-    // 不产生 pointerdown，外点收起监听不触发，直接装载新卡草稿会静默覆盖旧卡输入
-    if (expandedId !== null) {
+  // 统一展开单点（P1-3 修复）：列表点击与搜索定位共用——先落盘旧卡草稿，再原子装载新卡
+  // 全部编辑态，杜绝搜索跳转只改 expandedId 漏装 draft 导致的跨卡覆写数据篡改。
+  const openCard = (todo: Task) => {
+    if (expandedId !== null && expandedId !== todo.id) {
       const prev = tasks.find((t) => t.id === expandedId);
       finishNote(prev);
       flushDraft(prev);
@@ -383,6 +369,24 @@ function InboxPanel({
     setTimeDraft(
       isScheduled(todo) && todo.recurrence ? fmtTime(todo.start) : "",
     );
+  };
+
+  // 编辑区开关：点已展开卡收起（先显式落盘备注与属性草稿——卸载不走 blur/无
+  // 提交点），点新卡换目标并装载该卡草稿
+  const toggleExpand = (todo: Task) => {
+    if (expandedId === todo.id) {
+      finishNote(todo);
+      flushDraft(todo);
+      setDraft(null);
+      setExpandedId(null);
+      setRecurrenceOpen(false);
+      setWhenOpen(false);
+      setTimeOpen(false);
+      setWhenDraft("");
+      setTimeDraft("");
+      return;
+    }
+    openCard(todo);
   };
 
   // 展开态点卡片外任意处自动收起：落点仍在当前展开卡内的交互（圆点/胶囊/双击标题）
@@ -435,7 +439,10 @@ function InboxPanel({
   }, [expandedId]); // title 变更不重拉（编辑中提示跳变扰人）；下次展开自然刷新
   useEffect(() => {
     if (!focusTask) return;
-    setExpandedId(focusTask.id);
+    const target = tasks.find((t) => t.id === focusTask.id);
+    if (target) {
+      openCard(target);
+    }
     setFocusFlash(focusTask.id);
     document
       .querySelector(`[data-task-id="${focusTask.id}"]`)

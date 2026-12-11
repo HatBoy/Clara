@@ -98,13 +98,19 @@ async def lifespan(app: FastAPI):
     agent_task.cancel()
     sync_task.cancel()
     # 退出前最终冲刷（2026-11-15 迭代四）：防抖 3s 窗口内改完就关应用的最后一波
-    # 本地变更推出去（三端一致）；拿不到锁（恰在同步中）或超时/失败不阻塞退出
-    try:
-        await asyncio.wait_for(asyncio.to_thread(sync_engine.flush_on_exit), timeout=20)
-    except Exception as exc:
-        # busy（在途轮持锁）是可解释形态：在途轮自身可能被退出硬杀于中途，靠
-        # manifest 自愈收敛无最终丢失（docs/sync-backup.md）；留痕便于排障
-        logger.info("退出前同步冲刷未完成（%s）", exc)
+    # 本地变更推出去（三端一致）；若存在待应用的覆盖恢复（PENDING.restore），必须
+    # 跳过退出冲刷——绝不能把恢复前的误操作/脏数据临死前推上 WebDAV 污染云端。
+    from services.backup import has_pending_restore
+
+    if has_pending_restore():
+        logger.info("检测到待应用备份恢复，跳过退出前同步冲刷")
+    else:
+        try:
+            await asyncio.wait_for(asyncio.to_thread(sync_engine.flush_on_exit), timeout=20)
+        except Exception as exc:
+            # busy（在途轮持锁）是可解释形态：在途轮自身可能被退出硬杀于中途，靠
+            # manifest 自愈收敛无最终丢失（docs/sync-backup.md）；留痕便于排障
+            logger.info("退出前同步冲刷未完成（%s）", exc)
 
 
 app = FastAPI(title="Clara Local Engine", lifespan=lifespan)

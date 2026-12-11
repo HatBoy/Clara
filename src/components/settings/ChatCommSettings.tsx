@@ -222,11 +222,14 @@ function ScanLoginModal({
     void fetchQr();
   }, []);
 
-  // 轮询循环（2s 一拍递归 setTimeout，卸载即停；confirmed 后端已落库拉起 worker）
+  // 轮询循环（P1-4 修复：自调度递归 setTimeout，挂载期间持续每 2s 轮询直至命中终态
+  // 或卸载；不再依赖 status 重跑 effect，根除 status==="wait" 同值 bailout 2s 后停摆）
   useEffect(() => {
-    if (!ticket || ["loading", "confirmed"].includes(status)) return;
+    if (!ticket) return;
+    const TERMINAL = new Set(["confirmed", "expired", "verify_code_blocked", "binded_redirect"]);
     let cancelled = false;
-    const timer = window.setTimeout(async () => {
+    let timer = 0;
+    const tick = async () => {
       try {
         const res = await pollWechatLoginStatus(
           ticket,
@@ -241,15 +244,20 @@ function ScanLoginModal({
           return;
         }
         setStatus(res.status);
+        if (TERMINAL.has(res.status)) return;
       } catch {
         /* 单轮失败不打断循环（网络抖动下一轮重试） */
       }
-    }, 2000);
+      if (!cancelled) {
+        timer = window.setTimeout(() => void tick(), 2000);
+      }
+    };
+    timer = window.setTimeout(() => void tick(), 2000);
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [ticket, status]);
+  }, [ticket]);
 
   const statusText: Record<string, string> = {
     wait: "打开手机微信，扫一扫识别二维码",
