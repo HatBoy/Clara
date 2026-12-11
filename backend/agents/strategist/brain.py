@@ -16,14 +16,13 @@ pos 1163 戛然而止）；②改走 call_llm_json 站进解析失败回喂重�
 伞外——残余的非法字符类失败靠重试救回）。
 """
 
-import inspect
 import logging
 import re
 
 from agents.common import delta_emitter, status_emitter
-from agents.parsing import loads_obj
+from agents.parsing import call_llm_json
 
-from .prompts import JSON_RETRY_TEMPLATE, build_strategist_prompt
+from .prompts import build_strategist_prompt
 from .state import StrategistState
 
 logger = logging.getLogger(__name__)
@@ -113,46 +112,23 @@ class _StrategyJsonStreamer:
 
 
 def brain_node(state: StrategistState) -> dict:
-    """大脑节点：单次流式 JSON LLM 产策略四件套（边收边推 strategy 正文 + 失败窄域修复重试）。"""
-    from services.llm import call_llm
-
+    """大脑节点：单次流式 JSON LLM 产策略四件套（边收边推 strategy 正文 + 复用 call_llm_json 窄域重试）。"""
     scenario = state.get("scenario_type") or "execution"
     deep_context = state.get("deep_context") or {}
     system, user = build_strategist_prompt(
         scenario, state.get("trigger_input") or "",
         deep_context, state.get("memory_rules") or [])
     status_emitter()("正在组织思路…")  # 单次 LLM 大头过程反馈
-    messages = [{"role": "system", "content": system},
-                {"role": "user", "content": user}]
-    # 仅当调用方接受 on_chunk（含真实 call_llm 与支持流式的替身）且存在流式通道时开启边收边推，
-    # 后台 cron（run_preflight）或三参测试替身零侵入直走 json_mode
-    emit = delta_emitter()
-    use_stream = False
+    # 仅在流式通道存在时挂增量解码回调（后台 cron 零开销）
+    on_chunk = None
     try:
         from langgraph.config import get_stream_writer
 
         if get_stream_writer() is not None:
-            sig = inspect.signature(call_llm)
-            use_stream = "on_chunk" in sig.parameters or any(
-                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-            )
+            on_chunk = _StrategyJsonStreamer(delta_emitter()).feed
     except Exception:
-        use_stream = False
-    if use_stream:
-        streamer = _StrategyJsonStreamer(emit)
-        raw = call_llm(messages, json_mode=True, max_tokens=_BRAIN_MAX_TOKENS,
-                       on_chunk=streamer.feed)
-    else:
-        raw = call_llm(messages, json_mode=True, max_tokens=_BRAIN_MAX_TOKENS)
-    data = loads_obj(raw)
-    if data is None:
-        head = (raw or "")[:120].replace("\n", " ")
-        logger.warning("[strategist] brain：首轮 JSON 解析失败，窄域修复重试一次（残文头 120 字：%s）", head)
-        retry_user = user + JSON_RETRY_TEMPLATE.format(head=head)
-        data = loads_obj(call_llm(
-            [{"role": "system", "content": system},
-             {"role": "user", "content": retry_user}],
-            json_mode=True, max_tokens=_BRAIN_MAX_TOKENS))
+        on_chunk = None
+    data = call_llm_json(system, user, max_tokens=_BRAIN_MAX_TOKENS, on_chunk=on_chunk)
     if not isinstance(data, dict):
         # 兜底轮 checklist 恒空：dispatcher 据此零卡纯文字（cron 轮由 headline
         # 确定性合成，卡上只有空清单——异常路径少 UI 产物原则）

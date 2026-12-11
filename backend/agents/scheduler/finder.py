@@ -23,6 +23,7 @@ Node4 裁决器（批 6），SLOT_REFINE 单次微调随旧统一轮退役（收
 """
 
 import logging
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from agents.common import bump_day_load, status_emitter
@@ -141,13 +142,26 @@ def _eff_duration(e: dict, philosophy: set[str]) -> int:
     return duration
 
 
-def pick_candidates(e: dict, *, now: datetime, philosophy: set, rainy: set,
-                    busy_acc: list, ctx: dict, day_load: dict | None,
-                    avoid: list | None, same_clock: bool,
+@dataclass(frozen=True)
+class _SearchEnv:
+    """finder 候选搜槽共享上下文（收敛 11 参数团簇，消除重复透传）。"""
+
+    now: datetime
+    philosophy: set
+    rainy: set
+    busy_acc: list
+    ctx: dict
+    day_load: dict | None
+    avoid: list | None
+
+
+def pick_candidates(e: dict, env: _SearchEnv, *, same_clock: bool,
                     user_will: bool = False, limit: int = 3) -> list[datetime]:
     """单条目约束组装 + 过滤通勤闸后返回至多 limit 个多样化候选槽。
     当 deep-work 将时长抬升至 120m 但无可用 120m 块时，自动降级尝试真实时长，
     避免平白丢弃 90m 可用空档。"""
+    now, philosophy, rainy = env.now, env.philosophy, env.rainy
+    busy_acc, ctx, day_load, avoid = env.busy_acc, env.ctx, env.day_load, env.avoid
     profile = e.get("profile") if isinstance(e.get("profile"), dict) else {}
     real_dur = e["duration"] or 60
     eff_dur = _eff_duration(e, philosophy)
@@ -208,14 +222,15 @@ def pick_candidates(e: dict, *, now: datetime, philosophy: set, rainy: set,
 
 
 def pick_candidate(e: dict, *, now: datetime, philosophy: set, rainy: set,
-               busy_acc: list, ctx: dict, day_load: dict | None,
-               avoid: list | None, same_clock: bool,
-               user_will: bool = False) -> datetime | None:
+                   busy_acc: list, ctx: dict, day_load: dict | None,
+                   avoid: list | None, same_clock: bool,
+                   user_will: bool = False) -> datetime | None:
     """兼容出口：返回 pick_candidates 的首推槽。"""
-    picked = pick_candidates(
-        e, now=now, philosophy=philosophy, rainy=rainy,
-        busy_acc=busy_acc, ctx=ctx, day_load=day_load,
-        avoid=avoid, same_clock=same_clock, user_will=user_will, limit=1)
+    env = _SearchEnv(
+        now=now, philosophy=philosophy, rainy=rainy,
+        busy_acc=busy_acc, ctx=ctx, day_load=day_load, avoid=avoid,
+    )
+    picked = pick_candidates(e, env, same_clock=same_clock, user_will=user_will, limit=1)
     return picked[0] if picked else None
 
 
@@ -296,11 +311,14 @@ def finder_node(state: SchedulerState) -> dict:
                         e.get("title"))
 
     # —— conflict 条目：主荐即改期建议（不占 busy、不进草案——用户没确认）——
+    env = _SearchEnv(
+        now=now, philosophy=philosophy, rainy=rainy,
+        busy_acc=busy_acc, ctx=ctx, day_load=day_load, avoid=avoid,
+    )
     sugg: datetime | None = None
     for i, e in enumerate(conflict_queue):
-        slot = pick_candidate(e, now=now, philosophy=philosophy, rainy=rainy,
-                              busy_acc=busy_acc, ctx=ctx, day_load=day_load,
-                              avoid=avoid, same_clock=True)
+        picked = pick_candidates(e, env, same_clock=True, limit=1)
+        slot = picked[0] if picked else None
         if i == 0:
             sugg = slot
         if slot is not None:
@@ -321,9 +339,7 @@ def finder_node(state: SchedulerState) -> dict:
     for e in agent_entries:
         if e.get("_freq_blocked"):
             continue
-        cands = pick_candidates(e, now=now, philosophy=philosophy, rainy=rainy,
-                                busy_acc=busy_acc, ctx=ctx, day_load=day_load,
-                                avoid=avoid, same_clock=False,
+        cands = pick_candidates(e, env, same_clock=False,
                                 user_will=bool(e.get("_from_user")), limit=3)
         slot = cands[0] if cands else None
         if slot is None:

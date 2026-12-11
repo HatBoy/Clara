@@ -60,7 +60,9 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
                lunch: tuple[int, int] | None,
                load_summary=None, weather=None, rules=None,
                use_ai: bool = True,
-               day_budget: int | None = None) -> dict[str, datetime | None]:
+               day_budget: int | None = None,
+               day_high_count: dict | None = None,
+               max_high_per_day: int | None = None) -> dict[str, datetime | None]:
     """为一批条目定时间：规则找空档 → AI 微调 → 校验回落（返回 {key: 时刻|None}）。
 
     entries 条目：{"key": str, "title": str, "priority": int, "duration": int,
@@ -82,6 +84,8 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
     now = now.replace(second=0, microsecond=0)
     busy_acc = list(busy)  # 累积副本：同批条目互不重叠（不改动调用方列表）
     day_load = day_busy_minutes(busy) if day_budget is not None else None
+    high_counts = (dict(day_high_count) if day_high_count is not None
+                   else ({} if max_high_per_day is not None else None))
     # 偏好避让窗（批 5）：rules 同时喂 AI 微调层（软指引）与规则/校验层
     # （硬闸）——「周五下午别排事」不再只靠模型自觉
     avoid = parse_avoid_windows(list(rules or []))
@@ -98,12 +102,15 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
             # _hint_to_not_before 产过去 not_before → suggest_slot 从过去扫出
             # 已过时刻草案；finder.pick_candidate 同款防御，引擎层单点补齐）
             start_from = now
+        is_high = (e.get("priority") or 2) == 1
         slot = suggest_slot(
             start_from, e["duration"], busy_acc,
             day_start_min=day_start_min, day_end_min=day_end_min, lunch=lunch,
             morning_only=title_morning_only(e["title"]),
             same_clock_first=bool(e.get("same_clock_first")),
-            day_load=day_load, day_budget=day_budget, avoid_windows=avoid)
+            day_load=day_load, day_budget=day_budget, avoid_windows=avoid,
+            day_high_count=high_counts if is_high else None,
+            max_high_per_day=max_high_per_day if is_high else None)
         rule_slots[e["key"]] = slot
         if slot is not None:
             tail = (TAIL_BUFFER_MIN if e["duration"] >= 90
@@ -112,6 +119,8 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
             busy_acc.append((slot, slot + timedelta(
                 minutes=e["duration"] + tail)))
             bump_day_load(day_load, slot.date(), e["duration"])
+            if is_high and high_counts is not None:
+                high_counts[slot.date()] = high_counts.get(slot.date(), 0) + 1
 
     finals: dict[str, datetime | None] = dict(rule_slots)
     candidates = {e["key"]: e for e in entries if rule_slots[e["key"]] is not None}
@@ -142,6 +151,11 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
                 if day_load is not None:  # 每日负荷同步剔除自身旧位置贡献
                     day_eff = dict(day_load)
                     bump_day_load(day_eff, rule.date(), -e["duration"])
+                is_high = (e.get("priority") or 2) == 1
+                high_eff = None
+                if is_high and high_counts is not None:
+                    high_eff = dict(high_counts)
+                    high_eff[rule.date()] = max(0, high_eff.get(rule.date(), 0) - 1)
                 earliest = max(now, e.get("from") or now)
                 if (cand.tzinfo is not None or cand < earliest or
                         (cand.date() - earliest.date()).days > SLOT_MAX_DAYS or
@@ -153,7 +167,9 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
                         day_start_min=day_start_min, day_end_min=day_end_min,
                         lunch=lunch, morning_only=title_morning_only(e["title"]),
                         day_load=day_eff, day_budget=day_budget,
-                        avoid_windows=avoid):
+                        avoid_windows=avoid,
+                        day_high_count=high_eff,
+                        max_high_per_day=max_high_per_day if is_high else None):
                     finals[key] = cand
                     # 微调槽生效则旧规则槽同步退场（2026-10-21 复查批 A 修——
                     # 旧版只 append 新槽，旧槽残影双计日预算还挡后续条目的微调
@@ -163,6 +179,9 @@ def plan_slots(*, entries: list[dict], busy: list[tuple[datetime, datetime]],
                     busy_acc.append((cand, cand + timedelta(minutes=dur_total)))
                     bump_day_load(day_load, rule.date(), -e["duration"])
                     bump_day_load(day_load, cand.date(), e["duration"])
+                    if is_high and high_counts is not None:
+                        high_counts[rule.date()] = max(0, high_counts.get(rule.date(), 0) - 1)
+                        high_counts[cand.date()] = high_counts.get(cand.date(), 0) + 1
     return finals
 
 
@@ -243,7 +262,7 @@ def auto_schedule_run(db, task_id: str) -> dict:
     语义与批量/对话入口一致）。
     """
     from services.settings import get_settings  # 函数内 import 防环（house style）
-    from services.tasks import busy_intervals, get_task
+    from services.tasks import busy_intervals, day_high_priority_counts, get_task
 
     t = get_task(db, task_id)
     if t is None:
@@ -261,13 +280,17 @@ def auto_schedule_run(db, task_id: str) -> dict:
     from services.ai_data import injected_rules
 
     rules = injected_rules(db, settings=s, with_personality=False).all
+    phil_ids = {p.strip() for p in (s.ai_philosophy or "").split(",") if p.strip()}
+    mit3 = "mit-3" in phil_ids
     finals = plan_slots(
         entries=[{"key": t.id, "title": t.title, "priority": t.priority or 2,
                   "duration": duration, "from": now, "same_clock_first": False}],
         busy=busy, now=now,
         day_start_min=s.calendar_start_min, day_end_min=s.calendar_end_min,
         lunch=lunch, use_ai=False, day_budget=s.work_minutes_per_day,
-        rules=rules)
+        rules=rules,
+        day_high_count=day_high_priority_counts(db) if mit3 else None,
+        max_high_per_day=3 if mit3 else None)
     slot = finals.get(t.id)
     if slot is None:
         raise NoSlotError(f"未来 {SLOT_MAX_DAYS} 天没有「{t.title}」的可用空档")

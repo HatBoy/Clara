@@ -120,17 +120,9 @@ def _require_client(db: Session):
 
 def get_key_settings(db: Session) -> IntegrationSettings:
     """数据接入配置单行（id 恒 1，并发首访 ON CONFLICT DO NOTHING 防 409）。"""
-    row = db.get(IntegrationSettings, 1)
-    if row is None:
-        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    from database import get_or_create_singleton
 
-        db.execute(
-            sqlite_insert(IntegrationSettings)
-            .values(id=1)
-            .on_conflict_do_nothing(index_elements=["id"])
-        )
-        db.commit()
-        row = db.get(IntegrationSettings, 1)
+    row, _ = get_or_create_singleton(db, IntegrationSettings, row_id=1)
     return row
 
 

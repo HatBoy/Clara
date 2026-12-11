@@ -330,6 +330,9 @@ def run_reflection(db: Session) -> ReflectionReport:
     提示词日期与取数日期漂移。"""
     report = ReflectionReport()
     report.decayed, report.removed = decay_stale_rules(db)
+    # 反向破锚（2.2）：ai_reflect 硬约束禁区内用户主动手动排入并完成 ≥2 次，
+    # 立即衰减 -0.15 并摘除硬锚退回软参考，无需苦等 90 天自然衰减
+    _reverse_unanchor_contradicted_rules(db)
     # 高置信打锚先于"无信号"早退（同衰减先例）：安静夜晚锚也要刷新（置信
     # 跌破阈值/文本改写后的重摘都在这一晚发生）；批 7 起顺带回填旧行 slot
     report.anchored = _anchor_high_confidence_rules(db)
@@ -386,6 +389,69 @@ def run_reflection(db: Session) -> ReflectionReport:
         return report
     _apply_actions(db, actions, report)
     return report
+
+
+def _reverse_unanchor_contradicted_rules(db: Session) -> int:
+    """反向破锚（2.2 抗污染自愈）：当用户在 ai_reflect 硬约束禁区内主动手动排入任务
+    并勾选完成达 2 次时，衰减 confidence -0.15 并摘除 structured_anchor 退回软参考。"""
+    from datetime import datetime, timedelta
+    from sqlalchemy import select
+    from models import Task
+    from services.preference_slots import hits_window, parse_avoid_windows
+
+    anchored_ai = [
+        r for r in list_memory_rules(db)
+        if r.source == "ai_reflect" and getattr(r, "structured_anchor", None)
+    ]
+    if not anchored_ai:
+        return 0
+    cutoff = datetime.now() - timedelta(days=30)
+    done_tasks = list(db.scalars(
+        select(Task).where(
+            Task.is_deleted.is_(False),
+            Task.done_at.is_not(None),
+            Task.start_time.is_not(None),
+            Task.start_time >= cutoff,
+            Task.source_key.is_(None),
+            Task.all_day.is_(False),
+        )
+    ))
+    if len(done_tasks) < 2:
+        return 0
+    today_iso = date.today().isoformat()
+    unanchored = 0
+    for rule in anchored_ai:
+        text = f"[{rule.category}] {rule.content}"
+        windows = parse_avoid_windows([text]) or parse_avoid_windows([rule.content])
+        if not windows:
+            continue
+        seen = dict(rule.confirmed_sources or {})
+        hits: list[str] = []
+        for t in done_tasks:
+            key = f"contradict:{t.id}"
+            if key in seen:
+                continue
+            dur = t.duration_mins or (
+                int((t.end_time - t.start_time).total_seconds() // 60)
+                if t.end_time and t.end_time > t.start_time
+                else 60
+            )
+            if hits_window(t.start_time, max(15, dur), windows) is not None:
+                hits.append(key)
+        if len(hits) >= 2:
+            rule.confidence = round(max(0.5, (rule.confidence or 0.8) - 0.15), 2)
+            rule.structured_anchor = None
+            for k in hits:
+                seen[k] = today_iso
+            rule.confirmed_sources = seen
+            unanchored += 1
+            logger.info(
+                "记忆反向破锚：规则「%s」在禁区内有 %d 次手动完成反证，置信降至 %.2f 并摘锚",
+                rule.content, len(hits), rule.confidence,
+            )
+    if unanchored:
+        db.commit()
+    return unanchored
 
 
 def _anchor_high_confidence_rules(db) -> int:

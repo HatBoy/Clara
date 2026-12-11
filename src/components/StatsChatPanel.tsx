@@ -23,6 +23,7 @@ import {
   type StatsAskTurn,
   type StatsFactCandidate,
 } from "../lib/api";
+import { useStickToBottom } from "../lib/useStickToBottom";
 import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
 import "./StatsChatPanel.css";
 
@@ -76,9 +77,12 @@ function StatsChatPanel({
   const [cmdIdx, setCmdIdx] = useState(0);
   const [cmdDismissed, setCmdDismissed] = useState(false);
   const feedRef = useRef<HTMLDivElement>(null);
-  const stickBottomRef = useRef(true);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+
+  // 智能吸底滚动（与 CopilotPanel 复用共享 Hook，消除重复监听）
+  const scrollDep = `${messages.length}:${messages[messages.length - 1]?.content.length ?? 0}:${pendingFacts?.length ?? 0}`;
+  const { stickRef: stickBottomRef } = useStickToBottom(feedRef, scrollDep, true);
 
   // 挂载拉取持久化历史（2026-11-16 真机批七：此前纯内存态切页即清、无跨设备
   // 同步；现落 stats_messages 表随 WebDAV 同步——对端 /clear 经删除传播多端清空）。
@@ -97,23 +101,6 @@ function StatsChatPanel({
       cancelled = true;
     };
   }, []);
-
-  // 智能吸底滚动：向上翻阅历史不被新消息强行拽回底部
-  useEffect(() => {
-    const el = feedRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
-
-  useEffect(() => {
-    if (stickBottomRef.current) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [messages, pendingFacts]);
 
   const updateLast = (content: string) => {
     setMessages((prev) => {

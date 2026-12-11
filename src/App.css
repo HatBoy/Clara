@@ -26,6 +26,24 @@
   gap: 10px;
 }
 
+.sync-boot-hint.restore-choice {
+  border-radius: 12px;
+  padding: 8px 14px;
+  flex-wrap: wrap;
+}
+
+.sync-boot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sync-boot-hint.restore-choice .copilot-prop-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
 .sync-boot-hint.error {
   /* 票 15 收编：原硬编码珊瑚色 #e3a5a5（暗色专用死值，亮色白玻璃底上
      对比度约 2:1 不可读）→ 失败态文字口径 --danger，亮暗自适应 */

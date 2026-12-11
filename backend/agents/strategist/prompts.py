@@ -84,12 +84,6 @@ OUTPUT_SCHEMA = """只输出 JSON（不要围栏、不要 JSON 以外的文字�
  "memory_updates": [{"category": "≤30字", "content": "≤200字", "evidence": "≤200字，必须引用上下文具体事实"}]}
 action_items 至多 6 条，没有就给空数组；memory_updates 至多 2 条（夜间复盘外的场景确有依据才提）；evidence 为空整条作废——宁缺勿编。"""
 
-# JSON 解析失败窄域修复提示模板（提示词集中管理于 prompts.py，brain.py 引用）
-JSON_RETRY_TEMPLATE = (
-    "\n\n【注意】你上一次的输出不是合法 JSON（开头内容：{head}…）。"
-    "请重新回答，只输出一个合法的 JSON 对象——不要解释文字、不要 markdown 围栏、不要 <think> 思考过程。"
-)
-
 
 def build_strategist_prompt(scenario: str, trigger_input: str,
                             deep_context: dict, memory_rules: list[str]

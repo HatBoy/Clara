@@ -9,6 +9,7 @@ graph.py / nodes.py / reflection.py 三处共用同一份实现，杜绝复制�
 （节点兜底 smalltalk / 降级纯文本，编排零卡零落库）。
 """
 
+import inspect
 import json
 import logging
 import re
@@ -55,18 +56,32 @@ def loads_obj(text: str) -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def call_llm_json(system: str, user: str, *, max_tokens: int) -> dict | None:
+def call_llm_json(system: str, user: str, *, max_tokens: int,
+                  on_chunk=None) -> dict | None:
     """json_mode 调用 + 解析 + 窄域修复重试一次（2026-11-01 优化批 4）。
 
-    解析失败把残文头回喂重问一次（带「只输出合法 JSON」的明确约束）——只服务
-    schedule 链 profiler / adjudicator 两次大 JSON（qwen 思考污染的真机痛点：
-    降级文案不是等价体验）。重试只发生在本会失败的调用上，轮调用数上限不变；
-    仍失败返回 None 走调用方既有降级（引擎回落规则槽 / 保持 finder 主荐）。"""
+    支持可选 on_chunk 流式回调（自动探测 call_llm 签名兼容测试三参替身）；
+    解析失败把残文头回喂重问一次（带「只输出合法 JSON」的明确约束）——
+    scheduler 与 strategist 双轨共用单源，杜绝重试逻辑重复。"""
     from services.llm import call_llm
 
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": user}]
-    out = call_llm(messages, json_mode=True, max_tokens=max_tokens)
+    if on_chunk is not None:
+        try:
+            sig = inspect.signature(call_llm)
+            accepts_chunk = "on_chunk" in sig.parameters or any(
+                p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+            )
+        except Exception:
+            accepts_chunk = False
+        out = (
+            call_llm(messages, json_mode=True, max_tokens=max_tokens, on_chunk=on_chunk)
+            if accepts_chunk
+            else call_llm(messages, json_mode=True, max_tokens=max_tokens)
+        )
+    else:
+        out = call_llm(messages, json_mode=True, max_tokens=max_tokens)
     data = loads_obj(out)
     if data is not None:
         return data

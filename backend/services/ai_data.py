@@ -731,17 +731,9 @@ def day_user_excerpts(db: Session, *, day: date,
 
 def get_chat_state(db: Session) -> ChatState:
     """对话状态单例行（id 恒 1）：并发首访 ON CONFLICT DO NOTHING 防 409。"""
-    row = db.get(ChatState, 1)
-    if row is None:
-        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    from database import get_or_create_singleton
 
-        db.execute(
-            sqlite_insert(ChatState)
-            .values(id=1)
-            .on_conflict_do_nothing(index_elements=["id"])
-        )
-        db.commit()
-        row = db.get(ChatState, 1)
+    row, _ = get_or_create_singleton(db, ChatState, row_id=1)
     return row
 
 

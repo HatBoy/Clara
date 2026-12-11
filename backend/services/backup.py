@@ -356,6 +356,24 @@ def prune_auto_backups(dest_dir: str | None = None, keep_days: int = 7) -> int:
     return removed
 
 
+_RESTORE_SYNC_PENDING_FLAG = "restore_sync_pending.flag"
+
+
+def restore_sync_pending_path() -> Path:
+    """覆盖恢复后暂停自动同步的待决标记文件路径（前端顶部双选条据此展示）。"""
+    return get_data_dir() / _RESTORE_SYNC_PENDING_FLAG
+
+
+def is_restore_sync_pending() -> bool:
+    """是否存在待用户二选一确认的恢复同步保护标记。"""
+    return restore_sync_pending_path().is_file()
+
+
+def clear_restore_sync_pending() -> None:
+    """清除恢复同步待决标记。"""
+    restore_sync_pending_path().unlink(missing_ok=True)
+
+
 def has_pending_restore() -> bool:
     """是否存在待应用的覆盖恢复标记（用于退出阶段跳过 WebDAV 冲刷）。"""
     return (get_data_dir() / _STAGING_DIR / _PENDING_FLAG).is_file()
@@ -482,7 +500,8 @@ def _reconcile_sync_settings_after_restore(local_row: dict | None, db_path: Path
                     + ") VALUES (" + ", ".join("?" for _ in keys) + ")",
                     tuple(local_row[k] for k in keys))
         # 安全暂停自动同步（P0-1）：覆盖恢复已清同步基线，若放任 2s 后自动冷启动
-        # union+LWW，云端较新记录会立即反冲覆盖刚恢复的旧备份。改为置停并留清晰提示。
+        # union+LWW，云端较新记录会立即反冲覆盖刚恢复的旧备份。改为置停并写待决标记，
+        # 由前端顶部 .sync-boot-hint 引导用户选择「以本次恢复为准推送云端」或「与云端合并」。
         if "webdav_enabled" in cols:
             enabled_row = conn.execute(
                 "SELECT webdav_enabled FROM sync_settings WHERE id = 1").fetchone()
@@ -492,9 +511,12 @@ def _reconcile_sync_settings_after_restore(local_row: dict | None, db_path: Path
                         "UPDATE sync_settings SET webdav_enabled = 0, last_sync_ok = 0, "
                         "last_sync_error = ? WHERE id = 1",
                         ("已从备份恢复本地数据，为防云端较新记录自动覆盖已暂停同步；"
-                         "请确认数据后手动点击「立即同步」（与云端合并）或清空云端目录再重新开启",))
+                         "请在顶部提示条或此处选择「以恢复为准推云端」或「与云端合并」",))
                 else:
                     conn.execute("UPDATE sync_settings SET webdav_enabled = 0 WHERE id = 1")
+                flag = restore_sync_pending_path()
+                flag.parent.mkdir(parents=True, exist_ok=True)
+                flag.write_text("pending", encoding="utf-8")
         conn.commit()
     finally:
         conn.close()

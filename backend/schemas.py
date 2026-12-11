@@ -1495,6 +1495,13 @@ class SyncConfigOut(BaseModel):
     last_test_ok: Optional[bool] = None
     last_test_ms: Optional[int] = None
     syncing: bool = False
+    restore_sync_pending: bool = False
+
+
+class SyncRestoreResolveIn(BaseModel):
+    """覆盖恢复后同步策略二选一（P0-1）：push_local 以恢复为准推云端 / merge 与云端合并 / dismiss 稍后处理。"""
+
+    mode: Literal["push_local", "merge", "dismiss"]
 
 
 class SyncConfigUpdate(BaseModel):

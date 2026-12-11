@@ -974,6 +974,68 @@ def sync_now() -> dict:
     return _sync_once(manual=True)
 
 
+def force_push_local_once() -> dict:
+    """以本地恢复数据为准强制覆盖推送到 WebDAV 云端并重写本地 Base 快照（P0-1）。"""
+    if not _sync_lock.acquire(timeout=0):
+        return {"busy": True}
+    take_dirty_tables()
+    try:
+        with database.SessionLocal() as db:
+            cfg = get_sync_config(db)
+            if not cfg.webdav_url:
+                return {"error": "未配置 WebDAV 服务地址"}
+            client = _client_from_config(cfg)
+            try:
+                client.ensure_dirs()
+                pushed_tables: dict[str, dict] = {}
+                actual_by_table: dict[str, list[dict]] = {}
+                bytes_pushed = 0
+                for name in SYNC_TABLES:
+                    rows = table_rows(db, name)
+                    actual_by_table[name] = rows
+                    h = _hash_rows(rows)
+                    payload = {"table": name, "rows": rows}
+                    client.push_table(name, payload)
+                    bytes_pushed += len(json.dumps(payload, ensure_ascii=False))
+                    pushed_tables[name] = {
+                        "sha1": h,
+                        "rows": len(rows),
+                        "updated_at": datetime.now().isoformat(timespec="seconds"),
+                    }
+                manifest_out = {
+                    "app": "clara-sync",
+                    "format": 1,
+                    "device_id": cfg.device_id,
+                    "updated_at": datetime.now().isoformat(timespec="seconds"),
+                    "tables": pushed_tables,
+                }
+                client.push_manifest(manifest_out)
+                for name, rows in actual_by_table.items():
+                    _save_base(name, rows)
+                _save_base_meta(cfg.device_id or "")
+                global _last_seen_hashes
+                _last_seen_hashes = {t: v.get("sha1") for t, v in pushed_tables.items()}
+                cfg.last_sync_at = datetime.now()
+                cfg.last_sync_ok = True
+                cfg.last_sync_error = None
+                db.commit()
+                logger.info("恢复覆盖推送完成：共 %d 张表，%d 字节", len(SYNC_TABLES), bytes_pushed)
+                _broadcast_sync(True, None, len(SYNC_TABLES))
+                return {"tables_changed": len(SYNC_TABLES), "bytes_pushed": bytes_pushed}
+            except (WebDavError, OSError) as e:
+                cfg.last_sync_at = datetime.now()
+                cfg.last_sync_ok = False
+                cfg.last_sync_error = str(e)[:400]
+                db.commit()
+                logger.warning("恢复覆盖推送失败：%s", e)
+                _broadcast_sync(False, str(e)[:200], 0)
+                return {"error": str(e)[:400]}
+            finally:
+                client.close()
+    finally:
+        _sync_lock.release()
+
+
 # 远端探测记忆（run_sync 成功尾部回写；None = 进程启动后未同步过 → 首次探测
 # 恒判「有变化」触发一轮完整同步，无害）
 _last_seen_hashes: dict | None = None

@@ -40,6 +40,22 @@ class Base(DeclarativeBase):
     """所有 ORM 模型的声明基类（models.py 中的表都继承它）。"""
 
 
+def get_or_create_singleton(db, model, *, row_id: int = 1, defaults: dict | None = None):
+    """单例表原子幂等读取/初始化（ON CONFLICT DO NOTHING 防并发首访 409）。
+    返回 (row, created)。"""
+    row = db.get(model, row_id)
+    if row is not None:
+        return row, False
+    from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+    values = {"id": row_id, **(defaults or {})}
+    res = db.execute(
+        sqlite_insert(model).values(**values).on_conflict_do_nothing(index_elements=["id"])
+    )
+    db.commit()
+    return db.get(model, row_id), bool(res.rowcount)
+
+
 def _migrate_task_columns(eng) -> None:
     """轻量列迁移：create_all 只建新表、不改已有表——模型新增列在此补 ALTER TABLE
     ADD COLUMN（SQLite 加列无锁表开销）。迁移需求再多时引入 Alembic，当前列清单驱动。

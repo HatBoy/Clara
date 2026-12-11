@@ -20,6 +20,7 @@ import {
   type AiEpisodicFact,
   type AiMemoryRule,
   type RuleConflict,
+  type StructuredAnchor,
 } from "../../lib/ai";
 import { request } from "../../lib/api";
 import { dateKeyOfOffset } from "../../data/tasks";
@@ -42,15 +43,15 @@ const SLOT_GROUPS: { key: string; label: string }[] = [
 const WEEK_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
 const fmtMin = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-function describeAnchor(anchor: Record<string, unknown> | null | undefined): string {
+function describeAnchor(anchor: StructuredAnchor | null | undefined): string {
   if (!anchor) return "硬约束";
   const fmtSpan = (s: number, e: number) => (s === 0 && e >= 1440 ? "全天" : `${fmtMin(s)}–${fmtMin(e)}`);
   const lo = typeof anchor.start_min === "number" ? anchor.start_min : 0;
   const hi = typeof anchor.end_min === "number" ? anchor.end_min : 1440;
   const extras = Array.isArray(anchor.extra_windows)
-    ? (anchor.extra_windows as { start_min?: number; end_min?: number }[])
+    ? anchor.extra_windows
         .filter((w) => typeof w.start_min === "number" && typeof w.end_min === "number")
-        .map((w) => fmtSpan(w.start_min!, w.end_min!))
+        .map((w) => fmtSpan(w.start_min, w.end_min))
     : [];
   const span = [fmtSpan(lo, hi), ...extras].join("、");
   if (anchor.workdays) return `硬约束 · 工作日 ${span}`;
@@ -95,10 +96,9 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   const [rules, setRules] = useState<AiMemoryRule[]>([]);
   const [facts, setFacts] = useState<AiEpisodicFact[]>([]);
   const [error, setError] = useState<string | null>(null);
-  // 新增表单草稿
+  // 新增表单草稿（3.4.7 精简：手写规则仅需分类 + 一句话，隐藏反直觉证据框）
   const [nc, setNc] = useState("");
   const [nt, setNt] = useState("");
-  const [ne, setNe] = useState("");
   const [creating, setCreating] = useState(false);
   // 行内编辑态（editingId = null 为无）
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -144,7 +144,6 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         setRules((prev) => [...prev, row]);
         setNc("");
         setNt("");
-        setNe("");
         setConflict(null);
       })
       .catch((e) =>
@@ -181,7 +180,6 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         setRules((prev) => prev.map((r) => (r.id === targetId ? row : r)));
         setNc("");
         setNt("");
-        setNe("");
         setConflict(null);
       })
       .catch((e) => errText(e, "合并失败：分类 1–30 字、内容 1–200 字"))
@@ -189,7 +187,7 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
   };
 
   const add = () => {
-    const d = { category: nc.trim(), content: nt.trim(), evidence: ne.trim() };
+    const d = { category: nc.trim(), content: nt.trim(), evidence: "" };
     if (!d.category || !d.content || creating) return;
     checkRuleConflicts({ category: d.category, content: d.content })
       .then(({ conflicts }) => {
@@ -276,13 +274,6 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
               maxLength={200}
               value={nt}
               onChange={(e) => setNt(e.target.value)}
-            />
-            <input
-              className="mem-input mem-input-evidence"
-              placeholder="证据（选填）"
-              maxLength={200}
-              value={ne}
-              onChange={(e) => setNe(e.target.value)}
             />
             <button
               type="button"

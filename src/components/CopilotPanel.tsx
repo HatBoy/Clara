@@ -28,6 +28,7 @@ import { PRIORITY_COLORS } from "../data/tasks";
 import WhenPicker from "./WhenPicker";
 import { DURATION_PRESETS } from "./InboxPanel";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { useStickToBottom } from "../lib/useStickToBottom";
 import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
 import "./CopilotPanel.css";
 
@@ -38,9 +39,23 @@ type PanelMessage = {
   content: string;
   proposalId: string | null;
   source?: string | null; // 来源渠道徽标（null = 桌面端；feishu/dingtalk = 通讯工具轮）
+  createdAt?: string; // 后端 ISO 创建时刻（用于自然日分隔线与非当日简报折叠）
   error?: boolean; // 后端 error 帧 / 网络失败 → 警示样式气泡
   streaming?: boolean; // 打字机流式中（纯文本 + 光标；reply 终帧撤除切 md 渲染）
 };
+
+function msgDayKey(iso?: string): string {
+  if (!iso) return "";
+  const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : "";
+}
+
+function formatDayDivider(dayKey: string, todayKey: string, yesterdayKey: string): string {
+  if (dayKey === todayKey) return "今天";
+  if (dayKey === yesterdayKey) return "昨天";
+  const [, mm, dd] = dayKey.split("-");
+  return `${Number(mm)}月${Number(dd)}日`;
+}
 
 // 渠道徽标文案（provider → 展示名；未知 provider 兜底原值——目录变更不炸渲染）
 const SOURCE_LABELS: Record<string, string> = {
@@ -816,6 +831,7 @@ function CopilotPanel({
       content: m.content,
       proposalId: m.proposal_id,
       source: m.source,
+      createdAt: m.created_at,
     }));
 
   const refreshModelReady = () =>
@@ -854,22 +870,18 @@ function CopilotPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
 
-  // 智能吸底滚动：仅当用户位于底部附近（<90px）时跟随新消息，向上翻阅历史不被打断
-  const stickBottomRef = useRef(true);
-  useEffect(() => {
-    const el = feedRef.current;
-    if (!el) return;
-    const onScroll = () => {
-      stickBottomRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 90;
-    };
-    el.addEventListener("scroll", onScroll, { passive: true });
-    return () => el.removeEventListener("scroll", onScroll);
-  }, []);
-
-  useEffect(() => {
-    const el = feedRef.current;
-    if (el && stickBottomRef.current) el.scrollTop = el.scrollHeight;
-  }, [messages, sending]);
+  // 智能吸底滚动（复用共享 Hook，上翻阅览历史时浮现 ↓ 新消息 胶囊）
+  const scrollDep = `${messages.length}:${messages[messages.length - 1]?.content.length ?? 0}:${sending ? 1 : 0}`;
+  const { hasNewBelow, scrollToBottom } = useStickToBottom(feedRef, scrollDep);
+  // 非当日简报与已结算卡默认折叠态展开表（点击单行摘要胶囊切换展开）
+  const [expandedCards, setExpandedCards] = useState<Set<string>>(() => new Set());
+  const toggleCardExpand = (id: string) =>
+    setExpandedCards((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
 
   // —— 本地指令（2026-10-21）：联想面板保证输入正确，sendText 只认全等执行 ——
   // 指令按正常用户输入回显（user 气泡右侧）——操作在消息流有迹可查；
@@ -1234,34 +1246,94 @@ function CopilotPanel({
           </div>
         )}
 
-        {messages.map((m) => {
-          const linked = m.proposalId ? proposals.find((p) => p.id === m.proposalId) : undefined;
-          return (
-            <div key={m.key} className={`copilot-msg ${m.role}${m.error ? " error" : ""}`}>
-              {m.source && (
-                <span className="copilot-source">{SOURCE_LABELS[m.source] ?? m.source}</span>
-              )}
-              <div className={`copilot-bubble${m.streaming ? " streaming" : ""}`}>
-                {m.role === "assistant" && !m.error && !m.streaming ? (
-                  <CopilotMarkdown content={m.content} />
+        {(() => {
+          const nowDate = new Date();
+          const pad2 = (n: number) => String(n).padStart(2, "0");
+          const todayKey = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
+          const yest = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
+          const yesterdayKey = `${yest.getFullYear()}-${pad2(yest.getMonth() + 1)}-${pad2(yest.getDate())}`;
+          const dayKeys = messages.map((msg) => msgDayKey(msg.createdAt));
+          return messages.map((m, idx) => {
+            const linked = m.proposalId ? proposals.find((p) => p.id === m.proposalId) : undefined;
+            const dKey = dayKeys[idx];
+            let prevDay = "";
+            for (let j = idx - 1; j >= 0; j--) {
+              if (dayKeys[j]) {
+                prevDay = dayKeys[j];
+                break;
+              }
+            }
+            const showDivider = Boolean(dKey && dKey !== prevDay);
+            const isPastDay = Boolean(dKey && dKey !== todayKey);
+            const isFoldable =
+              m.role === "assistant" &&
+              !m.streaming &&
+              !m.error &&
+              linked !== undefined &&
+              ((isPastDay && REPORT_KINDS.has(linked.kind)) ||
+                (isPastDay && linked.outcome !== null));
+            const isFolded = isFoldable && !expandedCards.has(m.key);
+            const summaryHead =
+              (linked && typeof linked.payload?.headline === "string" && linked.payload.headline) ||
+              m.content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 36) ||
+              "历史消息";
+            return (
+              <div key={m.key} className="copilot-msg-group">
+                {showDivider && (
+                  <div className="copilot-day-divider" role="separator">
+                    <span>{formatDayDivider(dKey, todayKey, yesterdayKey)}</span>
+                  </div>
+                )}
+                {isFolded ? (
+                  <button
+                    type="button"
+                    className="copilot-fold-pill"
+                    onClick={() => toggleCardExpand(m.key)}
+                  >
+                    <span className="copilot-fold-date">{dKey.slice(5)}</span>
+                    <span className="copilot-fold-title">{summaryHead}</span>
+                    <span className="copilot-fold-tag">
+                      {linked?.outcome ? "已处理 · 展开" : "已读 · 展开"}
+                    </span>
+                  </button>
                 ) : (
-                  m.content
+                  <div className={`copilot-msg ${m.role}${m.error ? " error" : ""}`}>
+                    {m.source && (
+                      <span className="copilot-source">{SOURCE_LABELS[m.source] ?? m.source}</span>
+                    )}
+                    <div className={`copilot-bubble${m.streaming ? " streaming" : ""}`}>
+                      {m.role === "assistant" && !m.error && !m.streaming ? (
+                        <CopilotMarkdown content={m.content} />
+                      ) : (
+                        m.content
+                      )}
+                    </div>
+                    {isFoldable && (
+                      <button
+                        type="button"
+                        className="copilot-fold-toggle"
+                        onClick={() => toggleCardExpand(m.key)}
+                      >
+                        收起历史卡片
+                      </button>
+                    )}
+                    {m.role === "assistant" && linked && (
+                      <ErrorBoundary compact label="建议卡片" key={`eb:${linked.id}`}>
+                        <ProposalCard
+                          proposal={linked}
+                          key={`${linked.id}:${linked.item_ids.join(",")}`}
+                          onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
+                          onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
+                          onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
+                        />
+                      </ErrorBoundary>
+                    )}
+                  </div>
                 )}
               </div>
-              {m.role === "assistant" && linked && (
-                <ErrorBoundary compact label="建议卡片" key={`eb:${linked.id}`}>
-                  <ProposalCard
-                    proposal={linked}
-                    key={`${linked.id}:${linked.item_ids.join(",")}`}
-                    onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
-                    onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
-                    onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
-                  />
-                </ErrorBoundary>
-              )}
-            </div>
-          );
-        })}
+            );
+          });
+        })()}
 
         {/* 流式气泡已在打字时不再叠加「思考中」（流式气泡恒为末位消息）；
             status 帧到达后替换为当前阶段文案（非流式分支过程反馈，提速批 2） */}
@@ -1273,6 +1345,16 @@ function CopilotPanel({
           <div className="copilot-empty">和助手聊聊今天的安排，或让它帮你排期待办</div>
         )}
       </div>
+
+      {hasNewBelow && (
+        <button
+          type="button"
+          className="copilot-prop-btn primary copilot-new-msg-btn"
+          onClick={scrollToBottom}
+        >
+          ↓ 新消息
+        </button>
+      )}
 
       <footer className="copilot-footer">
         {/* 指令联想弹层：输入 / 前缀过滤；↑↓ 移高亮、Enter 执行、Esc 关闭当次 */}

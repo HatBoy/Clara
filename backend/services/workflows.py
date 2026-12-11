@@ -1045,6 +1045,7 @@ def _collect_priority_plan(db: Session, now: datetime) -> dict | None:
         _task_dur,
         busy_intervals,
         calendar_load_summary,
+        day_high_priority_counts,
         similar_done_durations,
     )
     from services.weather import forecast_for_city
@@ -1078,6 +1079,7 @@ def _collect_priority_plan(db: Session, now: datetime) -> dict | None:
         # 保守默认 30（重要事项起步）；nightly 预排时长从此贴实际
         "duration": (_task_dur(t) or similar_done_durations(db, t.title) or 30),
     } for t in tasks]
+    mit3 = "mit-3" in phil_ids
     slots = plan_slots(
         entries=entries,
         busy=busy_intervals(db, days_back=0, days_fwd=SLOT_MAX_DAYS + 1),
@@ -1090,6 +1092,8 @@ def _collect_priority_plan(db: Session, now: datetime) -> dict | None:
         rules=rules,
         use_ai=ai_on,
         day_budget=s.work_minutes_per_day,
+        day_high_count=day_high_priority_counts(db) if mit3 else None,
+        max_high_per_day=3 if mit3 else None,
     )
     items = [
         {"task_id": t.id, "title": t.title,

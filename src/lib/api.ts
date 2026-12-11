@@ -206,6 +206,7 @@ export type SyncConfig = {
   last_test_ok: boolean | null;
   last_test_ms: number | null;
   syncing: boolean;
+  restore_sync_pending?: boolean;
 };
 
 export type SyncConfigPatch = Partial<{
@@ -264,6 +265,10 @@ export const testWebdav = (body: { url?: string; username?: string; password?: s
 
 /** 手动「立即同步」：后台执行（冷启动全自动合并，无确认流程）。 */
 export const runSyncNow = () => request<SyncRunResult>("POST", "/api/sync/run", {}, 30_000);
+
+/** 覆盖恢复后同步策略二选一结算（P0-1）：push_local / merge / dismiss。 */
+export const resolveRestoreSync = (mode: "push_local" | "merge" | "dismiss") =>
+  request<SyncRunResult>("POST", "/api/sync/resolve-restore", { mode }, 30_000);
 
 /** 重置同步基线（清本地快照——守卫拦截后/远端换库后的重对齐出口）。 */
 export const resetSyncBase = () => request<{ ok: boolean }>("POST", "/api/sync/reset-base", {});
@@ -655,14 +660,24 @@ export type TaskCreateBody = {
 
 export type ProjectPatchBody = { name?: string; starred?: boolean; color?: string };
 
+export function priorityToNum(p: Task["priority"]): 1 | 2 | 3 {
+  return p === "high" ? 1 : p === "low" ? 3 : 2;
+}
+
 export async function request<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
   timeoutMs = 30_000,
+  externalSignal?: AbortSignal,
 ): Promise<T> {
-  // timeoutMs 超时保护（默认 30s；传 0 可禁用）：超时 fetch 抛 AbortError 冒泡
+  // timeoutMs 超时保护（默认 30s；传 0 可禁用）+ 可选外部 AbortSignal（P1-7 取消出口）
   const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
   const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
   let res: Response;
   try {
@@ -676,6 +691,7 @@ export async function request<T>(
     );
   } finally {
     if (timer !== undefined) clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
   }
   if (!res.ok) {
     // 附 status 供调用方区分错误（如模型表单 409 重名提示）；不读时行为同纯 Error
@@ -751,9 +767,20 @@ export const fetchEstimateHint = (title: string) =>
 export const autoScheduleTask = (id: string) =>
   request<ApiTask>("POST", `/api/tasks/${id}/auto-schedule`);
 
-/** 滞留任务 15 分钟微启动破冰（Batch 4 提案 3）：自动拆建并排入 15m 启动块 */
+/** 滞留任务 15 分钟微启动破冰（Batch 4 提案 3 智能混合版，LLM 拆步 130s 超时） */
 export const icebreakTask = (id: string) =>
-  request<ApiTask>("POST", `/api/strategy/tasks/${id}/icebreak`);
+  request<ApiTask>("POST", `/api/strategy/tasks/${id}/icebreak`, undefined, 130_000);
+
+/** 日视图会议过载检测结果（Standards 硬违规 2 下沉后端单源） */
+export type DayOverload = {
+  day: string;
+  reason: string;
+  buf_start_min: number;
+  buf_end_min: number;
+};
+
+export const fetchDayOverload = (day: string) =>
+  getJson<DayOverload | null>(`/api/strategy/overload?day=${encodeURIComponent(day)}`);
 
 export const updateProject = (id: string, body: ProjectPatchBody) =>
   request<ApiProject>("PATCH", `/api/projects/${id}`, body);
@@ -933,7 +960,7 @@ export type IngestRunSummary = {
 };
 
 export const runIngestAndWait = () =>
-  request<IngestRunSummary>("POST", "/api/ingest/run?wait=true");
+  request<IngestRunSummary>("POST", "/api/ingest/run?wait=true", undefined, 130_000);
 
 // 采集源状态（2026-10-24 高可信直通配套）：数据接入已连接卡消费 key→trusted
 // 映射（todo/calendar 域条目免确认直落收件箱/日历；doc 域恒建卡——提取的不准确

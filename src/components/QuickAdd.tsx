@@ -55,6 +55,55 @@ const PRIORITY_OPTIONS: { label: string; color: string; Icon: LucideIcon }[] = [
 
 // 弹层选项统一形状：项目（色点）或时间/耗时/优先级（图标）
 type Option = { label: string; color?: string; Icon?: LucideIcon };
+type TriggerKind = "#" | "@" | "~" | "!";
+
+// 四种触发符号的配置单源（消除三处重复 trigger.kind 分支）
+const TRIGGER_SPECS: Record<
+  TriggerKind,
+  {
+    getOptions: (query: string, projects: Project[]) => Option[];
+    formatCore: (label: string, query: string) => string;
+    trailingSpace: boolean;
+  }
+> = {
+  "#": {
+    getOptions: (query, projects) => {
+      const q = query.toLowerCase();
+      return projects
+        .filter((p) => p.name.toLowerCase().includes(q))
+        .map((p) => ({ label: p.name, color: p.color }));
+    },
+    formatCore: (label) => `#${label}`,
+    trailingSpace: true,
+  },
+  "~": {
+    getOptions: (query) => {
+      const q = query.toLowerCase();
+      return DURATION_OPTIONS.filter((o) => o.label.includes(q));
+    },
+    formatCore: (label) => `~${label}`,
+    trailingSpace: true,
+  },
+  "!": {
+    getOptions: (query) => {
+      const q = query.trim();
+      return PRIORITY_OPTIONS.filter((o) => !q || o.label.includes(q));
+    },
+    formatCore: (label) => `!${label}`,
+    trailingSpace: true,
+  },
+  "@": {
+    getOptions: (query) => {
+      const dateQuery = query.slice(0, query.length - timeSuffixOf(query).length);
+      return WHEN_OPTIONS.filter((o) => o.label.includes(dateQuery)).map((o) => ({
+        label: o.label,
+        Icon: o.Icon,
+      }));
+    },
+    formatCore: (label, query) => `@${label}${timeSuffixOf(query)}`,
+    trailingSpace: false,
+  },
+};
 
 // 光标所在的触发 token（# / @ / ~ / ! 打字中即可用）：从光标向前找最近空白，若该段起点位于串首/空白后即激活
 function activeTrigger(
@@ -120,28 +169,10 @@ export default function QuickAdd({
   ]);
   const trigger = useMemo(() => activeTrigger(text, caret), [text, caret]);
 
-  // 弹层选项：# → 项目；~ → 耗时快捷档；! → 优先级；@ → 日期周期
+  // 弹层选项：统一委托 TRIGGER_SPECS 单源映射
   const options = useMemo<Option[]>(() => {
     if (!trigger) return [];
-    if (trigger.kind === "#") {
-      const q = trigger.query.toLowerCase();
-      return projects
-        .filter((p) => p.name.toLowerCase().includes(q))
-        .map((p) => ({ label: p.name, color: p.color }));
-    }
-    if (trigger.kind === "~") {
-      const q = trigger.query.toLowerCase();
-      return DURATION_OPTIONS.filter((o) => o.label.includes(q));
-    }
-    if (trigger.kind === "!") {
-      const q = trigger.query.trim();
-      return PRIORITY_OPTIONS.filter((o) => !q || o.label.includes(q));
-    }
-    const dateQuery = trigger.query.slice(0, trigger.query.length - timeSuffixOf(trigger.query).length);
-    return WHEN_OPTIONS.filter((o) => o.label.includes(dateQuery)).map((o) => ({
-      label: o.label,
-      Icon: o.Icon,
-    }));
+    return TRIGGER_SPECS[trigger.kind].getOptions(trigger.query, projects);
   }, [trigger, projects]);
 
   // 选项集变化（token 切换/过滤结果数变化）时高亮回到首项
@@ -159,18 +190,15 @@ export default function QuickAdd({
   const popupOpen = focused && trigger !== null && triggerKey !== dismissed && (options.length > 0 || newProjectHint !== null);
   const activeHi = Math.min(hi, Math.max(0, options.length - 1));
 
-  // 补全：替换整个 token。# 补全为 "#名称 "（尾随空格自然收弹层）；@ 补全替换日期段、
-  // 保留已输入的钟点段（@明9:00 选"明天" → @明天9:00），光标停在 token 末（弹层保持）
+  // Enter 的补全判定：补全核心（不含尾随空格）与当前 token 文本一致 = 已完整
+  const completionCore = (label: string) =>
+    trigger ? TRIGGER_SPECS[trigger.kind].formatCore(label, trigger.query) : null;
+
+  // 补全：替换整个 token
   const applyOption = (opt: Option) => {
     if (!trigger) return;
-    const token =
-      trigger.kind === "#"
-        ? `#${opt.label} `
-        : trigger.kind === "~"
-          ? `~${opt.label} `
-          : trigger.kind === "!"
-            ? `!${opt.label} `
-            : `@${opt.label}${timeSuffixOf(trigger.query)}`;
+    const spec = TRIGGER_SPECS[trigger.kind];
+    const token = spec.formatCore(opt.label, trigger.query) + (spec.trailingSpace ? " " : "");
     const next = text.slice(0, trigger.start) + token + text.slice(trigger.end);
     const nextCaret = trigger.start + token.length;
     setText(next);
@@ -178,18 +206,6 @@ export default function QuickAdd({
     // 受控 input 换值后浏览器把光标放末尾，token 居中时需显式复位
     requestAnimationFrame(() => inputRef.current?.setSelectionRange(nextCaret, nextCaret));
   };
-
-  // Enter 的补全判定：补全核心（不含尾随空格）与当前 token 文本一致 = 已完整，
-  // 此时 Enter 应提交而非重复补全
-  const completionCore = (label: string) =>
-    trigger &&
-    (trigger.kind === "#"
-      ? `#${label}`
-      : trigger.kind === "~"
-        ? `~${label}`
-        : trigger.kind === "!"
-          ? `!${label}`
-          : `@${label}${timeSuffixOf(trigger.query)}`);
 
   const flashInvalid = () => {
     setInvalid(true);

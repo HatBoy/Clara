@@ -91,19 +91,13 @@ _CLOCK_FIELDS = ("morning_brief_min", "ingest_brief_min", "nightly_start_min")
 
 def get_settings(db: Session) -> AppSettings:
     """读取设置行；无则按 DEFAULTS 原子幂等落行（并发首访 ON CONFLICT DO NOTHING 防 409）。"""
-    row = db.get(AppSettings, SETTINGS_ROW_ID)
-    if row is None:
-        from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+    from database import get_or_create_singleton
 
-        res = db.execute(
-            sqlite_insert(AppSettings)
-            .values(id=SETTINGS_ROW_ID, **DEFAULTS)
-            .on_conflict_do_nothing(index_elements=["id"])
-        )
-        db.commit()
-        row = db.get(AppSettings, SETTINGS_ROW_ID)
-        if res.rowcount:
-            logger.info("初始化设置行：按默认值落库 %s", DEFAULTS)
+    row, created = get_or_create_singleton(
+        db, AppSettings, row_id=SETTINGS_ROW_ID, defaults=DEFAULTS
+    )
+    if created:
+        logger.info("初始化设置行：按默认值落库 %s", DEFAULTS)
     return row
 
 
@@ -153,6 +147,12 @@ def _validate_and_repair(merged: dict) -> None:
     runs = merged["ingest_runs_per_day"]
     if runs not in (1, 2, 3, 4):
         raise ValueError(f"每日采集轮数仅支持 1-4 档，收到 {runs}")
+
+    # 管理哲学互斥校验（2.1）：两分钟法则（即时响应琐事）与深度工作/时间分块（整块免疫打断）互斥
+    phil_raw = merged.get("ai_philosophy") or ""
+    phil_set = {s.strip() for s in phil_raw.split(",") if s.strip()}
+    if "two-minute" in phil_set and ({"deep-work", "time-block"} & phil_set):
+        raise ValueError("「两分钟法则」与「深度工作 / 时间分块」存在节奏冲突，不能同时启用")
 
 
 def update_settings(db: Session, patch: SettingsUpdate) -> AppSettings:

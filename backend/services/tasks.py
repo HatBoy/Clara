@@ -1414,10 +1414,34 @@ def day_busy_minutes(busy: list[tuple[datetime, datetime]]) -> dict[date, int]:
     return loads
 
 
+def day_high_priority_counts(
+    db: Session, *, days_back: int = 0, days_fwd: int = SLOT_MAX_DAYS + 1
+) -> dict[date, int]:
+    """统计窗口内每日已排期且未完成的高优（priority == 1）日程件数（供 mit-3 每日三要事顺延判定）。"""
+    today0 = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    win_start = today0 - timedelta(days=days_back)
+    win_end = today0 + timedelta(days=days_fwd)
+    counts: dict[date, int] = {}
+    for row in list_tasks(db, start=win_start, end=win_end):
+        if row.start_time is None or row.done_at is not None or (row.priority or 2) != 1:
+            continue
+        starts = (
+            expand_occurrences(row, win_start, win_end)
+            if row.recurrence_rule
+            else [row.start_time]
+        )
+        for s in starts:
+            d = s.date()
+            counts[d] = counts.get(d, 0) + 1
+    return counts
+
+
 def _gates_ok(t: datetime, duration: int, busy: list[tuple[datetime, datetime]], *,
               day_start_min: int, cap_min: int, lunch: tuple[int, int] | None,
               day_load: dict[date, int] | None, day_budget: int | None,
-              avoid_windows: list[dict] | None = None) -> bool:
+              avoid_windows: list[dict] | None = None,
+              day_high_count: dict[date, int] | None = None,
+              max_high_per_day: int | None = None) -> bool:
     """候选时刻的五道闸（suggest_slot / is_valid_slot / candidate_slots 单点实现，
     2026-10-21 随多候选泛化提取）：落在 [day_start, cap) 可排时段、不进午休、
     日预算（当日已占用非零且加本条超预算即拒——空日豁免防超大任务无处可排）、
@@ -1442,6 +1466,9 @@ def _gates_ok(t: datetime, duration: int, busy: list[tuple[datetime, datetime]],
         used = day_load.get(t.date(), 0)
         if used > 0 and used + duration > day_budget:
             return False
+    if max_high_per_day is not None and day_high_count is not None:
+        if day_high_count.get(t.date(), 0) >= max_high_per_day:
+            return False
     return not any(overlaps(t, end, b0, b1) for b0, b1 in busy)
 
 
@@ -1452,7 +1479,9 @@ def suggest_slot(start: datetime, duration: int, busy: list[tuple[datetime, date
                  same_clock_first: bool = True,
                  day_load: dict[date, int] | None = None,
                  day_budget: int | None = None,
-                 avoid_windows: list[dict] | None = None) -> datetime | None:
+                 avoid_windows: list[dict] | None = None,
+                 day_high_count: dict[date, int] | None = None,
+                 max_high_per_day: int | None = None) -> datetime | None:
     """确定性找推荐空档（返回候选起点或 None）——统一引擎的规则层。
 
     候选顺序：①（same_clock_first=True 时）起始日起后续各天同一钟点——"改到
@@ -1478,7 +1507,9 @@ def suggest_slot(start: datetime, duration: int, busy: list[tuple[datetime, date
                             day_start_min=day_start_min, day_end_min=day_end_min,
                             lunch=lunch, morning_only=morning_only,
                             same_clock_first=same_clock_first, day_load=day_load,
-                            day_budget=day_budget, avoid_windows=avoid_windows, k=1)
+                            day_budget=day_budget, avoid_windows=avoid_windows,
+                            day_high_count=day_high_count,
+                            max_high_per_day=max_high_per_day, k=1)
     return slots[0] if slots else None
 
 
@@ -1488,7 +1519,9 @@ def is_valid_slot(start: datetime, duration: int, busy: list[tuple[datetime, dat
                   morning_only: bool = False,
                   day_load: dict[date, int] | None = None,
                   day_budget: int | None = None,
-                  avoid_windows: list[dict] | None = None) -> bool:
+                  avoid_windows: list[dict] | None = None,
+                  day_high_count: dict[date, int] | None = None,
+                  max_high_per_day: int | None = None) -> bool:
     """候选时刻的统一后验闸（AI 微调结果的唯一合法性口径）：naive、不早于
     now、落在可排时段、不进午休、不撞 busy；morning_only（就医类）时结束
     不得晚于 12:00；day_budget（每日工时预算，与 suggest_slot 同口径）下
@@ -1500,7 +1533,9 @@ def is_valid_slot(start: datetime, duration: int, busy: list[tuple[datetime, dat
     cap_min = min(day_end_min, MORNING_END_MIN) if morning_only else day_end_min
     return _gates_ok(start, duration, busy, day_start_min=day_start_min, cap_min=cap_min,
                      lunch=lunch, day_load=day_load, day_budget=day_budget,
-                     avoid_windows=avoid_windows)
+                     avoid_windows=avoid_windows,
+                     day_high_count=day_high_count,
+                     max_high_per_day=max_high_per_day)
 
 
 def candidate_slots(start: datetime, duration: int, busy: list[tuple[datetime, datetime]],
@@ -1512,6 +1547,8 @@ def candidate_slots(start: datetime, duration: int, busy: list[tuple[datetime, d
                     allowed_dates: set[date] | None = None,
                     anchor_mins: list[int] | None = None,
                     avoid_windows: list[dict] | None = None,
+                    day_high_count: dict[date, int] | None = None,
+                    max_high_per_day: int | None = None,
                     k: int = 5) -> list[datetime]:
     """suggest_slot 的多候选泛化（排期子图 Node3 规则初筛核心件，2026-10-21）：
     同一套五道闸网格扫出至多 k 个可行起点，按扫描序返回即偏好序——不带新筛
@@ -1534,7 +1571,9 @@ def candidate_slots(start: datetime, duration: int, busy: list[tuple[datetime, d
                 and (allowed_dates is None or t.date() in allowed_dates)
                 and _gates_ok(t, duration, busy, day_start_min=day_start_min,
                               cap_min=cap_min, lunch=lunch, day_load=day_load,
-                              day_budget=day_budget, avoid_windows=avoid_windows)):
+                              day_budget=day_budget, avoid_windows=avoid_windows,
+                              day_high_count=day_high_count,
+                              max_high_per_day=max_high_per_day)):
             out.append(t)
 
     if same_clock_first:

@@ -474,3 +474,110 @@
   justify-content: flex-end;
   gap: 8px;
 }
+
+/* 3.3.6：自然日分隔线 / 非当日简报与已结算卡折叠胶囊 / ↓ 新消息悬浮条 */
+.copilot-msg-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.copilot-day-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0 2px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.copilot-day-divider::before,
+.copilot-day-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.copilot-fold-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--glass-card);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.copilot-fold-pill:hover {
+  background: var(--grid-line);
+  border-color: var(--accent-border);
+}
+
+.copilot-fold-pill:focus-visible,
+.copilot-fold-toggle:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.copilot-fold-date {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.copilot-fold-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-primary);
+}
+
+.copilot-fold-tag {
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--accent-deep);
+}
+
+.copilot-fold-toggle {
+  align-self: flex-start;
+  padding: 2px 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+
+.copilot-fold-toggle:hover {
+  color: var(--text-primary);
+  background: var(--grid-line);
+}
+
+.copilot-new-msg-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 72px;
+  z-index: 6;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  box-shadow: var(--shadow-detail);
+}

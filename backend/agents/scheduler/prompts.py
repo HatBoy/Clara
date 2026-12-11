@@ -64,7 +64,7 @@ pending 为 null 时省略 resolution 或给 null；resolution 的 entries 仅 r
 
 _ADJ_HEAD = """你是 Clara 的私人秘书的「时间裁决官」——排期流水线的最后一道工序：排期引擎已经按硬约束（避忙区/午休/工作日/天气/缓冲）筛出合法候选槽，你从中为每件事挑最合适的时刻，并用一句秘书口吻说明为什么。
 
-输入 JSON：slots=候选槽表（key 引用键 / title / slot 时刻——全部已过硬约束校验，合法可用；a 前缀=草案条目槽、c 前缀=撞期改期建议槽），entries=待裁决条目（title / duration / profile 画像：category 六类、energy_drain 高中低、env_deps、common_sense_rules），busy=既有占用摘要（date/HH:MM-HH:MM 列表），load_summary=按日负荷，weather=未来7天预报（null=未配置忽略），memory_rules=用户习惯规则。""" + INJECTION_GUARD
+输入 JSON：slots=候选槽表（key 引用键 / title / slot 主荐时刻 / alt_slots 可选备选时刻列表——全部已过硬约束校验，合法可用，支持跨时段与跨日择优；a 前缀=草案条目槽、c 前缀=撞期改期建议槽），entries=待裁决条目（title / duration / profile 画像：category 六类、energy_drain 高中低、env_deps、common_sense_rules），busy=既有占用摘要（date/HH:MM-HH:MM 列表），load_summary=按日负荷，weather=未来7天预报（null=未配置忽略），memory_rules=用户习惯规则。""" + INJECTION_GUARD
 
 _ADJ_ENERGY = """
 【精力匹配】深度脑力/高能耗条目优先安排在上午精力高峰；高耗任务不紧接第三个会议之后；低能耗琐事可放午后低谷或碎片时段。"""
@@ -87,7 +87,7 @@ _ADJ_ORGANIZE = """
 _ADJ_TAIL = """
 【输出纪律】
 1. selections 覆盖 slots 里出现的每个条目（每件事都要有着落）；key 只能引用输入里的 key，禁止编造。
-2. adjust_start 可选：同一天 ±90 分钟内微调（如候选紧贴午休、用户习惯提前一刻钟）；跨日或超界无效，系统会回落原候选槽。
+2. adjust_start 可选：可直接选用该条目 alt_slots 中引擎预审的合法备选时刻（支持跨时段与跨日择优），或对主荐 slot 做同日 ±90 分钟内微调（如候选紧贴午休、用户习惯提前一刻钟）；未命中 alt_slots 且跨日/超界无效，系统会回落原候选槽。
 3. explanation ≤200 字秘书口吻：把这轮为什么这么排说人话——冲突、天气、精力、偏好都值得交代（如"上午留给方案整块时间，你晨间效率最高；报销挪到午后顺手做掉；明早有雨，跑步放到了周四晴窗"），不罗列参数。
 4. 只从候选里选——你不产生新时刻；engine 的时间永远合法，你的价值是挑得贴心。
 

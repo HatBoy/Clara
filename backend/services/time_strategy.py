@@ -150,13 +150,107 @@ def pause_this_week(db: Session, rule_id: str, pause: bool):
     return row
 
 
+def day_overload_check(db: Session, day: date) -> dict | None:
+    """日视图会议过载检测（Standards 硬违规 2 下沉后端单源）：
+    ① 连续 ≥3 场活跃会议且相邻间隔 <30m；② 上午（<12:00）或下午（≥12:00）会议累计 ≥3.5h。
+    当日已存在「精力恢复」任务时直接返回 None。"""
+    midnight = datetime.combine(day, time.min)
+    day_end_dt = midnight + timedelta(days=1)
+    settings = db.get(AppSettings, 1)
+    end_min = settings.calendar_end_min if settings else DEFAULTS["calendar_end_min"]
+    start_min = settings.calendar_start_min if settings else DEFAULTS["calendar_start_min"]
+
+    active: list[tuple[int, int, str]] = []
+    for row in list_tasks(db, start=midnight, end=day_end_dt):
+        if row.is_deleted or row.done_at is not None or row.all_day or row.start_time is None:
+            continue
+        span_min = (
+            int((row.end_time - row.start_time).total_seconds() // 60)
+            if row.end_time and row.end_time > row.start_time
+            else (row.duration_mins or 60)
+        )
+        starts = (
+            expand_occurrences(row, midnight - timedelta(minutes=span_min), day_end_dt)
+            if row.recurrence_rule
+            else [row.start_time]
+        )
+        for s in starts:
+            if s.date() != day:
+                continue
+            if "精力恢复" in (row.title or ""):
+                return None
+            s_min = s.hour * 60 + s.minute
+            e_min = min(1440, s_min + max(15, span_min))
+            active.append((s_min, e_min, row.title or ""))
+
+    meetings = sorted(
+        [(s, e, t) for s, e, t in active if MEETING_KEYWORDS_RE.search(t)],
+        key=lambda x: x[0],
+    )
+    if len(meetings) < 2:
+        return None
+
+    def _fmt(m: int) -> str:
+        return f"{m // 60:02d}:{m % 60:02d}"
+
+    def _clamp_buf(anchor: int) -> tuple[int, int]:
+        lo = max(start_min, min(anchor, end_min - 30))
+        return lo, min(lo + 30, end_min)
+
+    # 条件 1：连续 ≥3 场会议且相邻间隔 <30m
+    chain = [meetings[0]]
+    chain_end = meetings[0][1]
+    for cur in meetings[1:]:
+        if cur[0] - chain_end < 30:
+            chain.append(cur)
+            chain_end = max(chain_end, cur[1])
+        else:
+            if len(chain) >= 3:
+                break
+            chain = [cur]
+            chain_end = cur[1]
+    if len(chain) >= 3:
+        b_start, b_end = _clamp_buf(chain_end)
+        return {
+            "day": day.isoformat(),
+            "reason": f"检测到连续 {len(chain)} 场背靠背会议（{_fmt(chain[0][0])}–{_fmt(chain_end)}），建议留出恢复缓冲",
+            "buf_start_min": b_start,
+            "buf_end_min": b_end,
+        }
+
+    # 条件 2：单半天会议累计 ≥3.5h（210m）
+    am_mins = pm_mins = 0
+    am_last = pm_last = 720
+    for s_min, e_min, _ in meetings:
+        dur = max(0, e_min - s_min)
+        if s_min < 720:
+            am_mins += dur
+            am_last = max(am_last, e_min)
+        else:
+            pm_mins += dur
+            pm_last = max(pm_last, e_min)
+    if am_mins >= 210 or pm_mins >= 210:
+        is_am = am_mins >= pm_mins
+        hrs = round((am_mins if is_am else pm_mins) / 60, 1)
+        b_start, b_end = _clamp_buf(am_last if is_am else pm_last)
+        return {
+            "day": day.isoformat(),
+            "reason": f"{'上午' if is_am else '下午'}会议累计已达 {hrs:g}h，建议插入 30m 精力缓冲",
+            "buf_start_min": b_start,
+            "buf_end_min": b_end,
+        }
+    return None
+
+
 def icebreak_stalled_task(db: Session, task_id: str) -> Task:
-    """滞留任务 15 分钟微启动破冰（Batch 4 提案 3，纯规则零 LLM）：
-    为反复顺延的任务拆分一个 15 分钟最小启动块，复用既有排期引擎避让午休/工时/红线，
-    自动排入最近可用空档（若 7 天满载则落收件箱待办），助用户零阻力启动。"""
+    """滞留任务 15 分钟微启动破冰（Batch 4 提案 3 智能混合版）：
+    模型已激活时尝试调 build_hardtask_brief 拆 2–5 步并全部挂入原任务子任务清单，
+    提取第 1 步作为 15 分钟微启动破冰块自动落位；未激活或 LLM 失败时无缝降级零 LLM 规则破冰。"""
+    from agents import nodes as agents_nodes
     from agents.engine import plan_slots
     from schemas import TaskCreate
     from services.ai_data import injected_rules
+    from services.llm import check_ai
     from services.settings import get_settings
     from services.tasks import SLOT_MAX_DAYS, busy_intervals, create_task, get_task
 
@@ -164,12 +258,39 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
     if src is None:
         raise KeyError('任务不存在或已删除')
     short = (src.title or '任务').strip()[:18]
-    ice_title = f'破冰·{short}'[:30]
     s = get_settings(db)
     now = datetime.now().replace(second=0, microsecond=0)
+    inj = injected_rules(db, settings=s, with_personality=False)
+
+    # 智能混合：模型可用时优先拆解具体执行阶梯，失败静默降级零 LLM 确定性破冰
+    llm_steps: list[str] = []
+    if check_ai(db, settings=s) is None:
+        try:
+            payload = {
+                "task_id": src.id,
+                "title": src.title,
+                "duration_mins": src.duration_mins,
+                "priority": src.priority,
+                "notes": (src.notes or "").strip()[:60],
+                "created_at": (src.created_at.date().isoformat()
+                               if src.created_at else now.date().isoformat()),
+                "reschedule_count": src.reschedule_count or 0,
+            }
+            parsed = agents_nodes.build_hardtask_brief(
+                payload, inj.all, now.date().isoformat(), core_rules=inj.core
+            )
+            if parsed and isinstance(parsed.get("steps"), list):
+                llm_steps = [
+                    str(st).strip()[:40] for st in parsed["steps"]
+                    if isinstance(st, str) and str(st).strip()
+                ][:5]
+        except Exception as exc:
+            logger.warning("破冰 LLM 拆步失败，降级零 LLM 破冰：%s", exc)
+
+    first_step = llm_steps[0] if llm_steps else None
+    ice_title = f'破冰·{(first_step or short)[:25]}'[:30]
     busy = busy_intervals(db, days_back=0, days_fwd=SLOT_MAX_DAYS + 1)
     lunch = (s.lunch_start_min, s.lunch_end_min) if s.lunch_enabled else None
-    rules = injected_rules(db, settings=s, with_personality=False).all
     finals = plan_slots(
         entries=[{
             'key': 'ice', 'title': ice_title, 'priority': 1,
@@ -178,7 +299,7 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
         busy=busy, now=now,
         day_start_min=s.calendar_start_min, day_end_min=s.calendar_end_min,
         lunch=lunch, use_ai=False, day_budget=s.work_minutes_per_day,
-        rules=rules,
+        rules=inj.all,
     )
     slot = finals.get('ice')
     body = TaskCreate(
@@ -188,18 +309,29 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
         end_time=(slot + timedelta(minutes=15)) if slot is not None else None,
         project_id=src.project_id,
         priority=1,
-        notes=f'针对「{src.title}」的 15 分钟最小启动破冰块：只做第一步打开局面，不追求一次做完。',
+        notes=(
+            f'针对「{src.title}」的 15 分钟微启动第一步：{first_step}'
+            if first_step
+            else f'针对「{src.title}」的 15 分钟最小启动破冰块：只做第一步打开局面，不追求一次做完。'
+        ),
     )
     created = create_task(db, body)
-    # 同步在原任务补写一条 15m 破冰子任务清单项（去重），让原任务进度可追踪
-    step_title = f'15 分钟启动：{short}'
+    # 同步将拆解步骤（或默认启动项）写入原任务子任务清单（去重）
+    steps_to_add = llm_steps if llm_steps else [f'15 分钟启动：{short}']
     existing_subs = list(db.scalars(select(Subtask).where(Subtask.task_id == src.id)))
-    if not any(sub.title == step_title for sub in existing_subs):
-        db.add(Subtask(task_id=src.id, title=step_title, sort_order=len(existing_subs)))
+    existing_titles = {sub.title for sub in existing_subs}
+    added = 0
+    for st in steps_to_add:
+        if st not in existing_titles:
+            db.add(Subtask(task_id=src.id, title=st, sort_order=len(existing_subs) + added))
+            existing_titles.add(st)
+            added += 1
+    if added:
         db.commit()
     logger.info(
-        '滞留任务破冰：src=%s「%s」→ ice=%s（%s）',
+        '滞留任务破冰：src=%s「%s」→ ice=%s（%s，steps=%d）',
         src.id, src.title, created.id,
         slot.isoformat(timespec='minutes') if slot else '收件箱',
+        len(steps_to_add),
     )
     return created

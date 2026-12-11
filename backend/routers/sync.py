@@ -24,6 +24,7 @@ from schemas import (
     RestoreRequest,
     SyncConfigOut,
     SyncConfigUpdate,
+    SyncRestoreResolveIn,
     SyncRunOut,
     SyncTestIn,
     SyncTestOut,
@@ -44,6 +45,7 @@ def _config_out(db: Session, row) -> SyncConfigOut:
     out.auto_backup_dir_resolved = str(effective_backup_dir(row))
     out.auto_backup_last_at = last_auto_backup_at()  # type: ignore[assignment]
     out.syncing = sync_engine.is_syncing()
+    out.restore_sync_pending = backup_service.is_restore_sync_pending()
     return out
 
 
@@ -100,6 +102,34 @@ async def run_now(db: Session = Depends(get_db)):
         return SyncRunOut(started=False, error="未配置 WebDAV 服务地址")
     # 强引用池托管（sse_kit.spawn 单源：asyncio 弱引用 GC 坑）
     sse_kit.spawn(asyncio.create_task(asyncio.to_thread(sync_engine.sync_now)))
+    return SyncRunOut(started=True)
+
+
+@router.post("/resolve-restore", response_model=SyncRunOut)
+async def resolve_restore(body: SyncRestoreResolveIn, db: Session = Depends(get_db)):
+    """覆盖恢复后同步冲突二选一结算（P0-1）：
+    - dismiss：仅消除顶部提醒条，保持自动同步关闭；
+    - push_local：清标记、重开自动同步，以本机恢复数据为准强制覆盖推送云端；
+    - merge：清标记、重开自动同步，执行一次常规三路合并。"""
+    if body.mode == "dismiss":
+        backup_service.clear_restore_sync_pending()
+        return SyncRunOut(started=False)
+    if sync_engine.is_syncing():
+        return SyncRunOut(started=False, error="上一轮同步仍在进行，请稍候")
+    row = sync_config_service.get_sync_config(db)
+    if not row.webdav_url:
+        backup_service.clear_restore_sync_pending()
+        return SyncRunOut(started=False, error="未配置 WebDAV 服务地址")
+    backup_service.clear_restore_sync_pending()
+    row.webdav_enabled = True
+    row.last_sync_error = None
+    db.commit()
+    runner = (
+        sync_engine.force_push_local_once
+        if body.mode == "push_local"
+        else sync_engine.sync_now
+    )
+    sse_kit.spawn(asyncio.create_task(asyncio.to_thread(runner)))
     return SyncRunOut(started=True)
 
 

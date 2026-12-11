@@ -164,7 +164,11 @@ function InboxPanel({
   // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务
   const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
   const [schedToast, setSchedToast] = useState<{ text: string; iso: string } | null>(null);
-  const schedToastTimerRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!schedToast) return;
+    const t = window.setTimeout(() => setSchedToast(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [schedToast]);
   // 头部开关（默认关）：inbox=只看未归属项目的，project=只看未排期的；
   // project 模式受控化（2026-11-10 项目筛选联动）——App 传入 projectToggleOn 时
   // 开关值走 App 态（打开同步触发中栏日历过滤），本地 state 仅 inbox 模式使用
@@ -210,8 +214,11 @@ function InboxPanel({
     bad?: boolean;
     undo?: { taskId: string; title: string };
   } | null>(null);
-  const noticeTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
+  useEffect(() => {
+    if (!notice) return;
+    const t = window.setTimeout(() => setNotice(null), 4000);
+    return () => window.clearTimeout(t);
+  }, [notice]);
 
   const showNotice = (
     text: string,
@@ -219,8 +226,6 @@ function InboxPanel({
     undo?: { taskId: string; title: string },
   ) => {
     setNotice({ text, bad, undo });
-    window.clearTimeout(noticeTimer.current);
-    noticeTimer.current = window.setTimeout(() => setNotice(null), 4000);
   };
 
   // 勾选完成：乐观标 done（列表过滤即消失）+ 提示条挂撤销锚；系列任务入口已
@@ -233,27 +238,38 @@ function InboxPanel({
     });
   };
 
-  // 单卡智能安排：按卡独立在途态，不锁全页
-  const runAutoSchedule = async (todo: Task) => {
-    if (autoIds.has(todo.id)) return;
-    setAutoIds((prev) => new Set(prev).add(todo.id));
+  // 键盘流焦点行 id（3.2.3：非编辑态 ↑/↓/j/k 游走、Enter 展开、x 完成、s 智能安排、Delete 删除）
+  const [kbFocusId, setKbFocusId] = useState<string | null>(null);
+  const showSchedToast = (text: string, iso: string) => {
+    setSchedToast({ text, iso });
+  };
+
+  // 共用按卡在途锁封装（消除 runAutoSchedule / runIcebreak 重复锁与提示计时）
+  const runCardAction = async (
+    todo: Task,
+    busySet: Set<string>,
+    setBusy: React.Dispatch<React.SetStateAction<Set<string>>>,
+    exec: () => Promise<Task | void>,
+    formatScheduled: (t: Task) => string,
+    fallbackDone: string,
+    fallbackErr: string,
+  ) => {
+    if (busySet.has(todo.id)) return;
+    setBusy((prev) => new Set(prev).add(todo.id));
     try {
-      const result = await onAutoSchedule(todo.id);
+      const result = await exec();
       if (result && isScheduled(result)) {
-        const iso = scheduleToISO(result.dateOffset, result.start);
-        setSchedToast({
-          text: `已排入 ${scheduleText(result)}`,
-          iso,
-        });
-        if (schedToastTimerRef.current) window.clearTimeout(schedToastTimerRef.current);
-        schedToastTimerRef.current = window.setTimeout(() => setSchedToast(null), 6000);
+        showSchedToast(
+          formatScheduled(result),
+          scheduleToISO(result.dateOffset, result.start),
+        );
       } else {
-        showNotice(`已安排「${todo.title}」`);
+        showNotice(fallbackDone);
       }
     } catch (e) {
-      showNotice(errDetail(e, "智能安排失败，请稍后重试"), true);
+      showNotice(errDetail(e, fallbackErr), true);
     } finally {
-      setAutoIds((prev) => {
+      setBusy((prev) => {
         const next = new Set(prev);
         next.delete(todo.id);
         return next;
@@ -261,31 +277,29 @@ function InboxPanel({
     }
   };
 
-  const runIcebreak = async (todo: Task) => {
-    if (!onIcebreakTask || iceIds.has(todo.id)) return;
-    setIceIds((prev) => new Set(prev).add(todo.id));
-    try {
-      const created = await onIcebreakTask(todo.id);
-      if (created && isScheduled(created)) {
-        const iso = scheduleToISO(created.dateOffset, created.start);
-        setSchedToast({
-          text: `已安排 15m 破冰块（${scheduleText(created)}）`,
-          iso,
-        });
-        if (schedToastTimerRef.current) window.clearTimeout(schedToastTimerRef.current);
-        schedToastTimerRef.current = window.setTimeout(() => setSchedToast(null), 6000);
-      } else {
-        showNotice(`已为「${todo.title}」创建 15m 破冰任务`);
-      }
-    } catch (e) {
-      showNotice(errDetail(e, "生成破冰块失败，请稍后重试"), true);
-    } finally {
-      setIceIds((prev) => {
-        const next = new Set(prev);
-        next.delete(todo.id);
-        return next;
-      });
-    }
+  // 单卡智能安排：按卡独立在途态，不锁全页
+  const runAutoSchedule = (todo: Task) =>
+    runCardAction(
+      todo,
+      autoIds,
+      setAutoIds,
+      () => onAutoSchedule(todo.id),
+      (res) => `已排入 ${scheduleText(res as ScheduledTask)}`,
+      `已安排「${todo.title}」`,
+      "智能安排失败，请稍后重试",
+    );
+
+  const runIcebreak = (todo: Task) => {
+    if (!onIcebreakTask) return;
+    return runCardAction(
+      todo,
+      iceIds,
+      setIceIds,
+      () => onIcebreakTask(todo.id),
+      (res) => `已安排 15m 破冰块（${scheduleText(res as ScheduledTask)}）`,
+      `已为「${todo.title}」创建 15m 破冰任务`,
+      "生成破冰块失败，请稍后重试",
+    );
   };
 
   // 手动选时间排期（2026-10-24 需求：拖拽之外补日期手选）：datetime-local 值换算
@@ -393,6 +407,16 @@ function InboxPanel({
     showNotice(`已将「${todo.title}」执行时间改到 ${hhmm}`);
   };
 
+  // 收起/换卡时防丢 whenDraft：未排期选了日期或已排期改了日期但未点确认，自动落盘排期/改期
+  const flushWhenDraft = (todo: Task | undefined) => {
+    if (!todo || !whenDraft) return;
+    if (!isScheduled(todo)) {
+      applyManualWhen(todo);
+    } else if (!todo.recurrence && whenDraft !== scheduledPickValue(todo)) {
+      applyReschedule(todo);
+    }
+  };
+
   // 统一展开单点（P1-3 修复）：列表点击与搜索定位共用——先落盘旧卡草稿，再原子装载新卡
   // 全部编辑态，杜绝搜索跳转只改 expandedId 漏装 draft 导致的跨卡覆写数据篡改。
   const openCard = (todo: Task) => {
@@ -400,6 +424,7 @@ function InboxPanel({
       const prev = tasks.find((t) => t.id === expandedId);
       finishNote(prev);
       flushDraft(prev);
+      flushWhenDraft(prev);
     }
     setNoteDraft(todo.note ?? "");
     setDraft({
@@ -428,6 +453,7 @@ function InboxPanel({
     if (expandedId === todo.id) {
       finishNote(todo);
       flushDraft(todo);
+      flushWhenDraft(todo);
       setDraft(null);
       setExpandedId(null);
       setRecurrenceOpen(false);
@@ -443,7 +469,7 @@ function InboxPanel({
   // 展开态点卡片外任意处自动收起：落点仍在当前展开卡内的交互（圆点/胶囊/双击标题）
   // 不触发；点另一张卡的编辑按钮 = 先收起旧卡（此处先落盘备注与属性草稿）、再由
   // click 展开新卡，与单开逻辑天然衔接。收起即卸载 textarea 无 blur——handler 里
-  // 必须显式提交草稿；依赖含 noteDraft/draft 使闭包随草稿重建（提交读到最新值）
+  // 必须显式提交草稿；依赖含 noteDraft/draft/whenDraft 使闭包随草稿重建（提交读到最新值）
   useEffect(() => {
     if (expandedId === null) return;
     const onPointerDown = (e: PointerEvent) => {
@@ -451,16 +477,19 @@ function InboxPanel({
       const todo = tasks.find((t) => t.id === expandedId);
       finishNote(todo);
       flushDraft(todo);
+      flushWhenDraft(todo);
       setDraft(null);
       setExpandedId(null);
       setRecurrenceOpen(false);
       setWhenOpen(false);
       setTimeOpen(false);
+      setWhenDraft("");
+      setTimeDraft("");
     };
     document.addEventListener("pointerdown", onPointerDown);
     return () => document.removeEventListener("pointerdown", onPointerDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集（380 注释口径）：草稿/展开键驱动重建；finishNote/flushDraft/tasks 用收起时刻闭包快照
-  }, [expandedId, noteDraft, draft]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集（380 注释口径）：草稿/展开键驱动重建；finishNote/flushDraft/flushWhenDraft/tasks 用收起时刻闭包快照
+  }, [expandedId, noteDraft, draft, whenDraft]);
 
   // 搜索定位（2026-11-06 搜索批）：App 递增 seq 触发——展开目标卡、滚入视口、
   // 短暂高亮。scrollIntoView 走 data-task-id 直查（切页刚挂载时任务已在 App 内存
@@ -675,7 +704,49 @@ function InboxPanel({
             </button>
           </div>
         )}
-        <div className="inbox-list">
+        <div
+          className="inbox-list"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing || editingId !== null) return;
+            const tag = (e.target as HTMLElement | null)?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            if (list.length === 0) return;
+            const idx = kbFocusId ? list.findIndex((t) => t.id === kbFocusId) : -1;
+            const current = idx >= 0 ? list[idx] : list[0];
+            if (e.key === "ArrowDown" || e.key === "j") {
+              e.preventDefault();
+              const next = list[(idx + 1 + list.length) % list.length];
+              setKbFocusId(next.id);
+              document
+                .querySelector(`.inbox-todo[data-task-id="${next.id}"]`)
+                ?.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "ArrowUp" || e.key === "k") {
+              e.preventDefault();
+              const prev = list[(idx <= 0 ? list.length : idx) - 1];
+              setKbFocusId(prev.id);
+              document
+                .querySelector(`.inbox-todo[data-task-id="${prev.id}"]`)
+                ?.scrollIntoView({ block: "nearest" });
+            } else if (e.key === "Enter" && current) {
+              e.preventDefault();
+              toggleExpand(current);
+            } else if (e.key === "x" && current && !current.recurrence && !current.done) {
+              e.preventDefault();
+              completeTodo(current);
+            } else if (e.key === "s" && current && !isScheduled(current)) {
+              e.preventDefault();
+              void runAutoSchedule(current);
+            } else if (e.key === "Delete" && current) {
+              e.preventDefault();
+              onDeleteTask(current.id);
+              if (expandedId === current.id) {
+                setExpandedId(null);
+                setDraft(null);
+              }
+            }
+          }}
+        >
           {loadError ? (
             <EmptyState
               compact
@@ -740,7 +811,11 @@ function InboxPanel({
                   {inline && !scheduled && (
                     <button
                       type="button"
-                      className="inbox-todo-icon"
+                      className={
+                        whenDraft
+                          ? "copilot-prop-btn primary inbox-todo-when-confirm"
+                          : "inbox-todo-icon"
+                      }
                       aria-label="手动排期"
                       title={
                         whenDraft ? "按所选时间排期" : "先在上方选择日期时间"
@@ -749,32 +824,33 @@ function InboxPanel({
                       onClick={() => applyManualWhen(todo)}
                     >
                       <CalendarPlus size={14} strokeWidth={2} />
+                      {whenDraft && <span>确认排期</span>}
                     </button>
                   )}
-                  {/* 已排期改期（2026-11-10 编辑区补齐）：非重复卡 = 日期药丸改选后
-                      提交平移（例外实体行后端 recurrence_rule=NULL 天然单次，照常
-                      获得）；保时长，提交走 applyReschedule（与拖拽同链路）；改时长
-                      走 attr-row 耗时档位。重复系列（2026-11-11 统一批补，同确认
-                      语义）= 时刻药丸选新时刻（timeDraft 草稿）后点钮提交
-                      applySeriesTime（全系列执行时刻生效，不动锚点与星期规则）
-                      ——重锚定整系列刻意不做（误伤面大），实例级改期走日历拖拽/
-                      详情浮层既有能力 */}
-                  {inline && scheduled && !todo.recurrence && (
-                    <button
-                      type="button"
-                      className="inbox-todo-icon"
-                      aria-label="改期"
-                      title={
-                        whenDraft
-                          ? "按所选时间改期"
-                          : "先在上方选择新的日期时间"
-                      }
-                      disabled={!whenDraft}
-                      onClick={() => applyReschedule(todo)}
-                    >
-                      <CalendarSync size={14} strokeWidth={2} />
-                    </button>
-                  )}
+                  {inline && scheduled && !todo.recurrence && (() => {
+                    const dirty = Boolean(whenDraft && whenDraft !== scheduledPickValue(todo));
+                    return (
+                      <button
+                        type="button"
+                        className={
+                          dirty
+                            ? "copilot-prop-btn primary inbox-todo-when-confirm"
+                            : "inbox-todo-icon"
+                        }
+                        aria-label="改期"
+                        title={
+                          whenDraft
+                            ? "按所选时间改期"
+                            : "先在上方选择新的日期时间"
+                        }
+                        disabled={!whenDraft}
+                        onClick={() => applyReschedule(todo)}
+                      >
+                        <CalendarSync size={14} strokeWidth={2} />
+                        {dirty && <span>确认改期</span>}
+                      </button>
+                    );
+                  })()}
                   {inline && scheduled && todo.recurrence && (
                     <button
                       type="button"
@@ -850,8 +926,9 @@ function InboxPanel({
               return (
                 <div
                   key={todo.id}
-                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!(todo.duration || scheduled || proj) && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}`}
+                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!(todo.duration || scheduled || proj) && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}`}
                   data-task-id={todo.id}
+                  onClick={() => setKbFocusId(todo.id)}
                   /* 拖拽（2026-11-10 已排期单次行放开，与待办一致）：未排期全可拖
                      （含系列——拖入日历 = 首次排期，规则成系列预设）；已排期仅单次
                      可拖（拖入 = 保时长平移改期，时长靠不变式 minutes ≡ end-start

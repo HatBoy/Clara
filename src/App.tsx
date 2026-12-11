@@ -52,6 +52,8 @@ import {
   icebreakTask,
   applyUndo,
   fetchUndoState,
+  priorityToNum,
+  resolveRestoreSync,
   scheduleToISO,
   snoozeReminder,
   toFrontendProject,
@@ -218,6 +220,9 @@ function App() {
   // 启动首拉提示（2026-11-16 真机批）：新装机配好 WebDAV 后本地空、后台正在
   // 同步——期间主界面显示「正在从云端同步数据」条，SSE sync 完成事件清除
   const [syncBootHint, setSyncBootHint] = useState(false);
+  // 覆盖恢复后同步二选一保护条（P0-1）：防云端旧脏数据 2s 冷启动反冲覆盖本地备份
+  const [restoreSyncPending, setRestoreSyncPending] = useState(false);
+  const [restoreSyncBusy, setRestoreSyncBusy] = useState(false);
   // 启动失败提示与重试（2026-11-17 批 1）：后端未起/正在启动时不再只 console
   const [bootError, setBootError] = useState<string | null>(null);
   const [bootSeq, setBootSeq] = useState(0);
@@ -287,6 +292,9 @@ function App() {
         // 事件（同步完成）到达时清除，数据经 reloadTasks 自然到达。
         // 60s 兜底自清（二轮批 1）：完成事件若在 SSE 订阅建立前发出（建连毫秒
         // 级竞态）提示条会永卡——数据本身经 reloadTasks/切页照常到达
+        if (apiSync?.restore_sync_pending) {
+          setRestoreSyncPending(true);
+        }
         if (apiSync?.syncing && merged.length === 0) {
           setSyncBootHint(true);
           window.setTimeout(() => setSyncBootHint(false), 60_000);
@@ -1049,9 +1057,7 @@ function App() {
         ...(draft.recurrence
           ? { recurrence_rule: toRrule(draft.recurrence) ?? undefined }
           : {}),
-        ...(draft.priority
-          ? { priority: draft.priority === "high" ? 1 : draft.priority === "low" ? 3 : 2 }
-          : {}),
+        ...(draft.priority ? { priority: priorityToNum(draft.priority) } : {}),
         ...(projectId ? { project_id: projectId } : {}),
       };
       const created = await createTask(body);
@@ -1059,6 +1065,7 @@ function App() {
       upsertTasks([frontend]);
       // 新任务同步给桌面小部件（未排期进其收件箱列表，排期今日进其时间线）
       notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+      return frontend;
     },
     [projectNameById, projects, handleAddProject, upsertTasks],
   );
@@ -1451,6 +1458,59 @@ function App() {
         <div className="sync-boot-hint" role="alert">
           {decisionError}{" "}
           <button onClick={() => setDecisionError("")}>关闭</button>
+        </div>
+      )}
+      {restoreSyncPending && (
+        <div className="sync-boot-hint restore-choice" role="alert">
+          <span>已从备份恢复本地数据，同步已暂停以防云端覆盖：</span>
+          <div className="sync-boot-actions">
+            <button
+              type="button"
+              className="copilot-prop-btn primary"
+              disabled={restoreSyncBusy}
+              onClick={() => {
+                setRestoreSyncBusy(true);
+                void resolveRestoreSync("push_local")
+                  .then(() => {
+                    setRestoreSyncPending(false);
+                    setSyncBootHint(true);
+                  })
+                  .catch(() => setWriteError("覆盖推送失败，请稍后在设置 → 同步备份重试"))
+                  .finally(() => setRestoreSyncBusy(false));
+              }}
+            >
+              以恢复为准推云端
+            </button>
+            <button
+              type="button"
+              className="copilot-prop-btn secondary"
+              disabled={restoreSyncBusy}
+              onClick={() => {
+                setRestoreSyncBusy(true);
+                void resolveRestoreSync("merge")
+                  .then(() => {
+                    setRestoreSyncPending(false);
+                    setSyncBootHint(true);
+                  })
+                  .catch(() => setWriteError("合并同步启动失败，请稍后重试"))
+                  .finally(() => setRestoreSyncBusy(false));
+              }}
+            >
+              与云端合并
+            </button>
+            <button
+              type="button"
+              className="copilot-prop-btn ghost"
+              disabled={restoreSyncBusy}
+              onClick={() => {
+                void resolveRestoreSync("dismiss").finally(() =>
+                  setRestoreSyncPending(false),
+                );
+              }}
+            >
+              稍后
+            </button>
+          </div>
         </div>
       )}
       {syncBootHint && (

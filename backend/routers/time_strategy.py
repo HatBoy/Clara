@@ -40,6 +40,11 @@ def pause_rule(rule_id: str, pause: bool, db: Session = Depends(get_db)):
         raise HTTPException(404, str(error)) from error
 
 
+@router.get('/overload')
+def overload(day: date, db: Session = Depends(get_db)):
+    return strategy.day_overload_check(db, day)
+
+
 @router.post('/tasks/{task_id}/icebreak', response_model=TaskOut)
 def icebreak_task(task_id: str, db: Session = Depends(get_db)):
     try:

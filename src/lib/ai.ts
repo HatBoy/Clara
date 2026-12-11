@@ -133,15 +133,24 @@ export const resolveProposal = (
     applied_entries: appliedEntries ?? undefined,
   });
 
-// 会后纪要提炼（2026-11-10）：纪要原文 → LLM 提炼行动项 → minutes 建议卡
-// （提取不生成，README 反定位红线）。taskId 可空（聊天纯文本入口无关联会议）；
-// 同步秒级返回建好的建议行，面板消息/广播由后端落
-export const submitMinutes = (taskId: string | null, text: string, inviteId?: string) =>
-  request<AiProposal>("POST", "/api/ai/meeting-minutes", {
-    task_id: taskId ?? undefined,
-    invite_id: inviteId,
-    text,
-  });
+// 会后纪要提炼（2026-11-10；P1-7 补 130s 超时与可选 AbortSignal 取消出口）
+export const submitMinutes = (
+  taskId: string | null,
+  text: string,
+  inviteId?: string,
+  signal?: AbortSignal,
+) =>
+  request<AiProposal>(
+    "POST",
+    "/api/ai/meeting-minutes",
+    {
+      task_id: taskId ?? undefined,
+      invite_id: inviteId,
+      text,
+    },
+    130_000,
+    signal,
+  );
 
 // 数据源页过滤与条目解析（面板渲染与 App 徽标共源）：from_ingest 标记的待处理
 // inbox/schedule 卡才是采集建议第二视图；条目数（而非卡数）是徽标口径
@@ -166,6 +175,17 @@ export const entryHasSource = (p: AiProposal, idx: number): boolean =>
         (e) => e.idx === idx,
       );
 
+export type StructuredAnchor = {
+  weekday?: number | null;
+  workdays?: boolean;
+  month_last_days?: number;
+  hard?: boolean;
+  start_min: number;
+  end_min: number;
+  rule?: string;
+  extra_windows?: { start_min: number; end_min: number }[];
+};
+
 // —— 记忆画像（/memory-rules；白盒界面 CRUD，手写入口恒 user_manual/1.0）——
 export type AiMemoryRule = {
   id: string;
@@ -178,16 +198,7 @@ export type AiMemoryRule = {
   confidence: number; // 0–1（注入序：user_manual 优先 → chat 次之 → confidence 降序）
   evidence: string | null; // ai_reflect 必带：结论的证据出处（chat 带"对话明示：原话"）
   // 高置信规则的结构化避让窗锚（非空 = 已生效为排期硬约束，行显徽标）
-  structured_anchor: {
-    weekday?: number | null;
-    workdays?: boolean;
-    month_last_days?: number;
-    hard?: boolean;
-    start_min: number;
-    end_min: number;
-    rule?: string;
-    extra_windows?: { start_min: number; end_min: number }[];
-  } | null;
+  structured_anchor: StructuredAnchor | null;
   last_confirmed_at: string | null;
   pause_until?: string | null;
   observation_count: number; // 同义印证计数（≥3 自动升验证级——置信演化白盒面）
@@ -302,7 +313,12 @@ export const clearAiSession = () => request<void>("POST", "/api/ai/session/clear
 // 手动压缩（/compact 命令直调，2026-10-26 增）：强制把未摘要消息并入滚动摘要
 // （近期原文不动）；compacted = 并入条数，reason 见 SessionCompactOut 词汇表
 export const compactAiSession = () =>
-  request<{ compacted: number; reason: string | null }>("POST", "/api/ai/session/compact");
+  request<{ compacted: number; reason: string | null }>(
+    "POST",
+    "/api/ai/session/compact",
+    undefined,
+    130_000,
+  );
 
 // —— POST /chat 的 SSE 事件（data 帧的 type 判别联合）——
 export type ChatEvent =

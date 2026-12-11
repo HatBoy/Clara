@@ -1470,3 +1470,20 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
+
+/* 3.2.3 键盘焦点行与 3.2.4 whenDraft 未提交主色确认胶囊 */
+.inbox-list:focus {
+  outline: none;
+}
+
+.inbox-todo.kb-focus {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 1px var(--accent-softer);
+}
+
+.inbox-todo-when-confirm {
+  height: 24px;
+  padding: 0 8px;
+  font-size: 11.5px;
+  border-radius: 999px;
+}
