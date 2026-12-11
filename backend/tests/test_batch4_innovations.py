@@ -33,5 +33,10 @@ def test_task_out_exposes_reschedule_count_and_icebreak_endpoint(client):
     assert ice["priority"] == "high"
     assert ice["start_time"] is not None and ice["end_time"] is not None
 
+    # 原任务应同步获得一条 15 分钟破冰启动子任务
+    r_after = client.get("/api/tasks/t-stalled")
+    assert r_after.status_code == 200
+    assert any("15 分钟启动" in s["title"] for s in r_after.json()["subtasks"])
+
     # 不存在任务 → 404
     assert client.post("/api/strategy/tasks/not-exist/icebreak").status_code == 404

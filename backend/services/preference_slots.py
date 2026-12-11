@@ -107,12 +107,16 @@ def _carve_window(win: dict, ex: tuple[int, int] | None) -> list[dict]:
 
 def compute_structured_anchor(category: str, content: str, confidence: float | None) -> dict | None:
     """单源计算记忆规则的 structured_anchor（高置信 ≥0.8 且可解析为避让窗时落锚）。
-    供 ai_data 增改即时刷新与 reflection 夜间校验共用，消除写入到生效的 24h 滞后。"""
+    当例外区间将单一避让窗拆为多段时，保留首段全部字段向后兼容，并在 extra_windows 中保存剩余分段。"""
     if (confidence or 0.0) < _LOW_CONF_HARDGATE_MIN:
         return None
     text = f"[{category}] {content}"
     windows = parse_avoid_windows([text]) or parse_avoid_windows([content])
-    return windows[0] if windows else None
+    if not windows:
+        return None
+    if len(windows) == 1:
+        return dict(windows[0])
+    return {**windows[0], "extra_windows": [dict(w) for w in windows[1:]]}
 
 _GENERIC_OBJ_RE = re.compile(r"^(?:[，。；;！？\s]|$|(?:事|会|任务|日程|安排|活动|东西))")
 

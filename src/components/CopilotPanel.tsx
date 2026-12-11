@@ -1340,7 +1340,7 @@ function CopilotPanel({
               title="停止生成"
               onClick={() => runCommand("/stop")}
             >
-              <Square size={12} strokeWidth={2.5} fill="currentColor" />
+              <Square size={12} strokeWidth={2} fill="currentColor" />
             </button>
           ) : (
             <button

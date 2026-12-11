@@ -325,6 +325,8 @@ function ReportsPanel({
   days,
   onDaysChange,
   onOpenProject,
+  onOpenInbox,
+  onOpenDataSource,
   dsPending,
   refreshKey,
   onOpenMemory,
@@ -339,6 +341,9 @@ function ReportsPanel({
   onOpenMemory?: () => void;
   /** 指标下钻：「时间花费 by 项目」横条点击 → 项目页（「未归类」条不可点） */
   onOpenProject?: (name: string) => void;
+  /** 积压 KPI 下钻：分别跳转收件箱 / 数据源页 */
+  onOpenInbox?: () => void;
+  onOpenDataSource?: () => void;
   /** 数据源页待确认条目数（App 层徽标同源；「收件箱｜数据源」KPI 纯展示） */
   dsPending?: number;
   /** AI 事件刷新信号（周日晚自动周报生成时驱留页面前插留档；不传则切页重拉） */
@@ -694,15 +699,31 @@ function ReportsPanel({
                   </span>
                   <span className="report-kpi-label">待办消化率</span>
                 </div>
-                {/* 积压格可下钻：点开收件箱页（button 复用 tile 视觉） */}
+                {/* 积压格可下钻：左右分别直达收件箱与数据源页 */}
                 <div className="report-kpi">
-                  <span className="report-kpi-head" title="左：收件箱未完成待办（与侧栏徽标同口径）；右：数据源页待确认条目">
+                  <span className="report-kpi-head" title="左：点击查看收件箱待办；右：点击查看数据源待确认条目">
                     <HelpCircle size={11} className="report-kpi-help" />
                   </span>
                   <span className="report-kpi-value-row">
-                    <span className="report-kpi-value">{ov.inbox_backlog}</span>
+                    <button
+                      type="button"
+                      className="report-kpi-link"
+                      disabled={!onOpenInbox}
+                      onClick={onOpenInbox}
+                      title="打开收件箱"
+                    >
+                      <span className="report-kpi-value">{ov.inbox_backlog}</span>
+                    </button>
                     <span className="report-kpi-sep">｜</span>
-                    <span className="report-kpi-value alt">{dsPending}</span>
+                    <button
+                      type="button"
+                      className="report-kpi-link"
+                      disabled={!onOpenDataSource}
+                      onClick={onOpenDataSource}
+                      title="打开数据源"
+                    >
+                      <span className="report-kpi-value alt">{dsPending}</span>
+                    </button>
                   </span>
                   <span className="report-kpi-label">收件箱｜数据源</span>
                 </div>

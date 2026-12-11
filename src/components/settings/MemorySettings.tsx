@@ -44,9 +44,15 @@ const fmtMin = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function describeAnchor(anchor: Record<string, unknown> | null | undefined): string {
   if (!anchor) return "硬约束";
+  const fmtSpan = (s: number, e: number) => (s === 0 && e >= 1440 ? "全天" : `${fmtMin(s)}–${fmtMin(e)}`);
   const lo = typeof anchor.start_min === "number" ? anchor.start_min : 0;
   const hi = typeof anchor.end_min === "number" ? anchor.end_min : 1440;
-  const span = lo === 0 && hi >= 1440 ? "全天" : `${fmtMin(lo)}–${fmtMin(hi)}`;
+  const extras = Array.isArray(anchor.extra_windows)
+    ? (anchor.extra_windows as { start_min?: number; end_min?: number }[])
+        .filter((w) => typeof w.start_min === "number" && typeof w.end_min === "number")
+        .map((w) => fmtSpan(w.start_min!, w.end_min!))
+    : [];
+  const span = [fmtSpan(lo, hi), ...extras].join("、");
   if (anchor.workdays) return `硬约束 · 工作日 ${span}`;
   if (typeof anchor.month_last_days === "number")
     return `硬约束 · 月末${anchor.month_last_days}天 ${span}`;
@@ -452,14 +458,6 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                         </span>
                       </div>
                       <div className="mem-ops">
-                        {r.source !== "user_manual" && (
-                          <span
-                            className="mem-evidence"
-                            style={{ alignSelf: "center", marginRight: 4 }}
-                          >
-                            保存后锁定为手动法则
-                          </span>
-                        )}
                         <button
                           type="button"
                           className="mem-icon-btn"

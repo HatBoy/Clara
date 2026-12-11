@@ -49,6 +49,7 @@ import {
   fetchSettings,
   fetchSyncConfig,
   fetchTasks,
+  icebreakTask,
   applyUndo,
   fetchUndoState,
   scheduleToISO,
@@ -192,6 +193,8 @@ function App() {
   const [undoHint, setUndoHint] = useState<{ label: string } | null>(null);
   const [hasUndoStack, setHasUndoStack] = useState(false);
   const undoTimerRef = useRef<number | null>(null);
+  const [undoReceipt, setUndoReceipt] = useState<string | null>(null);
+  const undoReceiptTimerRef = useRef<number | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const writeErrTimerRef = useRef<number | null>(null);
   // AI 排期草案（幽灵方块，阶段二）：chat 的 draft 事件驱动，采纳/拒绝后清空。
@@ -689,10 +692,18 @@ function App() {
   }, []);
 
   const handleUndo = () => {
+    const prevLabel = undoHint?.label;
     if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
     applyUndo()
       .then(() => {
         setUndoHint(null);
+        setUndoReceipt(prevLabel ? `已撤销：${prevLabel}` : "已撤销上一步操作");
+        if (undoReceiptTimerRef.current)
+          window.clearTimeout(undoReceiptTimerRef.current);
+        undoReceiptTimerRef.current = window.setTimeout(
+          () => setUndoReceipt(null),
+          3000,
+        );
         // 撤销后复查后端是否仍有更早栈帧
         fetchUndoState()
           .then((s) => setHasUndoStack(Boolean(s.available)))
@@ -957,6 +968,25 @@ function App() {
     },
     [projectNameById, upsertTasks, refreshUndo],
   );
+
+  // 滞留任务 15 分钟破冰统一写回入口（收口 App 写回契约，ScheduleCanvas / InboxPanel 共用）
+  const handleIcebreakTask = useCallback(
+    async (taskId: string): Promise<Task> => {
+      const created = await icebreakTask(taskId);
+      const frontend = toFrontendTask(created, projectNameById);
+      upsertTasks([frontend]);
+      notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+      reloadTasks();
+      refreshUndo();
+      return frontend;
+    },
+    [projectNameById, upsertTasks, reloadTasks, refreshUndo],
+  );
+
+  const openInboxView = useCallback(() => {
+    setActiveView("inbox");
+    setRightCollapsed(false);
+  }, []);
 
   // 新建项目（色点从十色板随机取一；同名守卫——侧栏 key 与任务 project 字段都以 name 为准）。
   // 唯一非乐观更新的写操作：必须 await 后端拿回 UUID 再入 state，否则后续重命名/星标/删除无法寻址。
@@ -1404,6 +1434,11 @@ function App() {
   return (
     <div className="app">
       {/* 首拉反馈：新装机后台同步中（数据到达经 SSE reloadTasks 自然接管） */}
+      {undoReceipt && (
+        <div className="sync-boot-hint" role="status">
+          {undoReceipt}
+        </div>
+      )}
       {writeError && (
         <div className="sync-boot-hint error" role="alert">
           {writeError}{" "}
@@ -1477,6 +1512,7 @@ function App() {
         projects={projects}
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteTask}
+        onIcebreakTask={handleIcebreakTask}
         ghosts={ghostEvents}
         // 全量任务（2026-11-10 批 2）：详情浮层纪要回看区块筛 "minutes:<会议id>"
         // 溯源行动项（未排期待办不在 events 已排期子集里）
@@ -1547,6 +1583,7 @@ function App() {
                 onUpdateTask={handleUpdateTask}
                 onDeleteTask={handleDeleteTask}
                 onAutoSchedule={handleAutoSchedule}
+                onIcebreakTask={handleIcebreakTask}
                 // 手动选时间排期（2026-10-24）：编辑区「安排时间」行提交，与拖拽
                 // （日历 drop → 同一 handler）同一条写回链路
                 onScheduleChange={handleScheduleChange}
@@ -1580,17 +1617,21 @@ function App() {
           display:none 常驻保状态 */}
       {activeView === "reports" && (
         <>
-          <ReportsPanel
-            style={REPORTS_STYLE}
-            days={statsDays}
-            onDaysChange={setStatsDays}
-            onOpenProject={handleSelectProject}
-            onOpenMemory={openMemorySettings}
-            dsPending={dsPendingCount}
-            refreshKey={aiRefreshKey}
-            chatOpen={!rightCollapsed}
-            onToggleChat={toggleChatPanel}
-          />
+          <ErrorBoundary compact label="统计报告">
+            <ReportsPanel
+              style={REPORTS_STYLE}
+              days={statsDays}
+              onDaysChange={setStatsDays}
+              onOpenProject={handleSelectProject}
+              onOpenMemory={openMemorySettings}
+              onOpenInbox={openInboxView}
+              onOpenDataSource={openDatasourceView}
+              dsPending={dsPendingCount}
+              refreshKey={aiRefreshKey}
+              chatOpen={!rightCollapsed}
+              onToggleChat={toggleChatPanel}
+            />
+          </ErrorBoundary>
           {!rightCollapsed && (
             <div
               className="resizer"

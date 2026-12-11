@@ -659,12 +659,11 @@ export async function request<T>(
   method: "POST" | "PUT" | "PATCH" | "DELETE",
   path: string,
   body?: unknown,
-  timeoutMs?: number,
+  timeoutMs = 30_000,
 ): Promise<T> {
-  // timeoutMs 可选超时（AbortController）：超时 fetch 抛 name === "AbortError" 的
-  // DOMException 冒泡，调用方按 name 区分提示；不传 = 无超时（CRUD 本地回环毫秒级）
+  // timeoutMs 超时保护（默认 30s；传 0 可禁用）：超时 fetch 抛 AbortError 冒泡
   const controller = new AbortController();
-  const timer = timeoutMs !== undefined ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
   let res: Response;
   try {
     res = await withStartupRetry(() =>

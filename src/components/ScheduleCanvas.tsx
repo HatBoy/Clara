@@ -50,9 +50,8 @@ import {
   fetchEnergyProfile,
   getJson,
   epochDayOf,
-  icebreakTask,
   manualPickToRelative,
-  toFrontendTask,
+  scheduleToISO,
   type EnergyProfile,
 } from "../lib/api";
 import {
@@ -64,8 +63,6 @@ import {
 } from "../lib/dnd";
 import { dispatchCanvasJump, onCanvasJump, onShortcutCmd } from "../lib/shortcuts";
 import { fetchMemoryRules, submitMinutes, type AiMemoryRule, type GhostBlock } from "../lib/ai";
-import { upsertTasks } from "../lib/taskStore";
-import { notifyPeer } from "../lib/sync";
 import type { Settings } from "../lib/settings";
 import type { ParsedInput } from "../lib/syntax";
 import ConfirmPopover from "./ConfirmPopover";
@@ -125,6 +122,43 @@ const MONTH_CARD_GAP = 3;
 
 // 议程视图滚动窗口天数（批 C）：viewedDate 起 [0, N) 按日分组单列，翻页按天平移窗口
 const AGENDA_DAYS = 14;
+
+// 某日命中的已落锚记忆避让窗展开（含例外挖空后的 extra_windows 全量分段）
+function avoidLensesForDate(
+  rules: AiMemoryRule[],
+  date: Date,
+  offset: number,
+  startHour: number,
+  endHour: number,
+): { key: string; startHour: number; endHour: number; label: string }[] {
+  const dayKey = dateKeyOfOffset(offset);
+  const wd = (date.getDay() + 6) % 7;
+  const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  const out: { key: string; startHour: number; endHour: number; label: string }[] = [];
+  for (const r of rules) {
+    const a = r.structured_anchor;
+    if (!a) continue;
+    if (r.pause_until && r.pause_until >= dayKey) continue;
+    const match = a.workdays
+      ? wd < 5
+      : typeof a.month_last_days === "number"
+        ? daysInMonth - date.getDate() < a.month_last_days
+        : a.weekday === null || a.weekday === undefined || a.weekday === wd;
+    if (!match) continue;
+    const segs = [
+      { start_min: a.start_min, end_min: a.end_min },
+      ...(a.extra_windows ?? []),
+    ];
+    segs.forEach((seg, idx) => {
+      const sH = Math.max(startHour, (seg.start_min ?? 0) / 60);
+      const eH = Math.min(endHour, (seg.end_min ?? 1440) / 60);
+      if (eH > sH) {
+        out.push({ key: `${r.id}-${idx}`, startHour: sH, endHour: eH, label: r.content });
+      }
+    });
+  }
+  return out;
+}
 
 // 日视图全天条行高步进（px，四次视觉批）：条高 36（步进含 4px 行距）——约为普通
 // 一小时卡（80px）的一半弱，保持细条区分感的同时不与普通卡失衡（26px 曾过细）
@@ -390,6 +424,7 @@ function ScheduleCanvas({
   projects,
   onUpdateTask,
   onDeleteTask,
+  onIcebreakTask,
   onVisibleRangeChange,
   onCreateTask,
   ghosts,
@@ -447,6 +482,8 @@ function ScheduleCanvas({
     taskId: string,
     opts?: { mode: "this" | "following" | "all"; date: string },
   ) => void;
+  // 滞留任务 15 分钟破冰回调（App 统一写回契约）
+  onIcebreakTask?: (taskId: string) => Promise<Task | void>;
   // 当前视图覆盖的日期范围上报（fromDay/toDay 为 epoch day）：日=单天、周=周一~周日、月=42 格首尾
   onVisibleRangeChange?: (fromDay: number, toDay: number) => void;
   // AI 草案幽灵方块（dateOffset + start/end 小时小数；仅日视图查看日命中项渲染）
@@ -692,68 +729,76 @@ function ScheduleCanvas({
     return items.filter((it) => it.hour >= START && it.hour < END);
   }, [energyProfile, START, END]);
 
-  // 当前查看日命中的已落锚避让窗（仅在拖拽日程或收件箱拖入悬停时显形）
-  const dayAvoidLenses = useMemo(() => {
-    const dayKey = dateKeyOfOffset(viewedOffset);
-    const wd = (viewedDate.getDay() + 6) % 7; // 0=周一..6=周日（与后端 weekday() 同口径）
-    const daysInMonth = new Date(viewedDate.getFullYear(), viewedDate.getMonth() + 1, 0).getDate();
-    const out: { key: string; startHour: number; endHour: number; label: string }[] = [];
-    for (const r of memoryRules) {
-      const a = r.structured_anchor;
-      if (!a) continue;
-      if (r.pause_until && r.pause_until >= dayKey) continue;
-      const match = a.workdays
-        ? wd < 5
-        : typeof a.month_last_days === "number"
-          ? daysInMonth - viewedDate.getDate() < a.month_last_days
-          : a.weekday === null || a.weekday === undefined || a.weekday === wd;
-      if (!match) continue;
-      const sMin = typeof a.start_min === "number" ? a.start_min : 0;
-      const eMin = typeof a.end_min === "number" ? a.end_min : 1440;
-      const sH = Math.max(START, sMin / 60);
-      const eH = Math.min(END, eMin / 60);
-      if (eH > sH) {
-        out.push({ key: r.id, startHour: sH, endHour: eH, label: r.content });
-      }
-    }
-    return out;
-  }, [memoryRules, viewedOffset, viewedDate, START, END]);
+  // 当前查看日命中的已落锚避让窗（仅在拖拽日程或收件箱拖入悬停时显形，完整展开 extra_windows）
+  const dayAvoidLenses = useMemo(
+    () => avoidLensesForDate(memoryRules, viewedDate, viewedOffset, START, END),
+    [memoryRules, viewedDate, viewedOffset, START, END],
+  );
 
-  // —— Batch 4 提案 2：日视图背靠背 ≥3 场连续日程过载熔断检测 ——
+  // —— Batch 4 提案 2：日视图会议过载熔断检测（连续 ≥3 场会议间隔 <30m，或单半天会议累计 ≥3.5h）——
   const [overloadDismissedDay, setOverloadDismissedDay] = useState<string | null>(null);
   const overloadChain = useMemo(() => {
     if (viewMode !== "day") return null;
     const dayKey = dateKeyOfOffset(viewedOffset);
     if (overloadDismissedDay === dayKey) return null;
-    const active = dayTimeline
-      .filter((e) => !e.done)
-      .sort((a, b) => a.start - b.start);
-    if (active.length < 3) return null;
+    const active = dayTimeline.filter((e) => !e.done);
     if (active.some((e) => e.title.includes("精力恢复"))) return null;
-    let chain: ScheduledTask[] = [active[0]];
-    let chainEnd = active[0].end ?? active[0].start + 1;
-    for (let idx = 1; idx < active.length; idx++) {
-      const cur = active[idx];
+    const meetings = active
+      .filter((e) => MEETING_TITLE_RE.test(e.title))
+      .sort((a, b) => a.start - b.start);
+    if (meetings.length < 2) return null;
+    // 条件 1：连续 ≥3 场会议且相邻间隔 <30 分钟
+    let chain: ScheduledTask[] = [meetings[0]];
+    let chainEnd = meetings[0].end ?? meetings[0].start + 1;
+    for (let idx = 1; idx < meetings.length; idx++) {
+      const cur = meetings[idx];
       const curEnd = cur.end ?? cur.start + 1;
-      if (cur.start - chainEnd <= 0.25) {
+      if (cur.start - chainEnd < 0.5) {
         chain.push(cur);
         chainEnd = Math.max(chainEnd, curEnd);
       } else {
-        if (chain.length >= 3 && chainEnd - chain[0].start >= 2.5) break;
+        if (chain.length >= 3) break;
         chain = [cur];
         chainEnd = curEnd;
       }
     }
-    if (chain.length < 3 || chainEnd - chain[0].start < 2.5) return null;
-    const bufStart = Math.min(chainEnd, END - 0.5);
-    return {
-      dayKey,
-      count: chain.length,
-      from: chain[0].start,
-      to: chainEnd,
-      bufStart,
-      bufEnd: Math.min(bufStart + 0.5, END),
-    };
+    if (chain.length >= 3) {
+      const bufStart = Math.min(chainEnd, END - 0.5);
+      return {
+        dayKey,
+        reason: `检测到连续 ${chain.length} 场背靠背会议（${fmtTime(chain[0].start)}–${fmtTime(chainEnd)}），建议留出恢复缓冲`,
+        bufStart,
+        bufEnd: Math.min(bufStart + 0.5, END),
+      };
+    }
+    // 条件 2：上午（<12:00）或下午（≥12:00）单半天会议累计 ≥3.5h
+    let amHours = 0;
+    let pmHours = 0;
+    let amLast = 12;
+    let pmLast = 12;
+    for (const m of meetings) {
+      const mEnd = m.end ?? m.start + 1;
+      const dur = Math.max(0, mEnd - m.start);
+      if (m.start < 12) {
+        amHours += dur;
+        amLast = Math.max(amLast, mEnd);
+      } else {
+        pmHours += dur;
+        pmLast = Math.max(pmLast, mEnd);
+      }
+    }
+    if (amHours >= 3.5 || pmHours >= 3.5) {
+      const isAm = amHours >= pmHours;
+      const anchorEnd = isAm ? amLast : pmLast;
+      const bufStart = Math.min(anchorEnd, END - 0.5);
+      return {
+        dayKey,
+        reason: `${isAm ? "上午" : "下午"}会议累计已达 ${Number((isAm ? amHours : pmHours).toFixed(1))}h，建议插入 30m 精力缓冲`,
+        bufStart,
+        bufEnd: Math.min(bufStart + 0.5, END),
+      };
+    }
+    return null;
   }, [viewMode, viewedOffset, dayTimeline, overloadDismissedDay, END]);
 
   // —— Batch 4 提案 3：滞留任务 15 分钟破冰状态 ——
@@ -1438,11 +1483,17 @@ function ScheduleCanvas({
     onScheduleChange(src.id, targetOffset, start, newEnd);
     const fm = lastFocusMetaRef.current;
     if (fm && fm.taskId === src.id && fm.last_focus) {
+      const dayLabel =
+        targetOffset === 1
+          ? "明日"
+          : targetOffset === 0
+            ? "今日"
+            : detailDate(targetOffset);
       setFocusAlert({
         taskId: src.id,
         dayOffset: targetOffset,
         durationHours: fm.durationHours,
-        text: `明日最后一段完整专注时间被切碎（最长空档 ${fm.before} → ${fm.after} 分钟）`,
+        text: `${dayLabel}最后一段完整专注时间被切碎（最长空档 ${fm.before} → ${fm.after} 分钟）`,
         alternative: fm.alternative,
       });
       if (focusAlertTimerRef.current) window.clearTimeout(focusAlertTimerRef.current);
@@ -1765,6 +1816,22 @@ function ScheduleCanvas({
   // 上方翻页按钮分派一致（日 ±1 天 / 周 ±7 天 / 月 ±1 月）。依赖 viewMode 重订阅
   // 保处理器读到最新档位（shiftDay/shiftMonth 走函数式 setViewedDate，旧闭包等价）。
   // 与上方 defaultView 对齐 effect 互不覆盖：那个只在设置项变化时重跑。
+  // 共享时间轴平滑滚屏辅助（搜索跳转与视口外草案定位共用，消除重复 rAF）
+  const scrollToHour = useCallback(
+    (targetHour: number) => {
+      requestAnimationFrame(() => {
+        const el = scrollRef.current;
+        if (!el) return;
+        const yPos = Math.max(
+          0,
+          (targetHour - START) * HOUR_HEIGHT - el.clientHeight * 0.35,
+        );
+        el.scrollTo({ top: yPos, behavior: "smooth" });
+      });
+    },
+    [START],
+  );
+
   useEffect(() => {
     const offs = [
       onShortcutCmd("view-day", () => setViewMode("day")),
@@ -1792,17 +1859,11 @@ function ScheduleCanvas({
         if (Number.isNaN(dt.getTime())) return;
         setViewedDate(dt);
         setViewMode("day");
-        const targetHour = dt.getHours() + dt.getMinutes() / 60;
-        requestAnimationFrame(() => {
-          const el = scrollRef.current;
-          if (!el) return;
-          const yPos = Math.max(0, (targetHour - START) * HOUR_HEIGHT - el.clientHeight * 0.35);
-          el.scrollTo({ top: yPos, behavior: "smooth" });
-        });
+        scrollToHour(dt.getHours() + dt.getMinutes() / 60);
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [viewMode, START]);
+  }, [viewMode, scrollToHour]);
 
   // 日程卡片渲染（日/周/月视图共用）：重叠日程经泳道算法分列并排（按事件区宽度平分 + 2px 列缝），
   // 3 列起进入窄卡降级（隐藏项目 pill；周视图列窄恒降级），已过降淡；可拖动调整时间。
@@ -1887,7 +1948,7 @@ function ScheduleCanvas({
                     className="timeline-stalled-badge"
                     title={`已推迟 ${event.rescheduleCount} 次 · 点击打开详情可一键安排 15 分钟破冰`}
                   >
-                    <Zap size={10} strokeWidth={2.4} />×{event.rescheduleCount}
+                    <Zap size={10} strokeWidth={2} />×{event.rescheduleCount}
                   </span>
                 )}
                 {event.done && (
@@ -2036,8 +2097,17 @@ function ScheduleCanvas({
         {hourMarks}
         <div
           className="week-columns"
-          onDragOver={onTodoDragOver}
+          onDragOver={(e) => {
+            onTodoDragOver(e);
+            if (isTodoDrag(e) && !todoHovering) setTodoHovering(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setTodoHovering(false);
+            }
+          }}
           onDrop={(e) => {
+            setTodoHovering(false);
             const todo = parseTodoDrag(e);
             if (!todo) return;
             e.preventDefault();
@@ -2055,6 +2125,39 @@ function ScheduleCanvas({
         >
           {weekOffsets.map((offset, i) => (
             <div key={i} className="week-col">
+              {/* 周视图生物钟精力轨道（2px）与拖拽红线边界透镜 */}
+              {energyRail.map((seg) => (
+                <div
+                  key={`werail-${offset}-${seg.kind}-${seg.hour}`}
+                  className={`schedule-energy-rail week ${seg.kind}`}
+                  style={{ top: y(seg.hour), height: HOUR_HEIGHT }}
+                  title={
+                    seg.kind === "peak"
+                      ? `黄金精力段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)}`
+                      : `精力低谷段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)}`
+                  }
+                />
+              ))}
+              {(drag !== null || todoHovering) &&
+                avoidLensesForDate(
+                  memoryRules,
+                  new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i),
+                  offset,
+                  START,
+                  END,
+                ).map(
+                  (lens) => (
+                    <div
+                      key={`wlens-${offset}-${lens.key}`}
+                      className="schedule-boundary-lens week"
+                      style={{
+                        top: y(lens.startHour),
+                        height: Math.max(20, y(lens.endHour) - y(lens.startHour)),
+                      }}
+                      title={`记忆红线 · ${lens.label}`}
+                    />
+                  ),
+                )}
               {weekDayEvents[i].map((event) => {
                 const lane = weekLanes[i].get(event)!;
                 // 跨天拖动中：卡片 DOM 留在源列（保 pointer capture），按整列宽平移视觉跨列；
@@ -2181,7 +2284,7 @@ function ScheduleCanvas({
                 {cell.mark}
               </span>
             )}
-            {cell.events.slice(0, 4).map((event, idx) => {
+            {cell.events.map((event, idx) => {
               // 跨格拖动中：卡片 DOM 留源格（保 pointer capture，同周视图跨天技巧），
               // 由 dayShift 反解列/行偏移，按格宽/高 % 平移视觉跨格；同系列多实例只平移被拖实例
               const dayShift =
@@ -2206,9 +2309,6 @@ function ScheduleCanvas({
                 isPast: (endHour) => isPastOnDay(cell.offset, endHour),
               });
             })}
-            {cell.events.length > 4 && (
-              <span className="month-cell-more">+{cell.events.length - 4} 项</span>
-            )}
           </div>
         ))}
       </div>
@@ -2436,7 +2536,7 @@ function ScheduleCanvas({
           {focusAlert.alternative && (
             <button
               type="button"
-              className="focus-breaker-btn"
+              className="empty-state-btn primary"
               onClick={() => {
                 const [hh, mm] = focusAlert.alternative!.split(":").map(Number);
                 if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
@@ -2677,15 +2777,7 @@ function ScheduleCanvas({
               target.setDate(target.getDate() + offscreenGhost.dateOffset);
               setViewedDate(target);
               setViewMode("day");
-              requestAnimationFrame(() => {
-                const el = scrollRef.current;
-                if (!el) return;
-                const yPos = Math.max(
-                  0,
-                  (offscreenGhost.start - START) * HOUR_HEIGHT - el.clientHeight * 0.35,
-                );
-                el.scrollTo({ top: yPos, behavior: "smooth" });
-              });
+              scrollToHour(offscreenGhost.start);
             }}
           >
             <Sparkles size={13} strokeWidth={2} />
@@ -2696,13 +2788,11 @@ function ScheduleCanvas({
         )}
         {overloadChain && (
           <div className="schedule-overload-bar" role="status">
-            <span>
-              检测到连续 {overloadChain.count} 场背靠背日程（{fmtTime(overloadChain.from)}–{fmtTime(overloadChain.to)}），建议留出恢复缓冲
-            </span>
+            <span>{overloadChain.reason}</span>
             <div className="schedule-overload-actions">
               <button
                 type="button"
-                className="schedule-overload-btn"
+                className="empty-state-btn"
                 onClick={() => {
                   void onCreateTask({
                     title: "精力恢复缓冲",
@@ -3060,29 +3150,22 @@ function ScheduleCanvas({
             )}
           </div>
           {/* Batch 4 提案 3：滞留任务 15 分钟微启动破冰条（≥3 次改期且未完成时温和提示） */}
-          {!detailTask.done && (detailTask.rescheduleCount ?? 0) >= 3 && (
+          {!detailTask.done && (detailTask.rescheduleCount ?? 0) >= 3 && onIcebreakTask && (
             <div className="schedule-detail-icebreak">
               <span>
                 已顺延 {detailTask.rescheduleCount} 次，先安排一个 15 分钟最小启动块破局？
               </span>
               <button
                 type="button"
-                className="schedule-detail-icebreak-btn"
+                className="empty-state-btn primary"
                 disabled={icebreaking}
                 onClick={async () => {
                   setIcebreaking(true);
                   try {
-                    const created = await icebreakTask(detailTask.id);
-                    const nameById = new Map<string, string>();
-                    for (const p of projects) {
-                      if (p.id) nameById.set(p.id, p.name);
-                    }
-                    const front = toFrontendTask(created, nameById);
-                    upsertTasks([front]);
-                    notifyPeer("main", { kind: "upsert", tasks: [front] });
+                    const front = await onIcebreakTask(detailTask.id);
                     setDetail(null);
-                    if (created.start_time) {
-                      dispatchCanvasJump(created.start_time);
+                    if (front && front.dateOffset !== undefined && front.start !== undefined) {
+                      dispatchCanvasJump(scheduleToISO(front.dateOffset, front.start));
                     }
                   } catch (err) {
                     console.error("生成破冰块失败", err);
@@ -3091,7 +3174,7 @@ function ScheduleCanvas({
                   }
                 }}
               >
-                <Zap size={12} strokeWidth={2.2} />
+                <Zap size={12} strokeWidth={2} />
                 {icebreaking ? "安排中…" : "安排 15m 破冰块"}
               </button>
             </div>
@@ -3418,7 +3501,6 @@ function ScheduleCanvas({
                       <button
                         type="button"
                         className="schedule-detail-minutes-cancel"
-                        disabled={minutesBusy}
                         onClick={() => {
                           setMinutesOpen(false);
                           setMinutesError(null);

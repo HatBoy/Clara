@@ -186,6 +186,7 @@ export type AiMemoryRule = {
     start_min: number;
     end_min: number;
     rule?: string;
+    extra_windows?: { start_min: number; end_min: number }[];
   } | null;
   last_confirmed_at: string | null;
   pause_until?: string | null;

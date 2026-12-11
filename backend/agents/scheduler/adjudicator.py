@@ -170,7 +170,13 @@ def _adjudicate(state, clean, conflict_queue, slots, question,
     # valid() 不带 avoid_windows，LLM 微调可跳出用户偏好窗（finder.py:155 同款
     # 解析、preference_slots 整表签名模块缓存命中零成本）
     avoid = parse_avoid_windows(ctx.get("memory_rules") or [])
-    system, user = build_adjudicator_prompt(entries, slots, ctx,
+    alt_slots_map = state.get("alt_slots") or {}
+    # 副本附带 alt_slots 喂给 Prompt，LLM 可真正跨时段/跨日择优；不修改 candidate_slots 原三键契约
+    prompt_slots = [
+        {**s, "alt_slots": alt_slots_map[s["key"]]} if alt_slots_map.get(s["key"]) else s
+        for s in slots
+    ]
+    system, user = build_adjudicator_prompt(entries, prompt_slots, ctx,
                                             list(philosophy))
     # call_llm_json（优化批 4）：解析失败窄域修复重试一次；仍失败返回 None
     # 静默保持 finder 主荐（引擎兜底性不变）
@@ -179,7 +185,6 @@ def _adjudicate(state, clean, conflict_queue, slots, question,
         return None
 
     slot_by_key = {s["key"]: s for s in slots}
-    alt_slots_map = state.get("alt_slots") or {}
     chosen: dict[str, datetime] = {}
     for sel in data.get("selections") or []:
         if not isinstance(sel, dict):
@@ -208,26 +213,20 @@ def _adjudicate(state, clean, conflict_queue, slots, question,
               load_v: dict | None) -> tuple[bool, int]:
         real_dur = e["duration"] or 60
         duration = _eff_duration(e, philosophy)
-        ok = is_valid_slot(
-            slot, duration, busy_v, now=now,
+        common = dict(
+            now=now,
             day_start_min=ctx["day_start_min"], day_end_min=ctx["day_end_min"],
             lunch=ctx["lunch"],
             morning_only=None if e.get("_no_budget") else _entry_morning_only(e),
             day_load=dict(load_v) if load_v is not None else None,
             day_budget=None if e.get("_no_budget") else ctx["day_budget"],
-            avoid_windows=avoid)
-        if not ok and duration > real_dur:
-            ok = is_valid_slot(
-                slot, real_dur, busy_v, now=now,
-                day_start_min=ctx["day_start_min"], day_end_min=ctx["day_end_min"],
-                lunch=ctx["lunch"],
-                morning_only=None if e.get("_no_budget") else _entry_morning_only(e),
-                day_load=dict(load_v) if load_v is not None else None,
-                day_budget=None if e.get("_no_budget") else ctx["day_budget"],
-                avoid_windows=avoid)
-            if ok:
-                return True, real_dur
-        return ok, duration
+            avoid_windows=avoid,
+        )
+        if is_valid_slot(slot, duration, busy_v, **common):
+            return True, duration
+        if duration > real_dur and is_valid_slot(slot, real_dur, busy_v, **common):
+            return True, real_dur
+        return False, duration
 
     # clean 换槽：后验 busy 从 profiler 流水 busy 重建（finder 的 busy_acc 含
     # 各条主荐自身占用——重验自己会撞自己），选定一条追加一条（同批互斥）

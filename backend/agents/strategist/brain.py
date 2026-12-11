@@ -23,7 +23,7 @@ import re
 from agents.common import delta_emitter, status_emitter
 from agents.parsing import loads_obj
 
-from .prompts import build_strategist_prompt
+from .prompts import JSON_RETRY_TEMPLATE, build_strategist_prompt
 from .state import StrategistState
 
 logger = logging.getLogger(__name__)
@@ -146,14 +146,9 @@ def brain_node(state: StrategistState) -> dict:
         raw = call_llm(messages, json_mode=True, max_tokens=_BRAIN_MAX_TOKENS)
     data = loads_obj(raw)
     if data is None:
-        logger.warning("[strategist] brain：首轮 JSON 解析失败，窄域修复重试一次（残文头 120 字：%s）",
-                       (raw or "")[:120])
-        retry_user = (
-            user
-            + "\n\n【注意】你上一次的输出不是合法 JSON（开头内容："
-            + (raw or "")[:120].replace("\n", " ")
-            + "…）。请重新回答，只输出一个合法的 JSON 对象——不要解释文字、不要"
-              " markdown 围栏、不要 <think> 思考过程。")
+        head = (raw or "")[:120].replace("\n", " ")
+        logger.warning("[strategist] brain：首轮 JSON 解析失败，窄域修复重试一次（残文头 120 字：%s）", head)
+        retry_user = user + JSON_RETRY_TEMPLATE.format(head=head)
         data = loads_obj(call_llm(
             [{"role": "system", "content": system},
              {"role": "user", "content": retry_user}],

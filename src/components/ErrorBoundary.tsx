@@ -42,25 +42,17 @@ export class ErrorBoundary extends Component<Props, State> {
               gap: 10,
               padding: "10px 12px",
               borderRadius: 8,
-              border: "1px solid var(--border, rgba(128,128,128,0.25))",
-              background: "var(--surface-soft, rgba(128,128,128,0.06))",
+              border: "1px solid var(--border)",
+              background: "var(--glass-track)",
               fontSize: 12,
-              color: "var(--text-muted, inherit)",
+              color: "var(--text-muted)",
             }}
           >
             <span>{this.props.label ? `${this.props.label}渲染异常` : "区块渲染异常"}</span>
             <button
               type="button"
+              className="empty-state-btn"
               onClick={() => this.setState({ error: null })}
-              style={{
-                padding: "3px 9px",
-                fontSize: 12,
-                borderRadius: 6,
-                border: "1px solid var(--border, rgba(128,128,128,0.3))",
-                background: "transparent",
-                color: "inherit",
-                cursor: "pointer",
-              }}
             >
               重试
             </button>
@@ -85,8 +77,8 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
           <button
             type="button"
+            className="empty-state-btn primary"
             onClick={() => window.location.reload()}
-            style={{ padding: "6px 14px", fontSize: 13, cursor: "pointer" }}
           >
             重新加载
           </button>

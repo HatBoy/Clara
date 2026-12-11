@@ -27,6 +27,15 @@ def test_preference_slots_colon_clock_and_exception_carve():
     assert preference_slots.hits_window(datetime(2026, 12, 9, 14, 0), 60, w_ex) is not None
     assert preference_slots.hits_window(datetime(2026, 12, 9, 16, 0), 60, w_ex) is not None
 
+    # compute_structured_anchor 必须保留挖空后的第二段窗（extra_windows）
+    anchor = preference_slots.compute_structured_anchor(
+        "会议偏好", "周三下午不排会，15:00-16:00 例外开放", 1.0
+    )
+    assert anchor is not None
+    assert (anchor["start_min"], anchor["end_min"]) == (720, 900)
+    assert len(anchor.get("extra_windows") or []) == 1
+    assert (anchor["extra_windows"][0]["start_min"], anchor["extra_windows"][0]["end_min"]) == (960, 1080)
+
 
 def test_memory_rule_create_and_update_refresh_structured_anchor():
     """P2-1：手写新建与编辑记忆规则即时计算并刷新 structured_anchor。"""

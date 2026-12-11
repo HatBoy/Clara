@@ -1436,3 +1436,37 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   outline-offset: 2px;
   border-radius: 4px;
 }
+
+/* 收件箱自治滞留破冰徽标按钮（不跨文件借用 ScheduleCanvas 类名） */
+.inbox-todo-stalled {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 6px;
+  border: 1px solid var(--warn-border);
+  border-radius: 999px;
+  background: var(--warn-badge-bg);
+  color: var(--orange);
+  font-size: 10.5px;
+  font-weight: 600;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  line-height: 15px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: opacity 0.15s;
+}
+
+.inbox-todo-stalled:hover:not(:disabled) {
+  opacity: 0.85;
+}
+
+.inbox-todo-stalled:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.inbox-todo-stalled:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}

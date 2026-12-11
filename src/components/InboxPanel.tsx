@@ -52,7 +52,6 @@ type EditDraft = Pick<Task, "minutes" | "duration" | "priority" | "recurrence">;
 export const DURATION_PRESETS = [
   { minutes: 15, label: "15m", duration: durationText(15) },
   { minutes: 30, label: "30m", duration: durationText(30) },
-  { minutes: 45, label: "45m", duration: durationText(45) },
   { minutes: 60, label: "1h", duration: durationText(60) },
   { minutes: 120, label: "2h", duration: durationText(120) },
 ] as const;
@@ -115,6 +114,7 @@ function InboxPanel({
   onUpdateTask,
   onDeleteTask,
   onAutoSchedule,
+  onIcebreakTask,
   onScheduleChange,
   projectToggleOn,
   onProjectToggleChange,
@@ -139,6 +139,8 @@ function InboxPanel({
   onDeleteTask: (taskId: string) => void;
   // 一键智能安排（统一排期引擎，纯规则直落）：返回排期后的任务供精准提示与定位
   onAutoSchedule: (taskId: string) => Promise<Task | void>;
+  // 滞留任务一键 15m 破冰（Batch 4 提案 3，收口 App 写回契约）
+  onIcebreakTask?: (taskId: string) => Promise<Task | void>;
   // 手动选时间排期（2026-10-24）：编辑区「安排时间」行提交，与拖拽同一写回链路
   onScheduleChange: (
     taskId: string,
@@ -198,8 +200,9 @@ function InboxPanel({
   const [draft, setDraft] = useState<EditDraft | null>(null);
   // Enter/Esc 主动退出标题编辑后，吞掉 input 卸载可能触发的 blur，防二次提交
   const skipTitleBlur = useRef(false);
-  // 智能安排在途态（单卡 id）：防连点，按钮转忙碌
-  const [autoId, setAutoId] = useState<string | null>(null);
+  // 智能安排在途态（按卡 id 集合独立锁定，不再锁死整页其他待办）
+  const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
+  const [iceIds, setIceIds] = useState<Set<string>>(() => new Set());
   // 底部瞬时提示条（智能安排结果；4 秒自动清除，同 AgentSettings runHint 先例）。
   // undo = 勾选完成后 4 秒内的撤销锚（误点可救：PATCH done:false 卡片即回）
   const [notice, setNotice] = useState<{
@@ -230,10 +233,10 @@ function InboxPanel({
     });
   };
 
-  // 单卡智能安排：成功行由 App 层 upsert（画布即现），此处只管提示与在途态
+  // 单卡智能安排：按卡独立在途态，不锁全页
   const runAutoSchedule = async (todo: Task) => {
-    if (autoId !== null) return;
-    setAutoId(todo.id);
+    if (autoIds.has(todo.id)) return;
+    setAutoIds((prev) => new Set(prev).add(todo.id));
     try {
       const result = await onAutoSchedule(todo.id);
       if (result && isScheduled(result)) {
@@ -250,7 +253,38 @@ function InboxPanel({
     } catch (e) {
       showNotice(errDetail(e, "智能安排失败，请稍后重试"), true);
     } finally {
-      setAutoId(null);
+      setAutoIds((prev) => {
+        const next = new Set(prev);
+        next.delete(todo.id);
+        return next;
+      });
+    }
+  };
+
+  const runIcebreak = async (todo: Task) => {
+    if (!onIcebreakTask || iceIds.has(todo.id)) return;
+    setIceIds((prev) => new Set(prev).add(todo.id));
+    try {
+      const created = await onIcebreakTask(todo.id);
+      if (created && isScheduled(created)) {
+        const iso = scheduleToISO(created.dateOffset, created.start);
+        setSchedToast({
+          text: `已安排 15m 破冰块（${scheduleText(created)}）`,
+          iso,
+        });
+        if (schedToastTimerRef.current) window.clearTimeout(schedToastTimerRef.current);
+        schedToastTimerRef.current = window.setTimeout(() => setSchedToast(null), 6000);
+      } else {
+        showNotice(`已为「${todo.title}」创建 15m 破冰任务`);
+      }
+    } catch (e) {
+      showNotice(errDetail(e, "生成破冰块失败，请稍后重试"), true);
+    } finally {
+      setIceIds((prev) => {
+        const next = new Set(prev);
+        next.delete(todo.id);
+        return next;
+      });
     }
   };
 
@@ -763,14 +797,14 @@ function InboxPanel({
                       className="inbox-todo-icon"
                       aria-label="智能安排"
                       title="智能安排"
-                      disabled={autoId !== null}
+                      disabled={autoIds.has(todo.id)}
                       onClick={() => void runAutoSchedule(todo)}
                     >
                       <CalendarClock
                         size={14}
                         strokeWidth={2}
                         className={
-                          autoId === todo.id ? "inbox-spin" : undefined
+                          autoIds.has(todo.id) ? "inbox-spin" : undefined
                         }
                       />
                     </button>
@@ -931,12 +965,19 @@ function InboxPanel({
                     {todo.duration || scheduled || proj || (!todo.done && (todo.rescheduleCount ?? 0) >= 3) ? (
                       <div className="inbox-todo-meta">
                         {!todo.done && (todo.rescheduleCount ?? 0) >= 3 && (
-                          <span
-                            className="timeline-stalled-badge"
-                            title={`已累计推迟 ${todo.rescheduleCount} 次，建议拆分为 15 分钟破冰任务`}
+                          <button
+                            type="button"
+                            className="inbox-todo-stalled"
+                            disabled={!onIcebreakTask || iceIds.has(todo.id)}
+                            title={`已累计推迟 ${todo.rescheduleCount} 次 · 点击一键安排 15 分钟破冰`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              void runIcebreak(todo);
+                            }}
                           >
-                            <Zap size={10} strokeWidth={2.4} />×{todo.rescheduleCount}
-                          </span>
+                            <Zap size={10} strokeWidth={2} />
+                            {iceIds.has(todo.id) ? "破冰中…" : `×${todo.rescheduleCount} 破冰`}
+                          </button>
                         )}
                         {scheduled || todo.duration ? (
                           <>
@@ -1034,6 +1075,15 @@ function InboxPanel({
                                       todo.start,
                                       todo.start + p.minutes / 60,
                                     );
+                                    return;
+                                  }
+                                  // 未排期点击已激活档位 → 再次点击清除估时；否则写入所选档位
+                                  if (draft.minutes === p.minutes) {
+                                    setDraft({
+                                      ...draft,
+                                      minutes: undefined,
+                                      duration: undefined,
+                                    });
                                     return;
                                   }
                                   setDraft({

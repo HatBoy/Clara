@@ -1165,7 +1165,8 @@ def _run_maintenance(db: Session, now: datetime) -> int:
             db.commit()
             logger.info("长期维护清理：proposals=%d / minutes_src=%d / runs=%d",
                         stale_props, stripped, old_runs)
-        db.execute(sa_text("PRAGMA optimize"))
+        if now.weekday() == 6:  # 按规格仅周日夜间执行轻量查询统计优化
+            db.execute(sa_text("PRAGMA optimize"))
     except Exception:
         db.rollback()
         logger.warning("长期维护清理异常（忽略不阻断主流程）", exc_info=True)

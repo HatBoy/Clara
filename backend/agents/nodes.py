@@ -87,6 +87,10 @@ _PRIORITY_LABELS = {1: "高", 2: "中", 3: "低"}
 # 滚动摘要注入前缀（qa/smalltalk 经 _with_chat_history 同款拼接——2026-10-21
 # 复查批 A 提常量，改文案只动一处）
 _CHAT_SUMMARY_PREFIX = "（更早对话的脉络摘要，供衔接参考）"
+# 高确信幕僚长（coach）预路由词表（模块级预编译，避免热路径反复编译正则）
+_COACH_HINT_RE = re.compile(
+    r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)"
+)
 
 
 
@@ -366,7 +370,7 @@ def center_router(state: AgentState) -> dict:
     # 高确信幕僚长（coach）预路由（Batch 2 提速）：明确的任务拆解/复盘总结/拖延卡壳诉求，
     # 且不含删除/偏好/排期动词，零 LLM 直达 Track B 幕僚长（省 1–2s 路由 RTT）
     if (not pending
-            and re.search(r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)", raw)
+            and _COACH_HINT_RE.search(raw)
             and not _DELETE_VERB_RE.search(raw)
             and not _PREF_NEG_RE.search(raw)
             and not _SCHEDULE_VERB_RE.search(raw)):

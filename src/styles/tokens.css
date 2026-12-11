@@ -51,9 +51,14 @@
   --lunch-border: #a7e3c2;
   --lunch-icon: #58c08c;
   --lunch-text: #3aa377;
-  /* 删除动作族 */
+  /* 删除与策略警告语义族（亮暗双套收编，禁止组件 CSS 硬编码 rgba） */
   --danger-softer: #fef2f2;
   --danger-deep: #dc2626;
+  --danger-tint: rgba(239, 68, 68, 0.06);
+  --warn-tint: rgba(245, 158, 11, 0.08);
+  --warn-border: rgba(245, 158, 11, 0.35);
+  --warn-badge-bg: rgba(245, 158, 11, 0.14);
+  --accent-hover-tint: rgba(99, 102, 241, 0.14);
   /* Copilot 附属 */
   --accent-light: #a5b4fc; /* Copilot 标题浅紫 */
   /* 统计图表三线色（收编 MultiLineTrend 等图表硬编码值；Canvas 内经
@@ -143,6 +148,11 @@ html[data-theme="dark"] {
   --lunch-text: #6fc796;
   --danger-softer: rgba(248, 113, 113, 0.12);
   --danger-deep: #b91c1c;
+  --danger-tint: rgba(248, 113, 113, 0.1);
+  --warn-tint: rgba(251, 191, 36, 0.1);
+  --warn-border: rgba(251, 191, 36, 0.32);
+  --warn-badge-bg: rgba(251, 191, 36, 0.18);
+  --accent-hover-tint: rgba(129, 140, 248, 0.24);
   --accent-light: #c7d2fe;
   --chart-1: #60a5fa;
   --chart-2: #c084fc;

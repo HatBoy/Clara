@@ -1,4 +1,5 @@
 """在不写日历的前提下对照候选排期，以及用户实际调整过的计划时长。"""
+import logging
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from statistics import median
@@ -6,7 +7,9 @@ from statistics import median
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from models import AppSettings, BehaviorEvent, EstimatePreference, MemoryRule, Task
+from models import AppSettings, BehaviorEvent, EstimatePreference, MemoryRule, Subtask, Task
+
+logger = logging.getLogger(__name__)
 from services.job_rules import MEETING_KEYWORDS_RE
 from services.settings import DEFAULTS
 from services.tasks import expand_occurrences, list_tasks, normalize_title
@@ -187,4 +190,16 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
         priority=1,
         notes=f'针对「{src.title}」的 15 分钟最小启动破冰块：只做第一步打开局面，不追求一次做完。',
     )
-    return create_task(db, body)
+    created = create_task(db, body)
+    # 同步在原任务补写一条 15m 破冰子任务清单项（去重），让原任务进度可追踪
+    step_title = f'15 分钟启动：{short}'
+    existing_subs = list(db.scalars(select(Subtask).where(Subtask.task_id == src.id)))
+    if not any(sub.title == step_title for sub in existing_subs):
+        db.add(Subtask(task_id=src.id, title=step_title, sort_order=len(existing_subs)))
+        db.commit()
+    logger.info(
+        '滞留任务破冰：src=%s「%s」→ ice=%s（%s）',
+        src.id, src.title, created.id,
+        slot.isoformat(timespec='minutes') if slot else '收件箱',
+    )
+    return created
