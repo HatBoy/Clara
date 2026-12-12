@@ -13,6 +13,7 @@ import {
   Folder,
   GripVertical,
   Inbox,
+  ListTree,
   PanelRightClose,
   Repeat,
   Timer,
@@ -115,6 +116,7 @@ function InboxPanel({
   onDeleteTask,
   onAutoSchedule,
   onIcebreakTask,
+  onSplitTask,
   onScheduleChange,
   projectToggleOn,
   onProjectToggleChange,
@@ -141,6 +143,8 @@ function InboxPanel({
   onAutoSchedule: (taskId: string) => Promise<Task | void>;
   // 滞留任务一键 15m 破冰（Batch 4 提案 3，收口 App 写回契约）
   onIcebreakTask?: (taskId: string) => Promise<Task | void>;
+  // 手动触发任务拆解（ADR-0002）：生成 split 草案卡并展开右栏日程助手
+  onSplitTask?: (taskId: string) => Promise<void>;
   // 手动选时间排期（2026-10-24）：编辑区「安排时间」行提交，与拖拽同一写回链路
   onScheduleChange: (
     taskId: string,
@@ -207,6 +211,7 @@ function InboxPanel({
   // 智能安排在途态（按卡 id 集合独立锁定，不再锁死整页其他待办）
   const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
   const [iceIds, setIceIds] = useState<Set<string>>(() => new Set());
+  const [splitIds, setSplitIds] = useState<Set<string>>(() => new Set());
   // 底部瞬时提示条（智能安排结果；4 秒自动清除，同 AgentSettings runHint 先例）。
   // undo = 勾选完成后 4 秒内的撤销锚（误点可救：PATCH done:false 卡片即回）
   const [notice, setNotice] = useState<{
@@ -881,6 +886,43 @@ function InboxPanel({
                         strokeWidth={2}
                         className={
                           autoIds.has(todo.id) ? "inbox-spin" : undefined
+                        }
+                      />
+                    </button>
+                  )}
+                  {/* 手动任务拆解（ADR-0002）：未完成单次任务均可一键发起 AI 拆解，
+                      触发后展开右栏日程助手并渲染画布幽灵预览 */}
+                  {!todo.done && !todo.recurrence && onSplitTask && (
+                    <button
+                      type="button"
+                      className="inbox-todo-icon"
+                      aria-label="拆解任务"
+                      title="AI 拆解为多个任务块"
+                      disabled={splitIds.has(todo.id)}
+                      onClick={() => {
+                        if (splitIds.has(todo.id)) return;
+                        setSplitIds((prev) => new Set(prev).add(todo.id));
+                        void onSplitTask(todo.id)
+                          .catch((e) =>
+                            showNotice(
+                              errDetail(e, "任务拆解失败，请稍后重试"),
+                              true,
+                            ),
+                          )
+                          .finally(() =>
+                            setSplitIds((prev) => {
+                              const next = new Set(prev);
+                              next.delete(todo.id);
+                              return next;
+                            }),
+                          );
+                      }}
+                    >
+                      <ListTree
+                        size={14}
+                        strokeWidth={2}
+                        className={
+                          splitIds.has(todo.id) ? "inbox-spin" : undefined
                         }
                       />
                     </button>

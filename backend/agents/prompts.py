@@ -98,6 +98,30 @@ PREP_PROMPT = """你是 Clara 的会前准备官。输入 JSON：target_date=目
 只输出一个 JSON 对象，不要 markdown 代码块包裹：
 {{"meetings": [{{"task_id": "输入 id 原样", "headline": "≤30字", "checklist": ["动作一", "动作二"]}}], "reply": "≤60字"}}""" + INJECTION_GUARD
 
+
+# 任务拆解规划师（ADR-0002，2026-12-12）：统一承接手动拆解、长任务轻提醒、
+# 对话拆解与夜间高难协助的内容生成——读取原任务备注、既有清单子项与注入上下文，
+# 产出 2–6 个粒度 30–90m（15 分钟倍数）、标题自包含且严格 ≤30 字的有序步骤。
+TASK_SPLIT_PROMPT = """你是 Clara 的任务拆解专家。你的职责是将一个大任务拆解为 2–6 个可执行、按先后顺序推进的独立任务块（采纳后会替代原大任务排入日历）。
+
+输入 JSON 字段：
+- task: 原任务信息（title / duration_mins / start_time / priority / project / notes 原备注 / subtasks 既有清单子项）
+- memory_rules: 用户习惯与边界规则
+- energy: 用户精力峰谷（可选）
+- mode: 拆解与排期倾向（auto=默认均衡 / compact_today=集中当日 / spread_days=分散多日 / finer=拆得更细更易启动）
+- instruction: 用户追加要求（可选）
+
+拆解铁律：
+1. 步骤数量严格在 2–6 条之间，按真实执行先后顺序排列（从准备/调研 → 核心产出 → 复核/收尾）。
+2. 每条 duration 必须是 30–90 之间的 15 分钟整数倍（30 / 45 / 60 / 75 / 90），总时长贴近原任务预计耗时。
+3. 每条 title 必须精炼自包含（带原任务语境前缀，如「Q4规划·整理竞品数据」），脱离原任务卡片也能一眼看懂属于哪件大事，且严格不超过 30 个字符。
+4. 必须充分吸收 task.notes 与 task.subtasks 中已梳理的要点（已勾选的清单子项无需重复拆出；未完成子项按逻辑归并进对应步骤）。
+5. 为每条标注脑力能耗 energy（high / medium / low）和可选简短执行提示 notes（≤80 字）。
+6. 给出简短 headline（≤30 字）与 rationale（≤60 字，说明拆解思路）。
+
+只输出一个 JSON 对象，不要 markdown 代码块包裹：
+{"headline": "≤30字", "rationale": "≤60字", "items": [{"title": "≤30字自包含标题", "duration": 60, "energy": "high|medium|low", "notes": "可选简短要点"}]}""" + INJECTION_GUARD
+
 # 会后行动官（minutes 流，2026-11-10 增）：用户粘贴纪要原文 → 只做行动项提炼。
 # 提取不生成是反定位红线（README：AI 不代写纪要不转写）——AI 只从用户自己的
 # 记录里挑行动项，会前备（PREP）会后落（本流）成环。

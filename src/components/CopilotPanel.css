@@ -581,3 +581,115 @@
   border-radius: 999px;
   box-shadow: var(--shadow-detail);
 }
+
+/* 任务拆解专属草案卡（ADR-0002 / ADR-0001 全局令牌 + :focus-visible） */
+.copilot-split-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.copilot-split-source {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--accent-tint);
+  border: 1px dashed var(--accent-border);
+}
+
+.copilot-split-source-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.copilot-split-source-meta {
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.copilot-split-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 3px;
+}
+
+.copilot-split-item-btn {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.copilot-split-item-btn:hover {
+  background: var(--accent-tint);
+}
+
+.copilot-split-item-btn:focus-visible,
+.copilot-split-pick-btn:focus-visible,
+.copilot-split-clear-when:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.copilot-split-item-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.copilot-split-unscheduled {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 11px;
+  color: var(--warning, #d97706);
+}
+
+.copilot-split-pick-btn,
+.copilot-split-clear-when {
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--glass-card);
+  color: var(--accent-deep);
+  font-family: inherit;
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+
+.copilot-split-pick-btn:hover,
+.copilot-split-clear-when:hover {
+  background: var(--accent-tint);
+  border-color: var(--accent-border);
+}
+
+.copilot-split-item-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.copilot-edit-when-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

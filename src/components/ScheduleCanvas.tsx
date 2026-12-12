@@ -22,6 +22,7 @@ import {
   Coffee,
   Flag,
   Inbox,
+  ListTree,
   NotebookPen,
   Repeat,
   Sparkles,
@@ -419,9 +420,11 @@ function ScheduleCanvas({
   onUpdateTask,
   onDeleteTask,
   onIcebreakTask,
+  onSplitTask,
   onVisibleRangeChange,
   onCreateTask,
   ghosts,
+  splitReplacingId,
   // 全量任务（2026-11-10 批 2 纪要回看）：详情浮层按 sourceKey 前缀筛该会议的
   // 纪要行动项（未排期待办不在 events 已排期子集里）；widget 精简口径不传则区块不显示
   tasks,
@@ -478,10 +481,14 @@ function ScheduleCanvas({
   ) => void;
   // 滞留任务 15 分钟破冰回调（App 统一写回契约）
   onIcebreakTask?: (taskId: string) => Promise<Task | void>;
+  // 手动触发任务拆解（ADR-0002）：详情浮层拆解按钮直连
+  onSplitTask?: (taskId: string) => Promise<void>;
   // 当前视图覆盖的日期范围上报（fromDay/toDay 为 epoch day）：日=单天、周=周一~周日、月=42 格首尾
   onVisibleRangeChange?: (fromDay: number, toDay: number) => void;
   // AI 草案幽灵方块（dateOffset + start/end 小时小数；仅日视图查看日命中项渲染）
   ghosts?: GhostBlock[];
+  // 拆解草案预览期间被替换的原任务 id（即使草案块全在未来日/无空档也保持原卡降淡虚线「待替换」）
+  splitReplacingId?: string | null;
   // 全量任务（含未排期）：纪要回看区块筛 "minutes:<会议id>" 溯源行动项用
   tasks?: Task[];
 }) {
@@ -770,17 +777,35 @@ function ScheduleCanvas({
 
   // —— Batch 4 提案 3：滞留任务 15 分钟破冰状态 ——
   const [icebreaking, setIcebreaking] = useState(false);
+  // 任务拆解触发态与跳转短暂高亮态（ADR-0002）
+  const [splitting, setSplitting] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+  const [highlightedGhostKey, setHighlightedGhostKey] = useState<string | null>(null);
+  const highlightTimerRef = useRef<number | null>(null);
+  const viewedDateRef = useRef(viewedDate);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供挂载一次的跳转订阅闭包读取当前查看日
+  viewedDateRef.current = viewedDate;
+  useEffect(
+    () => () => {
+      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+    },
+    [],
+  );
 
   // AI 幽灵方块（查看日命中项；参与泳道分列，防与真实卡重叠——同午休建议块口径）
   const dayGhosts = useMemo(
     () => ghosts?.filter((g) => g.dateOffset === viewedOffset) ?? [],
     [ghosts, viewedOffset],
   );
-  // 改期草案对应的原任务 id 集（Before→After 原卡虚线降淡对比）
-  const ghostReplacingIds = useMemo(
-    () => new Set((ghosts ?? []).map((g) => g.taskId).filter((id): id is string => !!id)),
-    [ghosts],
-  );
+  // 改期/拆解草案对应的原任务 id 集（Before→After 原卡虚线降淡对比）
+  const ghostReplacingIds = useMemo(() => {
+    const ids = new Set(
+      (ghosts ?? []).map((g) => g.taskId).filter((id): id is string => !!id),
+    );
+    if (splitReplacingId) ids.add(splitReplacingId);
+    return ids;
+  }, [ghosts, splitReplacingId]);
   // 视口外 AI 草案提示（有草案但不在当前查看日/周内时，给出一键定位胶囊）
   const offscreenGhost = useMemo(() => {
     if (!ghosts || ghosts.length === 0) return null;
@@ -1147,6 +1172,7 @@ function ScheduleCanvas({
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   useEffect(() => {
     setProjectMenuOpen(false);
+    setSplitError(null);
   }, [detail?.id, detail?.offset]);
   useEffect(() => {
     return () => minutesAbortRef.current?.abort();
@@ -1865,13 +1891,30 @@ function ScheduleCanvas({
             ? shiftMonth(1)
             : shiftDay(1),
       ),
-      // 搜索结果跳转（2026-11-06 搜索批）：切日视图、定位该日期并平滑滚到目标时刻
-      onCanvasJump((iso) => {
+      // 搜索结果跳转 / 拆解首块或幽灵块定位：切日视图、定位该日期并平滑滚到目标时刻 + 短暂脉冲高亮
+      onCanvasJump((iso, opts) => {
         const dt = new Date(iso);
         if (Number.isNaN(dt.getTime())) return;
-        setViewedDate(dt);
-        setViewMode("day");
+        const targetDay = epochDayOf(dt);
+        const curDay = epochDayOf(viewedDateRef.current);
+        if (!opts?.onlyIfDifferentDay || targetDay !== curDay) {
+          setViewedDate(dt);
+          setViewMode("day");
+        }
         scrollToHour(dt.getHours() + dt.getMinutes() / 60);
+        if (opts?.taskId || opts?.ghostTitle) {
+          if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
+          setHighlightedTaskId(opts.taskId ?? null);
+          setHighlightedGhostKey(
+            opts.ghostTitle
+              ? `${targetDay - epochDayOf(new Date())}:${opts.ghostTitle}`
+              : null,
+          );
+          highlightTimerRef.current = window.setTimeout(() => {
+            setHighlightedTaskId(null);
+            setHighlightedGhostKey(null);
+          }, 2500);
+        }
       }),
     ];
     return () => offs.forEach((off) => off());
@@ -1917,7 +1960,7 @@ function ScheduleCanvas({
     return (
       <div
         key={event.id}
-        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
+        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
         style={{
           ...(opts.compact
             ? { top: opts.compact.top, height: opts.compact.height }
@@ -1955,6 +1998,9 @@ function ScheduleCanvas({
               {/* 右侧组：完成绿对号 + 项目 pill——绿勾与项目名同组并排不重叠；
                   窄卡 pill 隐藏但绿勾保留（完成态信号不受降级） */}
               <span className="timeline-event-title-right">
+                {splitReplacingId === event.id && (
+                  <span className="timeline-replacing-badge">待替换</span>
+                )}
                 {!event.done && (event.rescheduleCount ?? 0) >= 3 && (
                   <span
                     className="timeline-stalled-badge"
@@ -2211,18 +2257,18 @@ function ScheduleCanvas({
                 .map((ghost, gi) => (
                   <div
                     key={`wghost-${offset}-${gi}`}
-                    className="timeline-event ghost week-ghost"
+                    className={`timeline-event ghost week-ghost${highlightedGhostKey === `${ghost.dateOffset}:${ghost.title}` ? " ghost-highlight" : ""}`}
                     style={{
                       top: y(ghost.start),
                       height: Math.max(24, y(ghost.end) - y(ghost.start)),
                       left: 2,
                       right: 2,
                     }}
-                    title={`${ghost.title} · ${fmtTime(ghost.start)}（AI 草案）`}
+                    title={`${ghost.title} · ${fmtTime(ghost.start)}（${ghost.kind === "split" ? "拆解预览" : "AI 草案"}）`}
                   >
                     <span className="timeline-ghost-title">{ghost.title}</span>
                     <span className="timeline-ghost-meta">
-                      {fmtTime(ghost.start)} · {ghost.taskId ? "改期" : "草案"}
+                      {fmtTime(ghost.start)} · {ghost.kind === "split" ? "拆解" : ghost.taskId ? "改期" : "草案"}
                     </span>
                   </div>
                 ))}
@@ -3044,7 +3090,7 @@ function ScheduleCanvas({
                 return (
                   <div
                     key={`ghost-${i}`}
-                    className="timeline-event ghost"
+                    className={`timeline-event ghost${highlightedGhostKey === `${ghost.dateOffset}:${ghost.title}` ? " ghost-highlight" : ""}`}
                     style={{
                       top: y(ghost.start),
                       height: y(ghost.end) - y(ghost.start),
@@ -3054,7 +3100,7 @@ function ScheduleCanvas({
                   >
                     <span className="timeline-ghost-title">{ghost.title}</span>
                     <span className="timeline-ghost-meta">
-                      {fmtTime(ghost.start)} · {ghost.taskId ? "AI 改期草案" : "AI 草案"}
+                      {fmtTime(ghost.start)} · {ghost.kind === "split" ? "拆解预览" : ghost.taskId ? "AI 改期草案" : "AI 草案"}
                     </span>
                   </div>
                 );
@@ -3685,6 +3731,42 @@ function ScheduleCanvas({
               >
                 <Inbox size={14} strokeWidth={2} />
               </button>
+            )}
+            {!detailTask.done && !detailTask.recurrence && onSplitTask && (
+              <button
+                type="button"
+                className="inbox-todo-icon"
+                aria-label="拆解任务"
+                title="AI 拆解为多个任务块"
+                disabled={splitting}
+                onClick={() => {
+                  if (splitting) return;
+                  setSplitting(true);
+                  setSplitError(null);
+                  void onSplitTask(detailTask.id)
+                    .then(() => setDetail(null))
+                    .catch((e) => {
+                      const d = (e as { detail?: unknown } | null)?.detail;
+                      setSplitError(
+                        typeof d === "string" && d
+                          ? d
+                          : "任务拆解失败，请稍后重试",
+                      );
+                    })
+                    .finally(() => setSplitting(false));
+                }}
+              >
+                <ListTree
+                  size={14}
+                  strokeWidth={2}
+                  className={splitting ? "inbox-spin" : undefined}
+                />
+              </button>
+            )}
+            {splitError && (
+              <span className="schedule-detail-split-err" role="alert">
+                {splitError}
+              </span>
             )}
             {/* 删除日程：二次确认气泡（任务已删草稿无意义，确认后不走 closeDetail 提交路径）；
                 重复系列纵向三选——仅删本次 = 后端墓碑挖空该日实例（系列行保留）、删及后续 =

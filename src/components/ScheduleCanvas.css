@@ -2201,8 +2201,44 @@
 
 /* —— Batch 3 UI/UX 精修（幽灵对照 / 视口外草案定位） —— */
 .timeline-event.card.ghost-replacing {
-  opacity: 0.48;
+  opacity: 0.45;
   border-style: dashed;
+}
+
+.timeline-replacing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-deep);
+  background: var(--accent-tint);
+  border: 1px dashed var(--accent-border);
+  white-space: nowrap;
+}
+
+@keyframes splitPulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  30%,
+  70% {
+    box-shadow: 0 0 0 3px var(--accent-border);
+  }
+}
+
+.timeline-event.card.split-highlight,
+.timeline-event.ghost.ghost-highlight {
+  animation: splitPulse 1.2s ease-in-out 2;
+  border-color: var(--accent-deep);
+}
+
+.schedule-detail-split-err {
+  font-size: 11px;
+  color: var(--danger);
+  margin-right: auto;
 }
 
 .timeline-event.ghost.week-ghost {

@@ -26,6 +26,7 @@ export type AiProposal = {
   id: string;
   kind:
     | "schedule"
+    | "split" // 替换式任务拆解草案卡（ADR-0002，2026-12-12）
     | "preflight"
     | "energy_tag"
     | "inbox"
@@ -107,6 +108,29 @@ export const fetchAiMessages = () => getJson<AiMessage[]>("/api/ai/messages");
 export const fetchAiProposals = (unresolved = false) =>
   getJson<AiProposal[]>(`/api/ai/proposals${unresolved ? "?unresolved=true" : ""}`);
 
+// 任务拆解草案条目（kind="split" 的 payload.items；start 可空表示未来 7 天无空档）
+export type SplitPlanItem = {
+  title: string;
+  duration: number;
+  start: string | null;
+  priority?: number;
+  notes?: string | null;
+  unscheduled_reason?: string | null;
+};
+
+export type SplitMode = "auto" | "compact_today" | "spread_days" | "finer";
+
+export const splitTask = (
+  taskId: string,
+  opts?: { mode?: SplitMode; instruction?: string },
+) =>
+  request<AiProposal>(
+    "POST",
+    `/api/tasks/${taskId}/split`,
+    opts ?? {},
+    130_000,
+  );
+
 // 决定绑定服务器发给当前视图的条目标识；数组位置仅用于显示，不传回服务端。
 export type ProposalDecision = {
   item_id: string;
@@ -116,7 +140,14 @@ export type ProposalDecision = {
 };
 export type DecisionResult = {
   proposal: AiProposal;
-  receipts: { item_id: string; task_id: string | null; scheduled: boolean; action: ProposalDecision["action"] }[];
+  receipts: {
+    item_id: string;
+    task_id: string | null;
+    scheduled: boolean;
+    action: ProposalDecision["action"];
+    start_time?: string | null;
+  }[];
+  replaced_task_id?: string | null;
 };
 export const decideProposal = (id: string, items: ProposalDecision[]) =>
   request<DecisionResult>("POST", `/api/ai/proposals/${id}/decide`, { items });
@@ -354,16 +385,20 @@ export async function streamChat(
   if (!terminal && !signal?.aborted) throw new Error("回复在完成前中断");
 }
 
-// —— 幽灵方块（draft 条目 → 中栏时间线几何；口径同 toFrontendTask）——
+// —— 幽灵方块（draft/split 条目 → 中栏时间线几何；口径同 toFrontendTask）——
 export type GhostBlock = {
   dateOffset: number; // 相对今天 0 点的天数
   start: number; // 小时小数
   end: number; // start + duration/60（可越 24 = 跨天，画布自然裁剪）
   title: string;
-  taskId?: string | null; // 改期草案对应的原任务 id（Before→After 原卡降淡对比用）
+  taskId?: string | null; // 改期/拆解草案对应的原任务 id（Before→After 原卡降淡对比用）
+  kind?: "schedule" | "split"; // split 时幽灵标为「拆解预览」，原卡标为「待替换」
 };
 
-export function draftToGhost(item: DraftPlanItem): GhostBlock {
+export function draftToGhost(
+  item: DraftPlanItem,
+  kind: "schedule" | "split" = "schedule",
+): GhostBlock {
   // naive 本地 ISO → new Date 按本地解析（与后端存-naive-本地对齐）
   const s = new Date(item.start);
   const hour = s.getHours() + s.getMinutes() / 60;
@@ -373,5 +408,39 @@ export function draftToGhost(item: DraftPlanItem): GhostBlock {
     end: hour + item.duration / 60,
     title: item.title,
     taskId: item.task_id ?? null,
+    kind,
+  };
+}
+
+/** 将 kind="split" 提案卡转为画布幽灵预览载荷（仅提取已排期块，同时保留原任务替换标识）。 */
+export function splitProposalToDraft(p: AiProposal): {
+  proposalId: string;
+  items: DraftPlanItem[];
+  kind: "split";
+  replacingTaskId: string | null;
+} {
+  const payload = p.payload ?? {};
+  const sourceTaskId =
+    typeof payload.source_task_id === "string" ? payload.source_task_id : null;
+  const rawItems = Array.isArray(payload.items)
+    ? (payload.items as SplitPlanItem[])
+    : [];
+  const items: DraftPlanItem[] = rawItems
+    .filter((it): it is SplitPlanItem & { start: string } =>
+      typeof it?.start === "string" && it.start.length > 0,
+    )
+    .map((it) => ({
+      task_id: sourceTaskId,
+      title: it.title,
+      start: it.start,
+      duration: it.duration || 60,
+      priority: it.priority,
+      notes: it.notes,
+    }));
+  return {
+    proposalId: p.id,
+    items,
+    kind: "split",
+    replacingTaskId: sourceTaskId,
   };
 }

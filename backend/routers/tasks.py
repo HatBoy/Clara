@@ -18,13 +18,14 @@
 from datetime import datetime
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Body, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
 from agents.engine import auto_schedule_run  # routers→agents 先例（ai_coach 同款）
 from database import get_db
-from schemas import TaskCreate, TaskOut, TaskUpdate, _to_naive_local
-from services import tasks as task_service
+from schemas import ProposalOut, TaskCreate, TaskOut, TaskSplitIn, TaskUpdate, _to_naive_local
+from services import task_split, tasks as task_service
+from services.task_split import TaskSplitConflictError, TaskSplitUnavailableError
 from services.tasks import AlreadyScheduledError, NoSlotError
 
 router = APIRouter(prefix="/api/tasks", tags=["tasks"])
@@ -79,6 +80,30 @@ def auto_schedule(task_id: str, db: Session = Depends(get_db)):
     if not scheduled:  # 决策与落库之间被并发占用（正常链路不出现）的兜底
         raise HTTPException(status_code=422, detail="未来 7 天没有可用空档")
     return scheduled[0]
+
+
+@router.post("/{task_id}/split", response_model=ProposalOut, status_code=201)
+def split_task(
+    task_id: str,
+    body: TaskSplitIn = Body(default_factory=TaskSplitIn),
+    db: Session = Depends(get_db),
+):
+    """直接任务拆解触发端点（ADR-0002）：生成 kind="split" 替换式拆解草案卡。"""
+    try:
+        return task_split.create_split_proposal(
+            db,
+            task_id,
+            mode=body.mode,
+            instruction=body.instruction,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail="任务不存在") from e
+    except TaskSplitConflictError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    except TaskSplitUnavailableError as e:
+        raise HTTPException(status_code=503, detail=str(e)) from e
 
 
 @router.get("/{task_id}", response_model=TaskOut)

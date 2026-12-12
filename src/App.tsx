@@ -78,13 +78,15 @@ import {
   ingestItemsOf,
   isIngestProposal,
   decideProposal,
+  splitProposalToDraft,
+  splitTask,
   type ProposalDecision,
   type DraftPlanItem,
 } from "./lib/ai";
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "./lib/settings";
 import { playSound } from "./lib/sound";
 import { notifyPeer, onPeerSync } from "./lib/sync";
-import { dispatchShortcutCmd, onCanvasJump } from "./lib/shortcuts";
+import { dispatchCanvasJump, dispatchShortcutCmd, onCanvasJump } from "./lib/shortcuts";
 import {
   forwardReminderEvent,
   onAppShortcut,
@@ -199,11 +201,13 @@ function App() {
   const undoReceiptTimerRef = useRef<number | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const writeErrTimerRef = useRef<number | null>(null);
-  // AI 排期草案（幽灵方块，阶段二）：chat 的 draft 事件驱动，采纳/拒绝后清空。
+  // AI 排期/拆解草案（幽灵方块，阶段二 / ADR-0002）：draft/split 事件驱动，采纳/拒绝后清空。
   // 仅主窗口内存态（不经 notifyPeer——widget 无画布消费方）
   const [aiDraft, setAiDraft] = useState<{
     proposalId: string;
     items: DraftPlanItem[];
+    kind?: "schedule" | "split";
+    replacingTaskId?: string | null;
   } | null>(null);
   // 批量排期弹窗（2026-10-25 功能边界批）：bulk 帧载荷（引擎草案 + 卡行 id），
   // 草案条目标识随快照保存，重试沿用同一份选择。
@@ -486,7 +490,8 @@ function App() {
         ev.type !== "brief" &&
         ev.type !== "chat_sync" &&
         ev.type !== "weekly_report" &&
-        ev.type !== "minutes"
+        ev.type !== "minutes" &&
+        ev.type !== "split"
       )
         return;
       // 收件箱轨统一动作：刷新信号（CopilotPanel 重拉真值）+ 未读累计（面板
@@ -1015,6 +1020,17 @@ function App() {
     [projectNameById, upsertTasks, refreshUndo],
   );
 
+  // 手动触发任务拆解（ADR-0002）：收件箱待办卡与日历详情浮层共用——生成 split 草案卡后
+  // 立即展开/聚焦右栏日程助手、挂载画布幽灵预览块与原任务降淡虚线「待替换」态
+  const handleSplitTask = useCallback(async (taskId: string): Promise<void> => {
+    const proposal = await splitTask(taskId);
+    setAiDraft(splitProposalToDraft(proposal));
+    setActiveView("schedule");
+    setActiveProject(null);
+    setRightCollapsed(false);
+    setAiRefreshKey((k) => k + 1);
+  }, []);
+
   // 滞留任务 15 分钟破冰统一写回入口（收口 App 写回契约，ScheduleCanvas / InboxPanel 共用）
   const handleIcebreakTask = useCallback(
     async (taskId: string): Promise<Task> => {
@@ -1110,14 +1126,59 @@ function App() {
 
   // —— AI 排期草案（阶段二）：幽灵方块驱动与采纳落库 ——
 
-  // 建任务、改期、删除和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
+  // 建任务、改期、删除、拆解替换和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
   const handleDecide = useCallback(
     async (id: string, items: ProposalDecision[]) => {
       if (!items.length || items.some((it) => !it.item_id))
         throw new Error("建议已变更，请刷新");
       try {
         const res = await decideProposal(id, items);
+        if (res.proposal.outcome !== null) {
+          setAiDraft((prev) => (prev?.proposalId === id ? null : prev));
+        }
         notifyPeer("main", { kind: "reload" });
+        if (res.proposal.kind === "split" && res.replaced_task_id) {
+          setAiDraft(null);
+          const accepted = res.receipts.filter(
+            (r) => r.action !== "reject" && r.action !== "skip" && r.task_id,
+          );
+          const scheduled = accepted
+            .filter(
+              (r): r is typeof r & { task_id: string; start_time: string } =>
+                Boolean(r.scheduled && r.task_id && r.start_time),
+            )
+            .sort((a, b) => a.start_time.localeCompare(b.start_time));
+          const inboxN = accepted.length - scheduled.length;
+          const todayEpoch = epochDayOf(new Date());
+          const fmtDay = (iso: string) => {
+            const d = new Date(iso);
+            const diff = epochDayOf(d) - todayEpoch;
+            if (diff === 0) return "今天";
+            if (diff === 1) return "明天";
+            if (diff === 2) return "后天";
+            return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          };
+          let spanPart = "";
+          if (scheduled.length > 0) {
+            const firstDay = fmtDay(scheduled[0].start_time);
+            const lastDay = fmtDay(scheduled[scheduled.length - 1].start_time);
+            spanPart = firstDay === lastDay ? firstDay : `${firstDay} – ${lastDay}`;
+          }
+          const detailParts = [spanPart, inboxN > 0 ? `含 ${inboxN} 块暂入收件箱` : ""].filter(
+            Boolean,
+          );
+          const summaryLabel = `已拆解为 ${accepted.length} 个任务块${detailParts.length ? `（${detailParts.join(" · ")}）` : ""}`;
+          if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+          setHasUndoStack(true);
+          setUndoHint({ label: summaryLabel });
+          undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
+          if (scheduled.length > 0) {
+            dispatchCanvasJump(scheduled[0].start_time, {
+              taskId: scheduled[0].task_id,
+              onlyIfDifferentDay: true,
+            });
+          }
+        }
         return res;
       } finally {
         reloadTasks();
@@ -1180,10 +1241,15 @@ function App() {
     };
   }, [aiRefreshKey, activeView]);
 
-  // chat 的 draft 事件：置幽灵方块（叠画中栏日视图，仅查看日命中项渲染）
+  // chat 的 draft/split 事件：置幽灵方块（叠画中栏日/周视图）与拆解待替换原卡标识
   const handleDraftEvent = useCallback(
-    (items: DraftPlanItem[], proposalId: string) => {
-      setAiDraft({ proposalId, items });
+    (
+      items: DraftPlanItem[],
+      proposalId: string,
+      kind: "schedule" | "split" = "schedule",
+      replacingTaskId: string | null = null,
+    ) => {
+      setAiDraft({ proposalId, items, kind, replacingTaskId });
     },
     [],
   );
@@ -1479,9 +1545,14 @@ function App() {
   }, [activeView]);
   // AI 草案幽灵方块（原为 JSX 内联 map，每渲染新数组打穿画布 memo）
   const ghostEvents = useMemo(
-    () => (aiDraft ? aiDraft.items.map(draftToGhost) : undefined),
+    () =>
+      aiDraft
+        ? aiDraft.items.map((it) => draftToGhost(it, aiDraft.kind ?? "schedule"))
+        : undefined,
     [aiDraft],
   );
+  const splitReplacingId =
+    aiDraft?.kind === "split" ? (aiDraft.replacingTaskId ?? null) : null;
 
   return (
     <div className="app">
@@ -1600,7 +1671,9 @@ function App() {
         onUpdateTask={handleUpdateTask}
         onDeleteTask={handleDeleteTask}
         onIcebreakTask={handleIcebreakTask}
+        onSplitTask={handleSplitTask}
         ghosts={ghostEvents}
+        splitReplacingId={splitReplacingId}
         // 全量任务（2026-11-10 批 2）：详情浮层纪要回看区块筛 "minutes:<会议id>"
         // 溯源行动项（未排期待办不在 events 已排期子集里）
         tasks={tasks}
@@ -1671,6 +1744,7 @@ function App() {
                 onDeleteTask={handleDeleteTask}
                 onAutoSchedule={handleAutoSchedule}
                 onIcebreakTask={handleIcebreakTask}
+                onSplitTask={handleSplitTask}
                 // 手动选时间排期（2026-10-24）：编辑区「安排时间」行提交，与拖拽
                 // （日历 drop → 同一 handler）同一条写回链路
                 onScheduleChange={handleScheduleChange}

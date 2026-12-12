@@ -101,6 +101,8 @@ class TaskOut(BaseModel):
     # 采集/纪要溯源键（空 = 手建）：前端纪要回看区块按 "minutes:<会议id>" 前缀
     # 匹配行动项（2026-11-10 批 2 起消费，此前落库仅后端可见）
     source_key: Optional[str] = None
+    # 任务拆解来源原任务 id（ADR-0002；空 = 非拆解块）
+    split_from_id: Optional[str] = None
     # 完成时刻（2026-10-22 增，与软删正交）：空 = 未完成。收件箱据此隐藏已完成，
     # 日历历史/夜间复盘继续可见（done 任务仍占时段——排期避让保留）
     done_at: Optional[datetime] = None
@@ -219,6 +221,7 @@ class TaskCreate(BaseModel):
     source_key: str | None = Field(default=None, max_length=60)
     source_fingerprint: str | None = Field(default=None, max_length=40)
     source_evidence: str | None = Field(default=None, max_length=500)
+    split_from_id: str | None = Field(default=None, max_length=36)
 
     @field_validator("notes")
     @classmethod
@@ -273,7 +276,18 @@ class TaskUpdate(BaseModel):
         return _to_naive_local(v) if v is not None else v
 
 
-# ---- 一键智能安排（统一排期引擎，2026-10-20 增）----
+# ---- 一键智能安排与任务拆解（统一排期引擎，2026-10-20 / 2026-12-12）----
+SplitMode = Literal["auto", "compact_today", "spread_days", "finer"]
+
+
+class TaskSplitIn(BaseModel):
+    """直接任务拆解入参（POST /api/tasks/{task_id}/split）。"""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    mode: SplitMode = "auto"
+    instruction: str | None = Field(default=None, max_length=500)
+    allow_rule_fallback: bool = False
 # 收件箱单卡按钮 POST /api/tasks/{id}/auto-schedule（单 TaskOut，纯规则直落；
 # 同日决策：批量「安排全部」按钮退役，多任务批量排期全走对话草案卡）。
 # ---- 应用设置（单行资源 /api/settings）----
@@ -1054,7 +1068,7 @@ class CustomCliBody(BaseModel):
 # 数据读写形状。载荷字段 snake_case 直消费（同 models/mcp 节简化口径，不做适配层）。
 
 MemorySource = Literal["ai_reflect", "user_manual", "chat"]  # 规则来源：习惯学习官产出 / 用户手写 / 对话明示偏好（2026-11-03 补 chat——chat_config 早已写该值而 Literal 漏登，与 ProposalKind 启动 500 同型病，根治）
-ProposalKind = Literal["schedule", "preflight", "energy_tag", "inbox", "delete", "question", "prep", "hardtask", "brief", "settings_change", "minutes", "minutes_invite"]  # 建议：排期草案 / 会前准备清单 / 强度标注 / 收件箱清单（2026-10-14 增）/ 删除确认 / 对话式问询（冲突·缺时间·相似待确认，2026-10-17 增，不作卡渲染）/ 会前准备清单卡 / 高难任务协助卡 / 定时简报卡（2026-10-20 增后三值）/ 对话设置撤销锚（2026-10-22 批 3 落地时 chat_config 已写该 kind 而 Literal 漏登——真机首轮库内出现该行后 GET /proposals 整体 500，2026-11-02 补）/ 会后纪要行动项卡（2026-11-10 增）/ 会后纪要邀请卡（批 3 tick 流）
+ProposalKind = Literal["schedule", "split", "preflight", "energy_tag", "inbox", "delete", "question", "prep", "hardtask", "brief", "settings_change", "minutes", "minutes_invite"]  # 建议：排期草案 / 会前准备清单 / 强度标注 / 收件箱清单（2026-10-14 增）/ 删除确认 / 对话式问询（冲突·缺时间·相似待确认，2026-10-17 增，不作卡渲染）/ 会前准备清单卡 / 高难任务协助卡 / 定时简报卡（2026-10-20 增后三值）/ 对话设置撤销锚（2026-10-22 批 3 落地时 chat_config 已写该 kind 而 Literal 漏登——真机首轮库内出现该行后 GET /proposals 整体 500，2026-11-02 补）/ 会后纪要行动项卡（2026-11-10 增）/ 会后纪要邀请卡（批 3 tick 流）
 ProposalOutcome = Literal["accepted", "modified", "rejected", "ignored", "expired"]
 MessageRole = Literal["user", "assistant"]
 
@@ -1248,11 +1262,13 @@ class ProposalReceipt(BaseModel):
     action: str
     task_id: str | None
     scheduled: bool
+    start_time: datetime | None = None
 
 
 class ProposalDecideOut(BaseModel):
     proposal: ProposalOut
     receipts: list[ProposalReceipt]
+    replaced_task_id: str | None = None
 
 
 class ProposalAcceptItemIn(BaseModel):

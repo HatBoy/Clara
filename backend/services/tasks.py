@@ -370,6 +370,7 @@ def create_task(db: Session, body: TaskCreate, *, task_id: str | None = None) ->
         source_key=body.source_key,
         source_fingerprint=body.source_fingerprint,
         source_evidence=body.source_evidence,
+        split_from_id=body.split_from_id,
         sort_order=sort_order,
         ever_scheduled=body.start_time is not None,
         priority=body.priority if body.priority is not None else 2,
@@ -1169,14 +1170,22 @@ def execution_rhythm(db: Session, *, window_days: int = 14) -> dict:
     }
 
 
-def busy_intervals(db: Session, *, days_back: int = 1, days_fwd: int = 14) -> list[tuple[datetime, datetime]]:
+def busy_intervals(
+    db: Session,
+    *,
+    days_back: int = 1,
+    days_fwd: int = 14,
+    exclude_task_id: str | None = None,
+) -> list[tuple[datetime, datetime]]:
     """窗口内真实占用区间（单次 + 系列展开实例）——冲突后验 / 推荐空档兜底的
-    统一口径。零时长实例（无 duration 无 end）产出零长区间，半开区间比较恒不
-    重叠，无害。纯读。"""
+    统一口径。exclude_task_id 用于任务拆解时精确排除原大任务自身占用。
+    零时长实例（无 duration 无 end）产出零长区间，半开区间比较恒不重叠，无害。纯读。"""
     lo = _day0(datetime.now() - timedelta(days=days_back))
     hi = _day0(datetime.now() + timedelta(days=days_fwd))
     out: list[tuple[datetime, datetime]] = []
     for t in list_tasks(db, start=lo, end=hi):
+        if exclude_task_id and t.id == exclude_task_id:
+            continue
         if getattr(t, "all_day", False):
             # 全天/跨天（2026-11-06 批 B）：实例占满整天（跨距随主行 end-start，
             # 单日 end 空 = 24h）——出差日不宜再排时段任务，排期闸按重叠拒
@@ -1341,6 +1350,7 @@ def purge_expired_soft_deletes(db: Session) -> int:
             Task.parent_id.is_(None),  # 墓碑行永生
             Task.recurrence_rule.is_(None),  # 重复系列永久软删
             Task.ever_scheduled.is_(False),  # 排期取消永久软删
+            Task.replaced_by_split_at.is_(None),  # 被拆解替换的原任务保留溯源，不按草稿 TTL 物理抹除
             Task.deleted_at < cutoff,
         )
     )
@@ -1419,7 +1429,11 @@ def day_busy_minutes(busy: list[tuple[datetime, datetime]]) -> dict[date, int]:
 
 
 def day_high_priority_counts(
-    db: Session, *, days_back: int = 0, days_fwd: int = SLOT_MAX_DAYS + 1
+    db: Session,
+    *,
+    days_back: int = 0,
+    days_fwd: int = SLOT_MAX_DAYS + 1,
+    exclude_task_id: str | None = None,
 ) -> dict[date, int]:
     """统计窗口内每日已排期且未完成的高优（priority == 1）日程件数（供 mit-3 每日三要事顺延判定）。"""
     today0 = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
@@ -1427,6 +1441,8 @@ def day_high_priority_counts(
     win_end = today0 + timedelta(days=days_fwd)
     counts: dict[date, int] = {}
     for row in list_tasks(db, start=win_start, end=win_end):
+        if exclude_task_id and row.id == exclude_task_id:
+            continue
         if row.start_time is None or row.done_at is not None or (row.priority or 2) != 1:
             continue
         starts = (

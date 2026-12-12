@@ -10,6 +10,7 @@ import {
   fetchAiMessages,
   fetchAiProposals,
   resolveProposal,
+  splitProposalToDraft,
   type ProposalDecision,
   type DecisionResult,
   streamChat,
@@ -19,6 +20,7 @@ import {
   type DraftPlanItem,
   type EvidenceEntry,
   type InboxItem,
+  type SplitPlanItem,
 } from "../lib/ai";
 import { epochDayOf, fetchModels, type ApiTask } from "../lib/api";
 import { onShortcutCmd } from "../lib/shortcuts";
@@ -108,20 +110,14 @@ const CopilotMarkdown = memo(function CopilotMarkdown({ content }: { content: st
 // 展示内容即可（行保持 pending 由过期清理收，不污染采纳率统计的分子）
 const REPORT_KINDS = new Set(["preflight", "brief", "prep"]);
 
-// 条目确认卡（2026-11-11 三件套统一批）：有真实采纳语义且条目可逐条编辑/删除
-// 的四类——schedule（排期草案）/ inbox（收件箱清单）/ hardtask（任务协助）/
-// minutes（会后纪要）。delete 卡是单条删除确认（编辑无对象）、REPORT_KINDS 是
-// 纯信息卡、minutes_invite 的补记/不用即是其采纳/拒绝形态——均不在此列
-const EDITABLE_KINDS = new Set(["schedule", "inbox", "hardtask", "minutes"]);
+// 条目确认卡（2026-11-11 三件套统一批；2026-12-12 增 split 替换式拆解草案卡）
+const EDITABLE_KINDS = new Set(["schedule", "split", "inbox", "hardtask", "minutes"]);
 
-// 建议卡（assistant 气泡下结构化卡片）：待处理时按 kind 出按钮——schedule 草案
-// 采纳 / 修改 / 拒绝 + 条件「转收件箱」，inbox/hardtask/delete 两钮（采纳有
-// 落库副作用：收件箱条目落库 / 步骤入收件箱 / 确认删除），报告类无按钮；
-// 编辑、删除和采纳都针对用户正在看的同一组条目，一次提交整组决定。
-function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
+function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onInviteSubmit }: {
   proposal: AiProposal;
   onDecision: (items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => Promise<boolean>;
   onPreviewDay: (items: DraftPlanItem[], day: string) => void;
+  onPreviewSplitItem?: (item: SplitPlanItem) => void;
   // 邀请卡补记提交（minutes_invite 专属，批 3）：纪要原文直提 → 新 minutes 卡；
   // 返回错误文案或 null（成功），卡内显示
   onInviteSubmit?: (text: string) => Promise<string | null>;
@@ -168,6 +164,10 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
     proposal.kind === "schedule" && Array.isArray(payload.draft_plan)
       ? (payload.draft_plan as DraftPlanItem[])
       : [];
+  const splitItems =
+    proposal.kind === "split" && Array.isArray(payload.items)
+      ? (payload.items as SplitPlanItem[])
+      : [];
   const inboxItems =
     proposal.kind === "inbox" && Array.isArray(payload.items)
       ? (payload.items as InboxItem[])
@@ -206,18 +206,17 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
   const hasTrace =
     proposal.kind === "schedule" ? evidence.length > 0 : inboxItems.some((it) => it.source_ref);
 
-  // 编辑条目源（四类条目卡统一装载形态：hardtask steps 是纯标题无耗时/优先级，
-  // 装载 0/2 不渲染对应控件；schedule 另带 start）
-  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string }[] =
+  // 编辑条目源（五类条目卡统一装载形态：hardtask steps 是纯标题无耗时/优先级，
+  // 装载 0/2 不渲染对应控件；schedule / split 另带 start，split 的 start 可为空表示暂入收件箱）
+  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string | null }[] =
     proposal.kind === "schedule" ? draftItems
+      : proposal.kind === "split" ? splitItems
       : proposal.kind === "hardtask" ? hardtaskSteps.map((s) => ({ title: s }))
       : proposal.kind === "minutes" ? minutesItems
       : inboxItems;
 
-  // 进入编辑（2026-11-11 三件套统一批扩到四卡）：条目装载为可编辑形态
-  //（start naive ISO 截成 WhenPicker 值，优先级缺省 2=中；minutes 0 = 非档位值
-  // 档位全不亮，回写回落原值）
-  const openEdit = () => {
+  // 进入编辑（openWhenIdx 可直接展开指定行的 WhenPicker，供无空档条目行内「选时间」一键直达）
+  const openEdit = (openWhenIdx: number | null = null) => {
     setEdits(editSource.map((it) => ({
       title: it.title,
       minutes: it.duration ?? 0,
@@ -225,7 +224,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
       start: (it.start ?? "").slice(0, 16),
     })));
     setRemoved(new Set());
-    setWhenIdx(null);
+    setWhenIdx(openWhenIdx);
     setEditing(true);
   };
 
@@ -236,7 +235,11 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
       return { item_id, action: "modify", entry: {
         title: (d.title.trim() || it.title).slice(0, TITLE_MAX_LEN),
         ...(proposal.kind === "hardtask" ? {} : { duration: d.minutes || it.duration, priority: d.priority }),
-        ...(proposal.kind === "schedule" ? { start: d.start ? `${d.start}:00` : it.start } : {}),
+        ...(proposal.kind === "schedule"
+          ? { start: d.start ? `${d.start}:00` : it.start }
+          : proposal.kind === "split"
+            ? { start: d.start ? `${d.start}:00` : null }
+            : {}),
       } };
     });
     if (await submit(items)) { setEditing(false); setWhenIdx(null); }
@@ -268,7 +271,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
         <span className={`copilot-proposal-kind${proposal.kind === "delete" ? " danger" : ""}`}>
           {proposal.kind === "schedule"
             ? "排期草案"
-            : proposal.kind === "preflight"
+            : proposal.kind === "split"
+              ? "任务拆解"
+              : proposal.kind === "preflight"
               ? "日程简报"
               : proposal.kind === "inbox"
                 ? "收件箱清单"
@@ -317,6 +322,93 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
         </ul>
       )}
 
+      {/* 专属任务拆解草案卡（ADR-0002）：原任务信息 + 拆解理由 + 每条完整日期时段/无空档选时 + 点击定位幽灵块 */}
+      {proposal.kind === "split" && !editing && (
+        <div className="copilot-split-body">
+          <div className="copilot-split-source">
+            <span className="copilot-split-source-title">
+              原任务：{typeof payload.source_title === "string" ? payload.source_title : "未命名任务"}
+            </span>
+            <span className="copilot-split-source-meta">
+              {typeof payload.source_duration === "number" && payload.source_duration > 0
+                ? fmtSplitDuration(payload.source_duration)
+                : ""}
+              {typeof payload.source_start === "string" && payload.source_start
+                ? ` · 原定 ${fmtDraftItem({
+                    task_id: null,
+                    title: "",
+                    start: payload.source_start,
+                    duration: typeof payload.source_duration === "number" ? payload.source_duration : 0,
+                  })}`
+                : " · 收件箱待办"}
+            </span>
+          </div>
+          {typeof payload.rationale === "string" && payload.rationale && (
+            <p className="copilot-proposal-note">{payload.rationale}</p>
+          )}
+          <ul className="copilot-proposal-items">
+            {splitItems.map((item, i) => {
+              const hasSlot = typeof item.start === "string" && item.start.length > 0;
+              return (
+                <li key={i} className="copilot-proposal-item copilot-split-item">
+                  {hasSlot && pending && onPreviewSplitItem ? (
+                    <button
+                      type="button"
+                      className="copilot-split-item-btn"
+                      title="点击在日历定位此拆解预览块"
+                      onClick={() => onPreviewSplitItem(item)}
+                    >
+                      <span className="copilot-proposal-item-title">{item.title}</span>
+                      <span className="copilot-proposal-item-meta">
+                        {fmtDraftItem({
+                          task_id: null,
+                          title: item.title,
+                          start: item.start!,
+                          duration: item.duration,
+                        })}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="copilot-split-item-row">
+                      <span className="copilot-proposal-item-title">{item.title}</span>
+                      {hasSlot ? (
+                        <span className="copilot-proposal-item-meta">
+                          {fmtDraftItem({
+                            task_id: null,
+                            title: item.title,
+                            start: item.start!,
+                            duration: item.duration,
+                          })}
+                        </span>
+                      ) : (
+                        <span className="copilot-split-unscheduled">
+                          <span>暂无空档 · 暂入收件箱（{item.duration}m）</span>
+                          {pending && (
+                            <button
+                              type="button"
+                              className="copilot-split-pick-btn"
+                              onClick={() => openEdit(i)}
+                            >
+                              选时间
+                            </button>
+                          )}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                  {typeof item.notes === "string" && item.notes && (
+                    <span className="copilot-split-item-note">{item.notes}</span>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+          <p className="copilot-proposal-note">
+            采纳后将创建上述拆解任务块并替代原任务（支持单步撤销）
+          </p>
+        </div>
+      )}
+
       {/* 条目逐条编辑区（2026-10-25「修改」真编辑入口；2026-10-26 收件箱编辑区
           UI 对齐；2026-11-11 三件套统一批扩到四类条目卡——schedule 全字段
           （标题/WhenPicker/耗时/优先级）、inbox 与 minutes 无时间（标题/耗时/
@@ -353,13 +445,27 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
                   {off ? <RotateCcw size={13} strokeWidth={2} /> : <Trash2 size={13} strokeWidth={2} />}
                 </button>
               </div>
-              {proposal.kind === "schedule" && (
-                <WhenPicker
-                  value={d.start}
-                  onChange={(v) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: v } : p)))}
-                  open={whenIdx === i}
-                  onOpenChange={(o) => setWhenIdx(o ? i : null)}
-                />
+              {(proposal.kind === "schedule" || proposal.kind === "split") && (
+                <div className="copilot-edit-when-row">
+                  <WhenPicker
+                    value={d.start}
+                    onChange={(v) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: v } : p)))}
+                    open={whenIdx === i}
+                    onOpenChange={(o) => setWhenIdx(o ? i : null)}
+                  />
+                  {proposal.kind === "split" && d.start && (
+                    <button
+                      type="button"
+                      className="copilot-split-clear-when"
+                      title="清空排期时间，采纳后暂入收件箱"
+                      onClick={() =>
+                        setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: "" } : p)))
+                      }
+                    >
+                      入收件箱
+                    </button>
+                  )}
+                </div>
               )}
               {proposal.kind !== "hardtask" && (
               <div className="copilot-edit-attr">
@@ -670,7 +776,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onInviteSubmit }: {
               {busy ? "提交中…" : proposal.kind === "delete" ? "删除" : proposal.kind === "minutes" && !minutesItems.length ? "知道了" : "采纳"}
             </button>
             {!busy && EDITABLE_KINDS.has(proposal.kind) && editSource.length > 0 && (
-              <button type="button" className="copilot-prop-btn secondary" onClick={openEdit}>
+              <button type="button" className="copilot-prop-btn secondary" onClick={() => openEdit(null)}>
                 <Pencil size={13} strokeWidth={2} />
                 编辑
               </button>
@@ -746,6 +852,15 @@ function fmtDraftItem(item: DraftPlanItem) {
     : `${startDay} ${startStr}–${endStr}`;
 }
 
+// 原任务总耗时文案（如 180 → "3 小时"，90 → "1.5 小时"，45 → "45 分钟"）
+function fmtSplitDuration(mins: number) {
+  if (mins >= 60) {
+    const h = mins / 60;
+    return Number.isInteger(h) ? `${h} 小时` : `${Number(h.toFixed(1))} 小时`;
+  }
+  return `${mins} 分钟`;
+}
+
 // 溯源时间 → " MM-dd" 后缀（缺省/坏值 → 空串，行内其余部分照常显示）
 function fmtTraceDate(time: string | null) {
   if (!time) return "";
@@ -780,10 +895,20 @@ function CopilotPanel({
   onOpenSettings: (menu?: string) => void;
   aiEnabled: boolean;
   // 当前幽灵方块草案（App 持有；null = 无）
-  draft: { proposalId: string; items: DraftPlanItem[] } | null;
+  draft: {
+    proposalId: string;
+    items: DraftPlanItem[];
+    kind?: "schedule" | "split";
+    replacingTaskId?: string | null;
+  } | null;
   onDiscardDraft: () => void;
-  // draft 事件上抛（App 置幽灵方块）
-  onDraft: (items: DraftPlanItem[], proposalId: string) => void;
+  // draft/split 事件上抛（App 置幽灵方块与原任务待替换态）
+  onDraft: (
+    items: DraftPlanItem[],
+    proposalId: string,
+    kind?: "schedule" | "split",
+    replacingTaskId?: string | null,
+  ) => void;
   onDecide: (id: string, items: ProposalDecision[]) => Promise<DecisionResult>;
   // 快录直落 / 对话快捷确认（applied 帧）：origin=user 或快捷确认已由后端写库，直通 App
   // 刷画布、清对应旧幽灵并同步小部件——不入面板本地列表（finally 重拉纠偏）
@@ -874,6 +999,13 @@ function CopilotPanel({
       if (activeDraftId) {
         const matched = rows.find((r) => r.id === activeDraftId);
         if (matched && matched.outcome !== null) onDiscardDraft();
+      } else {
+        // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
+        const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
+        if (latestSplit) {
+          const sd = splitProposalToDraft(latestSplit);
+          onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+        }
       }
     }).catch(() => {});
   };
@@ -1356,6 +1488,13 @@ function CopilotPanel({
                           key={`${linked.id}:${linked.item_ids.join(",")}`}
                           onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
                           onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
+                          onPreviewSplitItem={(item) => {
+                            const sd = splitProposalToDraft(linked);
+                            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+                            if (item.start) {
+                              dispatchCanvasJump(item.start, { ghostTitle: item.title });
+                            }
+                          }}
                           onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
                         />
                       </ErrorBoundary>

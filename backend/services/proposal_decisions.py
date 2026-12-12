@@ -5,13 +5,14 @@ from hashlib import sha256
 import json
 from uuid import NAMESPACE_URL, uuid5
 
+from sqlalchemy import delete as sa_delete
 from sqlalchemy.orm import Session
 
-from models import Message, Proposal, Task
+from models import Message, Project, Proposal, Reminder, Task
 from schemas import PRIORITY_BY_INT, PRIORITY_INT, TaskCreate, TaskUpdate
 from services import tasks, undo
 
-KEYS = {'schedule': 'draft_plan', 'inbox': 'items', 'minutes': 'items', 'hardtask': 'steps', 'delete': 'tasks'}
+KEYS = {'schedule': 'draft_plan', 'split': 'items', 'inbox': 'items', 'minutes': 'items', 'hardtask': 'steps', 'delete': 'tasks'}
 STATE = '_decisions'
 
 
@@ -86,7 +87,20 @@ def project(kind, payload, ledger):
     return result, outcome
 
 
-def _apply(db, row, ledger, cmd, n):
+def _merge_split_notes(block_notes: str | None, source_notes: str | None) -> str | None:
+    """将原任务备注安全合入首个被采纳的拆解任务块，截断至 500 字契约上限。"""
+    src = (source_notes or "").strip()
+    blk = (block_notes or "").strip()
+    if not src:
+        return blk[:500] if blk else None
+    if not blk:
+        return src[:500]
+    if src in blk:
+        return blk[:500]
+    return f"{blk}\n\n{src}"[:500]
+
+
+def _apply(db, row, ledger, cmd, n, *, split_ctx=None):
     from services import ai_data, data_ingest
     action = cmd['action']
     identity = ledger['ids'][n]
@@ -94,7 +108,7 @@ def _apply(db, row, ledger, cmd, n):
     old = {'title': original} if isinstance(original, str) else original
     overlay = cmd.get('entry') or {}
     data = {**old, **{k: v for k, v in overlay.items() if k in ('title','duration','priority','start','notes','recurrence_rule')}}
-    receipt = {'action': action, 'task_id': None, 'scheduled': False, 'sig': signature(cmd)}
+    receipt = {'action': action, 'task_id': None, 'scheduled': False, 'start_time': None, 'sig': signature(cmd)}
     if cmd.get('reason'):
         receipt['reason'] = cmd['reason']
     if action in ('accept', 'reject', 'skip') and overlay:
@@ -118,14 +132,40 @@ def _apply(db, row, ledger, cmd, n):
         notes = (f'{notes}（{origin}）' if notes else origin)[:500]
         if mid:
             ref = {'source_key': f'minutes:{mid}'}
+    project_id = None
+    split_from_id = None
+    if row.kind == 'split' and split_ctx is not None:
+        project_id = split_ctx['project_id']
+        split_from_id = split_ctx['source_task_id']
+        ref = {
+            'source_key': split_ctx['source_key'],
+            'fingerprint': split_ctx['source_fingerprint'],
+        }
+        if not split_ctx['notes_inherited'] and split_ctx['source_notes']:
+            notes = _merge_split_notes(notes, split_ctx['source_notes'])
+            split_ctx['notes_inherited'] = True
+            receipt['inherited_notes'] = True
     raw_priority = data.get('priority')
+    if raw_priority is None and row.kind == 'split' and split_ctx is not None:
+        raw_priority = split_ctx['priority']
     if isinstance(raw_priority, str) and raw_priority in PRIORITY_INT:
         raw_priority = PRIORITY_INT[raw_priority]
     fields = dict(title=data.get('title'), notes=notes, priority=raw_priority,
+                  project_id=project_id, split_from_id=split_from_id,
                   recurrence_rule=data.get('recurrence_rule'), source_key=ref.get('source_key'),
-                  source_fingerprint=ref.get('fingerprint') or None, source_evidence=data.get('evidence') or evidence.get('evidence'),
+                  source_fingerprint=ref.get('fingerprint') or None,
+                  source_evidence=(split_ctx['source_evidence'] if row.kind == 'split' and split_ctx is not None
+                                   else (data.get('evidence') or evidence.get('evidence'))),
                   duration_mins=data.get('duration'))
-    if action != 'inbox' and (data.get('start') or action == 'schedule' or row.kind == 'schedule'):
+    want_schedule = (
+        action != 'inbox'
+        and (
+            bool(data.get('start'))
+            or action == 'schedule'
+            or row.kind == 'schedule'
+        )
+    )
+    if want_schedule:
         if not isinstance(data.get('start'), str):
             raise ValueError('排期缺少有效的开始时间')
         start = datetime.fromisoformat(data['start'])
@@ -154,6 +194,8 @@ def _apply(db, row, ledger, cmd, n):
         if db.get(Task, tid) is not None:
             raise ValueError('发现已有任务但缺少回执，请先同步')
         task = tasks.create_task(db, body, task_id=tid)
+        if row.kind == 'split':
+            undo.note_created_task(task.id)
     if action == 'smart' and task.start_time is None:
         from agents.engine import auto_schedule_run, NoSlotError
         try:
@@ -163,12 +205,18 @@ def _apply(db, row, ledger, cmd, n):
         else:
             tasks.apply_slot_decisions(db, [decision])
             db.refresh(task)
-    return {**receipt, 'task_id': task.id, 'scheduled': task.start_time is not None}
+    return {
+        **receipt,
+        'task_id': task.id,
+        'scheduled': task.start_time is not None,
+        'start_time': task.start_time.isoformat(timespec='seconds') if task.start_time else None,
+    }
 
 
 def decide(db, pid, commands):
     """同批原子；同决定重放不写入；不同内容／目标的旧窗口一律冲突。"""
     results = []
+    replaced_task_id = None
     with atomic(db) as writer:
         row = writer.get(Proposal, pid)
         if row is None:
@@ -176,6 +224,49 @@ def decide(db, pid, commands):
         if row.kind not in KEYS:
             raise ValueError('本建议不含可结算条目')
         ledger = _ledger(row)
+        replaced_task_id = ledger.get('replaced_task_id')
+        split_ctx = None
+        split_undo = None
+        split_accepted = 0
+        if row.kind == 'split':
+            has_new_accept = any(
+                cmd['item_id'] not in ledger['receipts'] and cmd['action'] not in ('reject', 'skip')
+                for cmd in commands
+            )
+            if has_new_accept:
+                payload = row.payload or {}
+                src_id = payload.get('source_task_id')
+                already_replaced = bool(src_id and ledger.get('replaced_task_id') == src_id)
+                src_task = writer.get(Task, src_id) if src_id else None
+                if not already_replaced:
+                    if (
+                        src_task is None
+                        or src_task.is_deleted
+                        or src_task.done_at is not None
+                        or src_task.replaced_by_split_at is not None
+                    ):
+                        raise ValueError('原任务已变更，请刷新')
+                    split_undo = undo.begin('task.split', f"拆解「{(src_task.title or '')[:12]}」")
+                    undo.capture_task(split_undo, writer, src_task.id)
+                raw_pid = src_task.project_id if src_task is not None else payload.get('source_project_id')
+                proj = writer.get(Project, raw_pid) if raw_pid else None
+                active_pid = proj.id if (proj is not None and not proj.is_deleted) else None
+                split_ctx = {
+                    'source_task_id': src_id,
+                    'source_task': src_task,
+                    'already_replaced': already_replaced,
+                    'project_id': active_pid,
+                    'priority': (src_task.priority if src_task is not None else payload.get('source_priority')) or 2,
+                    'source_notes': src_task.notes if src_task is not None else payload.get('source_notes'),
+                    'source_key': src_task.source_key if src_task is not None else payload.get('source_key'),
+                    'source_fingerprint': (
+                        src_task.source_fingerprint if src_task is not None else payload.get('source_fingerprint')
+                    ),
+                    'source_evidence': (
+                        src_task.source_evidence if src_task is not None else payload.get('source_evidence')
+                    ),
+                    'notes_inherited': any(r.get('inherited_notes') for r in ledger['receipts'].values()),
+                }
         changed = False
         for cmd in commands:
             identity = cmd['item_id']
@@ -196,15 +287,37 @@ def decide(db, pid, commands):
                         for k, r in ledger['receipts'].items() if k != identity
                     ):
                         raise ValueError('同一建议中存在重复任务，请刷新后核对')
-                receipt = _apply(writer, row, ledger, cmd, idx)
+                receipt = _apply(writer, row, ledger, cmd, idx, split_ctx=split_ctx)
                 ledger['receipts'][identity] = receipt
+                if row.kind == 'split' and cmd['action'] not in ('reject', 'skip'):
+                    split_accepted += 1
                 changed = True
-            results.append({k: v for k, v in dict(item_id=identity, **receipt).items() if k in ('item_id','action','task_id','scheduled')})
+            results.append({
+                k: v for k, v in dict(item_id=identity, **receipt).items()
+                if k in ('item_id', 'action', 'task_id', 'scheduled', 'start_time')
+            })
+        if (
+            row.kind == 'split'
+            and split_accepted > 0
+            and split_ctx is not None
+            and not split_ctx['already_replaced']
+            and split_ctx['source_task'] is not None
+        ):
+            src_task = split_ctx['source_task']
+            now = datetime.now()
+            src_task.is_deleted = True
+            src_task.deleted_at = now
+            src_task.replaced_by_split_at = now
+            writer.execute(sa_delete(Reminder).where(Reminder.task_id == src_task.id))
+            ledger['replaced_task_id'] = src_task.id
+            replaced_task_id = src_task.id
+            if split_undo is not None:
+                undo.finish(split_undo)
         if changed:
             row.payload, row.outcome = project(row.kind, row.payload, ledger)
             if row.outcome:
                 row.resolved_at = datetime.now()
-    return {'proposal': db.get(Proposal, pid), 'receipts': results}
+    return {'proposal': db.get(Proposal, pid), 'receipts': results, 'replaced_task_id': replaced_task_id}
 
 
 def resolve(db, pid, outcome, reason=None):
@@ -282,6 +395,8 @@ def merge_synced(left, right, winner):
             raise ValueError('两台设备对同一建议条目作出了不同决定')
         receipts[k] = v
     ledger = {**a, 'receipts': {k:receipts[k] for k in a['ids'] if k in receipts}}
+    if b.get('replaced_task_id') and not ledger.get('replaced_task_id'):
+        ledger['replaced_task_id'] = b['replaced_task_id']
     payload, outcome = project(winner['kind'], winner['payload'], ledger)
     return {**winner, 'payload':payload, 'outcome':outcome,
             'resolved_at':(max((v for v in (left.get('resolved_at'),right.get('resolved_at'),winner.get('updated_at')) if v), default=None) if outcome else None)}

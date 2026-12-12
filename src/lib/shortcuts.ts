@@ -165,14 +165,38 @@ export function onShortcutCmd(action: string, handler: () => void): () => void {
 // ScheduleCanvas 无条件挂载（常驻），无 sync-now 那种条件挂载竞态。
 const JUMP_EVENT = "clara-canvas-jump";
 
+export type CanvasJumpOptions = {
+  /** 跳转后短暂脉冲高亮的日程任务 ID（拆解采纳首块定位用） */
+  taskId?: string;
+  /** 跳转后短暂脉冲高亮的幽灵块匹配标题/时刻（点击拆解草案条目定位用） */
+  ghostTitle?: string;
+  /** true 时仅当目标日期与当前查看日不同才切换日期，同日只平滑滚至目标时刻并高亮 */
+  onlyIfDifferentDay?: boolean;
+};
+
+type CanvasJumpDetail = { dateISO: string } & CanvasJumpOptions;
+
 /** 请求画布定位：dateISO = "YYYY-MM-DDTHH:mm:ss" 形态（naive 本地） */
-export function dispatchCanvasJump(dateISO: string): void {
-  window.dispatchEvent(new CustomEvent(JUMP_EVENT, { detail: dateISO }));
+export function dispatchCanvasJump(
+  dateISO: string,
+  opts?: CanvasJumpOptions,
+): void {
+  window.dispatchEvent(
+    new CustomEvent<CanvasJumpDetail>(JUMP_EVENT, {
+      detail: { dateISO, ...opts },
+    }),
+  );
 }
 
 /** 订阅画布跳转，返回清理函数 */
-export function onCanvasJump(handler: (dateISO: string) => void): () => void {
-  const onJump = (e: Event) => handler((e as CustomEvent<string>).detail);
+export function onCanvasJump(
+  handler: (dateISO: string, opts?: CanvasJumpOptions) => void,
+): () => void {
+  const onJump = (e: Event) => {
+    const detail = (e as CustomEvent<CanvasJumpDetail | string>).detail;
+    if (typeof detail === "string") handler(detail);
+    else handler(detail.dateISO, detail);
+  };
   window.addEventListener(JUMP_EVENT, onJump);
   return () => window.removeEventListener(JUMP_EVENT, onJump);
 }

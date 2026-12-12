@@ -99,6 +99,10 @@ class Task(Base):
     source_key: Mapped[str | None] = mapped_column(String(60), nullable=True, comment="采集来源源键（口径同 ingest_sources）")
     source_fingerprint: Mapped[str | None] = mapped_column(String(40), nullable=True, comment="来源条目指纹 sha1")
     source_evidence: Mapped[str | None] = mapped_column(String(500), nullable=True, comment="提炼时引用的素材摘录（截 500）")
+    # 任务拆解替换溯源双列（ADR-0002，2026-12-12）：独立于重复系列 parent_id 且不建
+    # 自引用外键，避免污染例外语义与 WebDAV 同步删除拓扑
+    split_from_id: Mapped[str | None] = mapped_column(String(36), nullable=True, comment="拆解任务块来源原大任务 id（无外键）")
+    replaced_by_split_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="被任务拆解替换退场时刻；空 = 未被替换")
     # 列表稳定序（收件箱"默认排序"口径 = seed/mock 数组序；UUID 主键无法复现）
     sort_order: Mapped[int] = mapped_column(Integer, default=0, server_default="0", comment="排序序号")
     # 排期变更计数：update_task 实际变更 start_time 时 +1（夜间复盘"改期痕迹"信号源）

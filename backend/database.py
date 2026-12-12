@@ -76,6 +76,8 @@ def _migrate_task_columns(eng) -> None:
         "source_fingerprint": "VARCHAR(40)",  # 2026-10-23：来源条目指纹 sha1
         "source_evidence": "VARCHAR(500)",  # 2026-10-23：提炼时引用的素材摘录
         "all_day": "BOOLEAN DEFAULT 0",  # 2026-11-06 批 B：全天/跨天日程（占天不占时段）
+        "split_from_id": "VARCHAR(36)",  # 2026-12-12（ADR-0002）：拆解任务块来源原任务 id（无外键）
+        "replaced_by_split_at": "DATETIME",  # 2026-12-12（ADR-0002）：被任务拆解替换退场时刻
     }
     missing = {name: ddl for name, ddl in required.items() if name not in cols}
     if not missing:
