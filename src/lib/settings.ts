@@ -65,6 +65,8 @@ export type Settings = {
   onboardedAt: string | null;
   // 会议前后虚拟缓冲块开关（2026-11-17 批 2）
   meetingBufferEnabled: boolean;
+  // 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）
+  longTaskSplitPrompt: boolean;
   // 排期天气对照城市（空 = 停用；Open-Meteo geocoding 解析坐标）
   weatherCity: string | null;
   // AI 个性化（2026-10-20）：回复风格 + 内置管理哲学（预设 id 数组，后端逗号串）
@@ -108,6 +110,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assistantChime: false,
   onboardedAt: null,
   meetingBufferEnabled: true,
+  longTaskSplitPrompt: true,
   weatherCity: null,
   aiStyle: "balanced",
   aiPhilosophy: [],

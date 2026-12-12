@@ -287,6 +287,7 @@ class TaskSplitIn(BaseModel):
 
     mode: SplitMode = "auto"
     instruction: str | None = Field(default=None, max_length=500)
+    allow_rule_fallback: bool = True
 # 收件箱单卡按钮 POST /api/tasks/{id}/auto-schedule（单 TaskOut，纯规则直落；
 # 同日决策：批量「安排全部」按钮退役，多任务批量排期全走对话草案卡）。
 # ---- 应用设置（单行资源 /api/settings）----
@@ -356,6 +357,8 @@ class SettingsOut(BaseModel):
     onboarded_at: Optional[datetime] = None
     # 会议前后虚拟缓冲块开关（2026-11-17 批 2）
     meeting_buffer_enabled: bool = True
+    # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）
+    long_task_split_prompt: bool = True
     updated_at: datetime
 
 
@@ -420,6 +423,8 @@ class SettingsUpdate(BaseModel):
     assistant_chime: bool | None = None
     # 会议前后虚拟缓冲块开关（2026-11-17 批 2）：只影响前端渲染与 AI 避让
     meeting_buffer_enabled: bool | None = None
+    # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）
+    long_task_split_prompt: bool | None = None
 
 
 class StatsImageExportIn(BaseModel):

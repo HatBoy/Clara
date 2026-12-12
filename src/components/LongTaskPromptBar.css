@@ -1,0 +1,70 @@
+/* 长任务（>2h）即时非阻断轻提醒胶囊（long-task-split 票 03 · ADR-0001）：
+   复用毛玻璃令牌 --glass-card + --glass-blur-card 与全局文字按钮族 .copilot-prop-btn，
+   fixed 叶子容器无定位后代，不触碰 backdrop-filter 包含块红线。 */
+.long-task-prompt {
+  position: fixed;
+  left: 50%;
+  bottom: 26px;
+  transform: translateX(-50%);
+  z-index: 1250;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(680px, 90vw);
+  padding: 8px 12px 8px 14px;
+  border-radius: 12px;
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-blur-card);
+  -webkit-backdrop-filter: var(--glass-blur-card);
+  border: 1px solid var(--accent-border);
+  box-shadow: var(--glass-rim), var(--shadow-pop);
+  font-size: 12.5px;
+  color: var(--text-primary);
+  animation: long-task-prompt-in 160ms ease-out;
+  transition: bottom 0.18s ease-out;
+}
+
+/* 与底部 UndoBar 同时出现时自动上移避让，零重叠 */
+.long-task-prompt.above-undo {
+  bottom: 76px;
+}
+
+.long-task-prompt-icon {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.long-task-prompt-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.long-task-prompt-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.long-task-prompt .long-task-prompt-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.long-task-prompt .long-task-prompt-mute {
+  color: var(--text-muted);
+}
+
+@keyframes long-task-prompt-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}

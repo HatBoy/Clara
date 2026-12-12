@@ -28,6 +28,7 @@ import ReminderToast, {
   type ReminderToastItem,
 } from "./components/ReminderToast";
 import UndoBar from "./components/UndoBar";
+import LongTaskPromptBar from "./components/LongTaskPromptBar";
 import OnboardingWizard from "./components/OnboardingWizard";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import {
@@ -45,6 +46,7 @@ import {
   deleteProject,
   deleteTask,
   epochDayOf,
+  fetchModels,
   fetchProjects,
   fetchSettings,
   fetchSyncConfig,
@@ -85,6 +87,15 @@ import {
   type DraftPlanItem,
 } from "./lib/ai";
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "./lib/settings";
+import {
+  loadLongTaskPromptMemory,
+  recordSplitAccepted,
+  recordTaskIgnored,
+  saveLongTaskPromptMemory,
+  shouldOfferMute,
+  shouldPromptLongTask,
+  taskDurationMins,
+} from "./lib/longTaskPrompt";
 import { playSound } from "./lib/sound";
 import { notifyPeer, onPeerSync } from "./lib/sync";
 import { dispatchCanvasJump, dispatchShortcutCmd, onCanvasJump } from "./lib/shortcuts";
@@ -202,6 +213,20 @@ function App() {
   const undoReceiptTimerRef = useRef<number | null>(null);
   const [writeError, setWriteError] = useState<string | null>(null);
   const writeErrTimerRef = useRef<number | null>(null);
+  // 长任务（>2h）即时轻提醒胶囊与 AI 可用性闸门（long-task-split 票 03）：
+  // hasActiveModel 默认 false（安全闭态，拉取确认存在激活模型前绝不弹自动提醒）
+  const [hasActiveModel, setHasActiveModel] = useState(false);
+  const hasActiveModelRef = useRef(hasActiveModel);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供异步写回回调读实时激活模型态
+  hasActiveModelRef.current = hasActiveModel;
+  const longTaskMemoryRef = useRef(loadLongTaskPromptMemory());
+  const [longTaskPrompt, setLongTaskPrompt] = useState<{
+    taskId: string;
+    title: string;
+    durationMins: number;
+    showMute: boolean;
+  } | null>(null);
+  const [longTaskSplitBusy, setLongTaskSplitBusy] = useState(false);
   // AI 排期/拆解草案（幽灵方块，阶段二 / ADR-0002）：draft/split 事件驱动，采纳/拒绝后清空。
   // 仅主窗口内存态（不经 notifyPeer——widget 无画布消费方）
   const [aiDraft, setAiDraft] = useState<{
@@ -300,17 +325,25 @@ function App() {
     let cancelled = false;
     (async () => {
       try {
-        const [apiProjects, apiUnscheduled, apiWindow, apiSettings, apiSync] =
-          await Promise.all([
-            fetchProjects(),
-            fetchTasks({ unscheduled: true }),
-            fetchTasks({
-              start: dayStartOf(epochDayOf(new Date()) - INITIAL_LOOKBACK_DAYS),
-            }),
-            fetchSettings(),
-            fetchSyncConfig().catch(() => null), // 同步状态独立失败不拖垮启动
-          ]);
+        const [
+          apiProjects,
+          apiUnscheduled,
+          apiWindow,
+          apiSettings,
+          apiSync,
+          apiModels,
+        ] = await Promise.all([
+          fetchProjects(),
+          fetchTasks({ unscheduled: true }),
+          fetchTasks({
+            start: dayStartOf(epochDayOf(new Date()) - INITIAL_LOOKBACK_DAYS),
+          }),
+          fetchSettings(),
+          fetchSyncConfig().catch(() => null), // 同步状态独立失败不拖垮启动
+          fetchModels().catch(() => []), // 模型列表失败保持安全闭态（不误弹长任务提醒）
+        ]);
         if (cancelled) return;
+        setHasActiveModel(apiModels.some((m) => m.is_active));
         taskStore.setProjects(apiProjects.map(toFrontendProject));
         // 设置落位 + 启动副作用对齐（DB 为真源单向同步）：关闭行为同步 Rust（托盘拦截读它）、
         // 开机自启同步注册表；主题由下方 themeMode effect 驱动，无需在此重复调用
@@ -358,6 +391,58 @@ function App() {
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
   }, [settings.themeMode]);
+
+  // 模型配置变更 / 云端同步刷新时重查激活模型态，确保 AI 闸门与长任务提醒实时一致
+  useEffect(() => {
+    if (!aiRefreshKey) return;
+    let active = true;
+    void fetchModels()
+      .then((rows) => {
+        if (active) setHasActiveModel(rows.some((m) => m.is_active));
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [aiRefreshKey]);
+
+  // 开关关闭、AI 总闸关闭或无激活模型时立即撤除正在展示的长任务轻提醒胶囊
+  useEffect(() => {
+    if (!settings.longTaskSplitPrompt || !settings.aiEnabled || !hasActiveModel) {
+      setLongTaskPrompt(null);
+    }
+  }, [settings.longTaskSplitPrompt, settings.aiEnabled, hasActiveModel]);
+
+  // 任务创建或调长落库后统一判定是否弹出长任务（>2h）轻提醒胶囊；返回是否触发展示
+  const maybePromptLongTask = useCallback(
+    (
+      task: Task,
+      opts: { isCreate: boolean; prevDurationMins?: number | null },
+    ): boolean => {
+      const s = settingsRef.current;
+      const mem = longTaskMemoryRef.current;
+      if (
+        !shouldPromptLongTask(task, mem, {
+          enabled: s.longTaskSplitPrompt,
+          aiAvailable: s.aiEnabled && hasActiveModelRef.current,
+          isCreate: opts.isCreate,
+          prevDurationMins: opts.prevDurationMins,
+        })
+      ) {
+        return false;
+      }
+      const durationMins = taskDurationMins(task);
+      if (durationMins === null) return false;
+      setLongTaskPrompt({
+        taskId: task.id,
+        title: task.title,
+        durationMins,
+        showMute: shouldOfferMute(mem),
+      });
+      return true;
+    },
+    [],
+  );
 
   // 日程提醒事件流（SSE 长链接，后端调度循环精确到点推送）：主窗口是唯一 SSE
   // 消费者与提示音播放者（WebView2 后台音频允许），事件到达按设置分发——提示音
@@ -890,15 +975,29 @@ function App() {
           .catch((e) => recoverFromWriteError("重复日程排期写回失败", e));
         return;
       }
+      const src = tasks.find((t) => t.id === taskId);
+      const prevDurationMins = src ? taskDurationMins(src) : null;
       taskStore.mapTask(taskId, apply);
       // 排期变化同步给桌面小部件（乐观前端形状整任务，widget 按 id upsert）
-      const src = tasks.find((t) => t.id === taskId);
       if (src) notifyPeer("main", { kind: "upsert", tasks: [apply(src)] });
       updateTask(taskId, body)
-        .then(() => refreshUndo())
+        .then((saved) => {
+          refreshUndo();
+          maybePromptLongTask(toFrontendTask(saved, projectNameById), {
+            isCreate: false,
+            prevDurationMins,
+          });
+        })
         .catch((e) => recoverFromWriteError("排期写回后端失败", e));
     },
-    [tasks, projectNameById, upsertTasks, refreshUndo, recoverFromWriteError],
+    [
+      tasks,
+      projectNameById,
+      upsertTasks,
+      refreshUndo,
+      recoverFromWriteError,
+      maybePromptLongTask,
+    ],
   );
 
   // 待办拖入侧栏项目：写入/转移项目归属（排期字段不动）。前端以 name 引用项目，
@@ -957,6 +1056,7 @@ function App() {
       }
       // all/无 opts：乐观合并后的整任务同步给 widget（清空重复规则连带清挖空，口径同上面 map 内）
       const src = tasks.find((t) => t.id === taskId);
+      const prevDurationMins = src ? taskDurationMins(src) : null;
       if (src) {
         notifyPeer("main", {
           kind: "upsert",
@@ -968,8 +1068,12 @@ function App() {
       // 是勾选反转的唯一入口）
       const doneOnly = Object.keys(patch).length === 1 && "done" in patch;
       updateTask(taskId, toTaskPatch(patch, projectIdByName))
-        .then(() => {
+        .then((saved) => {
           if (!doneOnly) refreshUndo();
+          maybePromptLongTask(toFrontendTask(saved, projectNameById), {
+            isCreate: false,
+            prevDurationMins,
+          });
         })
         .catch((e) => recoverFromWriteError("任务编辑写回后端失败", e));
     },
@@ -980,6 +1084,7 @@ function App() {
       upsertTasks,
       refreshUndo,
       recoverFromWriteError,
+      maybePromptLongTask,
     ],
   );
 
@@ -992,6 +1097,9 @@ function App() {
       opts?: { mode: "this" | "following" | "all"; date: string },
     ) => {
       const keepRow = opts?.mode === "this" || opts?.mode === "following";
+      if (!keepRow) {
+        setLongTaskPrompt((p) => (p?.taskId === taskId ? null : p));
+      }
       taskStore.mapTasks((list) => dropOrCarveTask(list, taskId, opts));
       // 整删按 id 通知 widget 移除；this/following 保系列行的派生变化（挖空/截断）
       // 交给 widget 整体重拉
@@ -1025,12 +1133,82 @@ function App() {
   // 立即展开/聚焦右栏日程助手、挂载画布幽灵预览块与原任务降淡虚线「待替换」态
   const handleSplitTask = useCallback(async (taskId: string): Promise<void> => {
     const proposal = await splitTask(taskId);
+    setLongTaskPrompt((p) => (p?.taskId === taskId ? null : p));
     setAiDraft(splitProposalToDraft(proposal));
     setActiveView("schedule");
     setActiveProject(null);
     setRightCollapsed(false);
     setAiRefreshKey((k) => k + 1);
   }, []);
+
+  // 长任务轻提醒胶囊交互：帮我拆解（清零连续拒绝计数并复用核心拆解链路）/ 不用了 / 自动淡出 / 一键静音
+  const handlePromptSplit = () => {
+    if (!longTaskPrompt || longTaskSplitBusy) return;
+    const target = longTaskPrompt;
+    longTaskMemoryRef.current = recordSplitAccepted(
+      longTaskMemoryRef.current,
+      target.taskId,
+    );
+    saveLongTaskPromptMemory(longTaskMemoryRef.current);
+    setLongTaskSplitBusy(true);
+    void handleSplitTask(target.taskId)
+      .then(() => setLongTaskPrompt(null))
+      .catch((e) => {
+        setLongTaskPrompt(null);
+        const detail = (e as { detail?: string })?.detail;
+        setWriteError(
+          detail ? `任务拆解失败：${detail}` : "任务拆解失败，请稍后重试",
+        );
+        if (writeErrTimerRef.current)
+          window.clearTimeout(writeErrTimerRef.current);
+        writeErrTimerRef.current = window.setTimeout(
+          () => setWriteError(null),
+          5000,
+        );
+      })
+      .finally(() => setLongTaskSplitBusy(false));
+  };
+
+  const handlePromptReject = () => {
+    if (!longTaskPrompt) return;
+    longTaskMemoryRef.current = recordTaskIgnored(
+      longTaskMemoryRef.current,
+      longTaskPrompt.taskId,
+      longTaskPrompt.durationMins,
+      "reject",
+    );
+    saveLongTaskPromptMemory(longTaskMemoryRef.current);
+    setLongTaskPrompt(null);
+  };
+
+  const handlePromptTimeout = () => {
+    if (!longTaskPrompt) return;
+    longTaskMemoryRef.current = recordTaskIgnored(
+      longTaskMemoryRef.current,
+      longTaskPrompt.taskId,
+      longTaskPrompt.durationMins,
+      "timeout",
+    );
+    saveLongTaskPromptMemory(longTaskMemoryRef.current);
+    setLongTaskPrompt(null);
+  };
+
+  const handlePromptMute = () => {
+    longTaskMemoryRef.current = {
+      ...longTaskMemoryRef.current,
+      rejectedTaskIds: [],
+    };
+    saveLongTaskPromptMemory(longTaskMemoryRef.current);
+    setLongTaskPrompt(null);
+    handleUpdateSettings({ longTaskSplitPrompt: false });
+    setUndoReceipt("已暂停长任务自动提醒，可在设置 → 智能体重新开启");
+    if (undoReceiptTimerRef.current)
+      window.clearTimeout(undoReceiptTimerRef.current);
+    undoReceiptTimerRef.current = window.setTimeout(
+      () => setUndoReceipt(null),
+      3500,
+    );
+  };
 
   // 滞留任务 15 分钟破冰统一写回入口（收口 App 写回契约，ScheduleCanvas / InboxPanel 共用）
   const handleIcebreakTask = useCallback(
@@ -1120,9 +1298,16 @@ function App() {
       upsertTasks([frontend]);
       // 新任务同步给桌面小部件（未排期进其收件箱列表，排期今日进其时间线）
       notifyPeer("main", { kind: "upsert", tasks: [frontend] });
+      maybePromptLongTask(frontend, { isCreate: true });
       return frontend;
     },
-    [projectNameById, projects, handleAddProject, upsertTasks],
+    [
+      projectNameById,
+      projects,
+      handleAddProject,
+      upsertTasks,
+      maybePromptLongTask,
+    ],
   );
 
   // —— AI 排期草案（阶段二）：幽灵方块驱动与采纳落库 ——
@@ -1257,6 +1442,9 @@ function App() {
       setAiDraft((prev) =>
         prev && (!proposalId || prev.proposalId === proposalId) ? null : prev,
       );
+      const existingById = new Map(
+        taskStore.getSnapshot().tasks.map((t) => [t.id, t]),
+      );
       const frontend = apiTasks.map((t) => toFrontendTask(t, projectNameById));
       if (!frontend.length) {
         notifyPeer("main", { kind: "reload" });
@@ -1264,8 +1452,20 @@ function App() {
       }
       upsertTasks(frontend);
       notifyPeer("main", { kind: "upsert", tasks: frontend });
+      // 对话快录建长任务或拉长耗时落库后，同样走统一长任务轻提醒判定
+      for (const task of frontend) {
+        const prev = existingById.get(task.id);
+        if (
+          maybePromptLongTask(task, {
+            isCreate: !prev,
+            prevDurationMins: prev ? taskDurationMins(prev) : null,
+          })
+        ) {
+          break;
+        }
+      }
     },
-    [projectNameById, upsertTasks],
+    [projectNameById, upsertTasks, maybePromptLongTask],
   );
 
   // 一次提交整份选择；未勾选是跳过，不是拒绝数据源。
@@ -1871,6 +2071,22 @@ function App() {
             }}
           />
         )}
+
+      {/* 长任务（>2h）非阻断轻提醒胶囊（long-task-split 票 03）：9 秒悬停暂停，与 UndoBar 自动错位 */}
+      {longTaskPrompt && (
+        <LongTaskPromptBar
+          taskId={longTaskPrompt.taskId}
+          title={longTaskPrompt.title}
+          durationMins={longTaskPrompt.durationMins}
+          showMute={longTaskPrompt.showMute}
+          busy={longTaskSplitBusy}
+          hasUndoAbove={Boolean(undoHint)}
+          onSplit={handlePromptSplit}
+          onReject={handlePromptReject}
+          onTimeout={handlePromptTimeout}
+          onMute={handlePromptMute}
+        />
+      )}
 
       {/* 全局撤销条（2026-11-17 批 1）：主窗底部居中，6 秒自动消失 */}
       {undoHint && (

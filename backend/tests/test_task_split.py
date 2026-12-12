@@ -387,8 +387,10 @@ def test_split_supersedes_previous_pending_card_and_validates_guards(client, mon
         db.commit()
         open_id, done_id, rec_id = t_open.id, t_done.id, t_rec.id
 
-    # 无激活模型 → 503
-    assert client.post(f"/api/tasks/{open_id}/split", json={}).status_code == 503
+    # 无激活模型且显式禁降级 → 503
+    assert client.post(
+        f"/api/tasks/{open_id}/split", json={"allow_rule_fallback": False},
+    ).status_code == 503
 
     _activate_model()
     assert client.post("/api/tasks/nonexistent/split", json={}).status_code == 404
@@ -704,6 +706,103 @@ def test_split_incremental_accept_merges_single_undo_and_marks_reminders_dirty(c
     for cid in created_ids:
         assert client.get(f"/api/tasks/{cid}").status_code == 404
     assert client.get(f"/api/tasks/{tid}").status_code == 200
+
+
+# —— 切片 4（票 03）：AI 关闭 / 无激活模型零 LLM 规则均匀分块兜底（全程无替身真跑）——
+
+
+def test_split_rule_fallback_when_ai_disabled_zero_mocks_and_full_replace_undo(client):
+    """AI 总闸关闭时手动拆解全程零 LLM 替身真跑：按 60–90m 均分 2–6 块、带原标题前缀 ≤30 字、
+    剔除原任务忙碌并留 15m 缓冲排期，可原子采纳替换并单步撤销。"""
+    client.patch("/api/settings", json={"ai_enabled": False})
+    start0 = _day_at(1, 9, 0)
+    long_title = "撰写年度跨部门架构演进与技术选型报告终版"[:30]
+    with TestingSessionLocal() as db:
+        src = tasks.create_task(db, TaskCreate(
+            title=long_title,
+            start_time=start0,
+            end_time=start0 + timedelta(minutes=240),
+            duration_mins=240,
+            priority=1,
+            notes="需补充性能压测数据",
+        ))
+        tasks.create_task(db, TaskCreate(
+            title="外部对齐会议",
+            start_time=_day_at(1, 14, 0),
+            end_time=_day_at(1, 16, 0),
+            duration_mins=120,
+        ))
+        tid = src.id
+
+    # allow_rule_fallback=False 时仍拦截 503
+    assert client.post(
+        f"/api/tasks/{tid}/split", json={"allow_rule_fallback": False},
+    ).status_code == 503
+
+    # 默认手动入口（allow_rule_fallback=True）走零 LLM 规则分块兜底
+    resp = client.post(f"/api/tasks/{tid}/split", json={})
+    assert resp.status_code == 201, resp.text
+    prop = resp.json()
+    assert prop["kind"] == "split"
+    payload = prop["payload"]
+    assert payload["fallback_rule"] is True
+    assert payload["fallback_reason"] == "disabled"
+    items = payload["items"]
+    assert 2 <= len(items) <= 6
+    prefix = long_title[:8]
+    starts = []
+    ends = []
+    mtg_s, mtg_e = _day_at(1, 14, 0), _day_at(1, 16, 0)
+    for it in items:
+        assert 60 <= it["duration"] <= 90
+        assert it["duration"] % 15 == 0
+        assert 1 <= len(it["title"]) <= 30
+        assert it["title"].startswith(prefix)
+        assert it["start"] is not None
+        s = datetime.fromisoformat(it["start"])
+        e = s + timedelta(minutes=it["duration"])
+        assert not (s < mtg_e and mtg_s < e)
+        starts.append(s)
+        ends.append(e)
+    assert starts[0] == start0
+    for i in range(1, len(items)):
+        assert starts[i] >= ends[i - 1]
+        if starts[i].date() == ends[i - 1].date():
+            assert (starts[i] - ends[i - 1]) >= timedelta(minutes=15)
+
+    # 规则兜底草案可直接原子采纳替换原任务，并支持单步撤销恢复
+    dec = client.post(f"/api/ai/proposals/{prop['id']}/decide", json={
+        "items": [{"item_id": iid, "action": "accept"} for iid in prop["item_ids"]],
+    })
+    assert dec.status_code == 200, dec.text
+    assert dec.json()["replaced_task_id"] == tid
+    assert client.get(f"/api/tasks/{tid}").status_code == 404
+    assert client.post("/api/undo").status_code == 200
+    assert client.get(f"/api/tasks/{tid}").status_code == 200
+
+
+def test_split_rule_fallback_when_no_active_model_scales_chunks_across_durations(client):
+    """无激活模型时手动拆解全程零替身真跑，不同耗时均正确切为 2–6 块（长任务 60–90m，短任务 30–90m）。"""
+    # 默认 ai_enabled=True，库内无激活模型
+    for mins, expect_min_block in [(150, 60), (180, 60), (300, 60), (480, 60), (600, 60), (90, 30)]:
+        with TestingSessionLocal() as db:
+            src = tasks.create_task(db, TaskCreate(
+                title=f"系统梳理-{mins}分钟专项任务",
+                duration_mins=mins,
+            ))
+            tid = src.id
+        resp = client.post(f"/api/tasks/{tid}/split", json={})
+        assert resp.status_code == 201, f"mins={mins}: {resp.text}"
+        payload = resp.json()["payload"]
+        assert payload["fallback_rule"] is True
+        assert payload["fallback_reason"] == "no_model"
+        items = payload["items"]
+        assert 2 <= len(items) <= 6, f"mins={mins} count={len(items)}"
+        for it in items:
+            assert expect_min_block <= it["duration"] <= 90, f"mins={mins} dur={it['duration']}"
+            assert it["duration"] % 15 == 0
+            assert len(it["title"]) <= 30
+            assert it["title"].startswith(f"系统梳理-{mins}")
 
 
 

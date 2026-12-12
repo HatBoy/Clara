@@ -122,7 +122,7 @@ export type SplitMode = "auto" | "compact_today" | "spread_days" | "finer";
 
 export const splitTask = (
   taskId: string,
-  opts?: { mode?: SplitMode; instruction?: string },
+  opts?: { mode?: SplitMode; instruction?: string; allow_rule_fallback?: boolean },
 ) =>
   request<AiProposal>(
     "POST",

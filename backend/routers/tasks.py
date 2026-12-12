@@ -95,6 +95,7 @@ def split_task(
             task_id,
             mode=body.mode,
             instruction=body.instruction,
+            allow_rule_fallback=body.allow_rule_fallback,
         )
     except KeyError as e:
         raise HTTPException(status_code=404, detail="任务不存在") from e

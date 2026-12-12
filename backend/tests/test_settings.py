@@ -362,3 +362,54 @@ def test_patch_assistant_chime_roundtrip(client: TestClient):
     resp = client.patch("/api/settings", json={"assistant_chime": True})
     assert resp.status_code == 200 and resp.json()["assistant_chime"] is True
     assert _row().assistant_chime is True
+
+
+# —— 长任务（>2h）自动拆解轻提醒开关（long-task-split 票 03）——————————————————
+
+
+def test_patch_long_task_split_prompt_roundtrip(client: TestClient):
+    """long_task_split_prompt 默认开启，PATCH 关/开与数据库持久双向同步。"""
+    base = client.get("/api/settings").json()
+    assert base["long_task_split_prompt"] is True
+    off = client.patch("/api/settings", json={"long_task_split_prompt": False})
+    assert off.status_code == 200 and off.json()["long_task_split_prompt"] is False
+    assert _row().long_task_split_prompt is False
+    assert client.get("/api/settings").json()["long_task_split_prompt"] is False
+    on = client.patch("/api/settings", json={"long_task_split_prompt": True})
+    assert on.status_code == 200 and on.json()["long_task_split_prompt"] is True
+    assert _row().long_task_split_prompt is True
+
+
+def test_long_task_split_prompt_migrates_legacy_db_and_syncs_in_row_codec(client: TestClient):
+    """老库启动迁移自动补齐 long_task_split_prompt（默认 1），并完整纳入同步域规范行。"""
+    from sqlalchemy import create_engine, inspect, text
+
+    from database import _migrate_app_settings_columns
+    from services import row_codec
+
+    legacy = create_engine("sqlite://")
+    with legacy.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE app_settings ("
+            "id INTEGER PRIMARY KEY, "
+            "auto_start BOOLEAN DEFAULT 0 NOT NULL, "
+            "created_at DATETIME)"
+        ))
+        conn.execute(text("INSERT INTO app_settings (id, auto_start) VALUES (1, 0)"))
+    _migrate_app_settings_columns(legacy)
+    cols = {c["name"] for c in inspect(legacy).get_columns("app_settings")}
+    assert "long_task_split_prompt" in cols
+    with legacy.connect() as conn:
+        val = conn.execute(text("SELECT long_task_split_prompt FROM app_settings WHERE id = 1")).scalar()
+    assert bool(val) is True
+    legacy.dispose()
+
+    # 纳入 row_codec 同步域编解码往返
+    client.patch("/api/settings", json={"long_task_split_prompt": False})
+    with TestingSessionLocal() as db:
+        rows = row_codec.dump_table(db, "app_settings")
+        assert len(rows) == 1
+        assert rows[0]["long_task_split_prompt"] is False
+        table, _ = row_codec.table_meta("app_settings")
+        writable = row_codec.writable_row(table, rows[0])
+        assert writable["long_task_split_prompt"] is False

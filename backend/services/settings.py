@@ -70,6 +70,8 @@ DEFAULTS: dict = {
     "assistant_chime": False,
     # 会议前后虚拟缓冲块（2026-11-17 批 2）：默认开，纯展示不写库
     "meeting_buffer_enabled": True,
+    # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）：默认开
+    "long_task_split_prompt": True,
 }
 
 # 参与粒度与跨字段校验的分钟字段（work_minutes 同走 30 粒度口径）

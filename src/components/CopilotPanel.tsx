@@ -113,11 +113,13 @@ const REPORT_KINDS = new Set(["preflight", "brief", "prep"]);
 // 条目确认卡（2026-11-11 三件套统一批；2026-12-12 增 split 替换式拆解草案卡）
 const EDITABLE_KINDS = new Set(["schedule", "split", "inbox", "hardtask", "minutes"]);
 
-function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onInviteSubmit }: {
+function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onConfigureModel, onInviteSubmit }: {
   proposal: AiProposal;
   onDecision: (items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => Promise<boolean>;
   onPreviewDay: (items: DraftPlanItem[], day: string) => void;
   onPreviewSplitItem?: (item: SplitPlanItem) => void;
+  // 规则兜底分块轻提示的「去配置」直达入口（配置模型后解锁按内容语义智能拆解）
+  onConfigureModel?: () => void;
   // 邀请卡补记提交（minutes_invite 专属，批 3）：纪要原文直提 → 新 minutes 卡；
   // 返回错误文案或 null（成功），卡内显示
   onInviteSubmit?: (text: string) => Promise<string | null>;
@@ -341,6 +343,20 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                 : " · 收件箱待办"}
             </span>
           </div>
+          {payload.fallback_rule === true && (
+            <div className="copilot-split-fallback-hint" role="note">
+              <span>当前为规则均匀分块，配置模型后可按内容语义智能拆解</span>
+              {onConfigureModel && (
+                <button
+                  type="button"
+                  className="copilot-split-fallback-link"
+                  onClick={onConfigureModel}
+                >
+                  去配置
+                </button>
+              )}
+            </div>
+          )}
           {typeof payload.rationale === "string" && payload.rationale && (
             <p className="copilot-proposal-note">{payload.rationale}</p>
           )}
@@ -1475,6 +1491,7 @@ function CopilotPanel({
                               dispatchCanvasJump(item.start, { ghostTitle: item.title });
                             }
                           }}
+                          onConfigureModel={() => onOpenSettings(aiEnabled ? "model" : "agent")}
                           onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
                         />
                       </ErrorBoundary>

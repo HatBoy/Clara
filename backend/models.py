@@ -284,6 +284,9 @@ class AppSettings(Base):
     onboarded_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, comment="首启访谈完成时刻；空=未访谈")
     # 会议前后虚拟缓冲块开关（2026-11-17 批 2）：默认开；只影响前端渲染与 AI 避让
     meeting_buffer_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"), comment="会议前后虚拟缓冲块开关")
+    # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）：默认开；
+    # 关闭或 AI 不可用时绝不弹自动提醒，不影响卡片手动拆解入口
+    long_task_split_prompt: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"), comment="长任务自动拆解轻提醒开关")
     # 时间戳统一 Python 侧本地 naive（同 Task/Project 口径，避免 SQLite CURRENT_TIMESTAMP 的 UTC 恒差时区）
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, server_default=func.now(), comment="创建时间")
     updated_at: Mapped[datetime] = mapped_column(

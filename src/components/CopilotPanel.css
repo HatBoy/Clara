@@ -676,3 +676,40 @@
   align-items: center;
   gap: 6px;
 }
+
+.copilot-split-fallback-hint {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: var(--warn-tint);
+  border: 1px solid var(--warn-border);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
+}
+
+.copilot-split-fallback-link {
+  flex-shrink: 0;
+  border: none;
+  background: none;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--accent);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.copilot-split-fallback-link:hover {
+  background: var(--accent-softer);
+}
+
+.copilot-split-fallback-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}

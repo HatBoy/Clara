@@ -67,6 +67,21 @@ function AgentSettings({
           </div>
           <div className="settings-row">
             <div className="settings-row-info">
+              <span className="settings-row-name">长任务自动拆解提醒</span>
+              <span className="settings-row-desc">
+                新建或调长超过 2 小时的单次非会议任务时，弹出轻提醒引导拆解（关闭
+                AI 或未激活模型时自动静默）
+              </span>
+            </div>
+            <div className="settings-row-control">
+              <SetToggle
+                checked={s.longTaskSplitPrompt}
+                onChange={(v) => onUpdate({ longTaskSplitPrompt: v })}
+              />
+            </div>
+          </div>
+          <div className="settings-row">
+            <div className="settings-row-info">
               <span className="settings-row-name">天气城市</span>
               <span className="settings-row-desc">
                 排期与问答对照未来一周天气预报（户外活动避雨提醒），留空停用

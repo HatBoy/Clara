@@ -845,6 +845,7 @@ export type ApiSettings = {
   assistant_chime: boolean; // 助手消息轻提示音（2026-11-04 通知分轨）
   onboarded_at: string | null; // 首启访谈完成时刻（2026-11-17 批 1；空=未访谈）
   meeting_buffer_enabled: boolean; // 会议前后虚拟缓冲块开关（2026-11-17 批 2）
+  long_task_split_prompt: boolean; // 长任务（>2h）自动拆解轻提醒开关（2026-12-12）
   weather_city: string | null; // 排期天气对照城市（空 = 停用，Open-Meteo）
   // AI 个性化（2026-10-20）：风格四档 / 哲学预设 id 逗号串 / 自定义哲学文本
   ai_style: "balanced" | "concise" | "detailed" | "rigorous";
@@ -910,6 +911,7 @@ export function toFrontendSettings(s: ApiSettings): Settings {
     assistantChime: s.assistant_chime,
     onboardedAt: s.onboarded_at ?? null,
     meetingBufferEnabled: s.meeting_buffer_enabled,
+    longTaskSplitPrompt: s.long_task_split_prompt ?? true,
     weatherCity: s.weather_city ?? null,
     aiStyle: s.ai_style,
     aiPhilosophy: (s.ai_philosophy ?? "").split(",").filter(Boolean),
@@ -952,6 +954,8 @@ export function toSettingsPatch(patch: Partial<Settings>): Partial<ApiSettings> 
   if ("assistantChime" in patch) body.assistant_chime = patch.assistantChime;
   if ("meetingBufferEnabled" in patch)
     body.meeting_buffer_enabled = patch.meetingBufferEnabled;
+  if ("longTaskSplitPrompt" in patch)
+    body.long_task_split_prompt = patch.longTaskSplitPrompt;
   if ("weatherCity" in patch) body.weather_city = patch.weatherCity || null; // 空串=停用
   if ("aiStyle" in patch) body.ai_style = patch.aiStyle;
   // 哲学数组 → 逗号串；空数组 → null（清空全部）。"in patch" 判显式设置——否则

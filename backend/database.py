@@ -124,6 +124,7 @@ def _migrate_app_settings_columns(eng) -> None:
         "assistant_chime": "BOOLEAN DEFAULT 0 NOT NULL",  # 2026-11-04：助手消息轻提示音（通知分轨，默认关）
         "onboarded_at": "DATETIME",  # 2026-11-17：首启访谈完成时刻（老库回填）
         "meeting_buffer_enabled": "BOOLEAN DEFAULT 1 NOT NULL",  # 2026-11-17：会议缓冲块开关
+        "long_task_split_prompt": "BOOLEAN DEFAULT 1 NOT NULL",  # 2026-12-12：长任务自动拆解轻提醒开关
     }
     missing = [name for name in required if name not in cols]
     if not missing:

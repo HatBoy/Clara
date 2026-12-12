@@ -15,6 +15,7 @@
 
 import json
 import logging
+import math
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
@@ -119,6 +120,54 @@ def _normalize_items(
             {**only, "title": f"{base}·2"[:TITLE_MAX_LEN], "duration": half},
         ]
     return cleaned
+
+
+def _build_rule_fallback_items(
+    source_title: str,
+    total_mins: int,
+    *,
+    mode: str,
+    default_priority: int,
+) -> list[dict]:
+    """零 LLM 确定性均匀分块兜底：
+    - 长任务（>120m，非 finer 模式）严格按 60–90 分钟切 2–6 块（15m 步长）；
+    - 短任务或 finer 模式在 [30, 90] 分钟（15m 步长）内均匀切 2–6 块；
+    - 标题保留原标题精炼前缀 + 阶段序号，严格 ≤30 字。
+    """
+    effective = max(60, int(total_mins or 120))
+    if mode == "finer":
+        n = max(3, min(MAX_SPLIT_BLOCKS, round(effective / 45)))
+        min_unit, max_unit = MIN_BLOCK_MINS // BLOCK_STEP_MINS, MAX_BLOCK_MINS // BLOCK_STEP_MINS
+    elif effective >= 120:
+        min_n = max(MIN_SPLIT_BLOCKS, math.ceil(effective / MAX_BLOCK_MINS))
+        max_n = min(MAX_SPLIT_BLOCKS, max(MIN_SPLIT_BLOCKS, effective // 60))
+        target_n = round(effective / 75)
+        n = max(min(min_n, MAX_SPLIT_BLOCKS), min(max_n, target_n))
+        n = max(MIN_SPLIT_BLOCKS, min(MAX_SPLIT_BLOCKS, n))
+        min_unit, max_unit = 60 // BLOCK_STEP_MINS, MAX_BLOCK_MINS // BLOCK_STEP_MINS
+    else:
+        n = MIN_SPLIT_BLOCKS
+        min_unit, max_unit = MIN_BLOCK_MINS // BLOCK_STEP_MINS, MAX_BLOCK_MINS // BLOCK_STEP_MINS
+
+    raw_units = round(effective / BLOCK_STEP_MINS)
+    total_units = max(n * min_unit, min(n * max_unit, raw_units))
+    base_u, rem = divmod(total_units, n)
+    energy = "high" if default_priority == 1 else "medium"
+    clean_title = (source_title or "任务").strip() or "任务"
+
+    items: list[dict] = []
+    for idx in range(n):
+        dur = (base_u + (1 if idx < rem else 0)) * BLOCK_STEP_MINS
+        suffix = f"·阶段 {idx + 1}/{n}"
+        prefix = clean_title[: max(1, TITLE_MAX_LEN - len(suffix))]
+        items.append({
+            "title": f"{prefix}{suffix}"[:TITLE_MAX_LEN],
+            "duration": dur,
+            "priority": default_priority,
+            "energy": energy,
+            "notes": None,
+        })
+    return items
 
 
 @dataclass(frozen=True)
@@ -301,9 +350,10 @@ def create_split_proposal(
     *,
     mode: str = "auto",
     instruction: str | None = None,
+    allow_rule_fallback: bool = True,
     broadcast: bool = False,
 ) -> Proposal:
-    """对指定任务执行 AI 拆解与保序排期，生成 kind="split" 草案卡并落锚点消息。"""
+    """对指定任务执行 AI 拆解（或 AI 不可用时零 LLM 规则兜底）与保序排期，生成 kind="split" 草案卡并落锚点消息。"""
     task = tasks_svc.get_task(db, task_id)
     if task is None:
         raise KeyError(task_id)
@@ -314,11 +364,11 @@ def create_split_proposal(
     if task.recurrence_rule or task.parent_id is not None:
         raise ValueError("重复系列及其单次例外暂不支持直接拆解")
 
-    gate = check_ai(db)
-    if gate is not None:
+    s = get_settings(db)
+    gate = check_ai(db, settings=s)
+    if gate is not None and not allow_rule_fallback:
         raise TaskSplitUnavailableError(gate.message)
 
-    s = get_settings(db)
     inj = ai_data.injected_rules(db, settings=s)
     energy = stats.energy_peak_low(db)
     proj_name = None
@@ -328,58 +378,93 @@ def create_split_proposal(
             proj_name = proj.name
 
     orig_duration = tasks_svc._task_dur(task) or 120
-    subtasks_ctx = [
-        {"title": st.title, "done": bool(st.done)}
-        for st in getattr(task, "subtasks", None) or []
-    ]
-    user_payload: dict = {
-        "task": {
-            "title": task.title,
-            "duration_mins": orig_duration,
-            "start_time": task.start_time.isoformat(timespec="minutes") if task.start_time else None,
-            "end_time": task.end_time.isoformat(timespec="minutes") if task.end_time else None,
-            "priority": task.priority or 2,
-            "project": proj_name,
-            "notes": task.notes,
-            "subtasks": subtasks_ctx,
-        },
-        "memory_rules": clip_rules(inj.all),
-        "mode": mode,
-    }
-    if energy is not None:
-        user_payload["energy"] = energy
-    if instruction:
-        user_payload["instruction"] = instruction
+    default_priority = task.priority or 2
+    fallback_rule = False
+    fallback_reason: str | None = None
+    normalized: list[dict] = []
+    headline = ""
+    rationale = ""
 
-    try:
-        raw = llm_svc.call_llm(
-            [
-                {"role": "system", "content": TASK_SPLIT_PROMPT},
-                {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
-            ],
-            json_mode=True,
-            max_tokens=1000,
+    if gate is not None:
+        fallback_rule = True
+        fallback_reason = gate.reason
+        normalized = _build_rule_fallback_items(
+            task.title, orig_duration, mode=mode, default_priority=default_priority,
         )
-    except NoActiveModelError as exc:
-        raise TaskSplitUnavailableError("请先配置并激活大模型后再使用智能拆解") from exc
-    except Exception as exc:
-        logger.warning("[task_split] LLM 调用失败：%s", exc)
-        raise TaskSplitUnavailableError("任务拆解生成失败，请稍后重试") from exc
+        headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
+        rationale = "当前未开启 AI 或未激活模型，已按 60–90 分钟规则均匀切块并留 15 分钟缓冲排期；配置模型后可按内容语义智能拆解。"
+    else:
+        subtasks_ctx = [
+            {"title": st.title, "done": bool(st.done)}
+            for st in getattr(task, "subtasks", None) or []
+        ]
+        user_payload: dict = {
+            "task": {
+                "title": task.title,
+                "duration_mins": orig_duration,
+                "start_time": task.start_time.isoformat(timespec="minutes") if task.start_time else None,
+                "end_time": task.end_time.isoformat(timespec="minutes") if task.end_time else None,
+                "priority": default_priority,
+                "project": proj_name,
+                "notes": task.notes,
+                "subtasks": subtasks_ctx,
+            },
+            "memory_rules": clip_rules(inj.all),
+            "mode": mode,
+        }
+        if energy is not None:
+            user_payload["energy"] = energy
+        if instruction:
+            user_payload["instruction"] = instruction
 
-    parsed = loads_obj(raw)
-    if not isinstance(parsed, dict):
-        raise TaskSplitUnavailableError("任务拆解输出解析失败，请稍后重试")
+        llm_err_msg: str | None = None
+        llm_err_reason = "llm_error"
+        raw: str | None = None
+        try:
+            raw = llm_svc.call_llm(
+                [
+                    {"role": "system", "content": TASK_SPLIT_PROMPT},
+                    {"role": "user", "content": json.dumps(user_payload, ensure_ascii=False)},
+                ],
+                json_mode=True,
+                max_tokens=1000,
+            )
+        except NoActiveModelError:
+            llm_err_msg = "请先配置并激活大模型后再使用智能拆解"
+            llm_err_reason = "no_model"
+        except Exception as exc:
+            logger.warning("[task_split] LLM 调用失败：%s", exc)
+            llm_err_msg = "任务拆解生成失败，请稍后重试"
 
-    normalized = _normalize_items(
-        parsed.get("items"),
-        source_title=task.title,
-        default_priority=task.priority or 2,
-    )
-    if not normalized:
-        raise TaskSplitUnavailableError("未能生成有效的拆解步骤，请稍后重试")
+        if raw is not None:
+            parsed = loads_obj(raw)
+            if isinstance(parsed, dict):
+                normalized = _normalize_items(
+                    parsed.get("items"),
+                    source_title=task.title,
+                    default_priority=default_priority,
+                )
+                if normalized:
+                    headline = (
+                        str(parsed.get("headline") or "").strip()[:TITLE_MAX_LEN]
+                        or f"将「{task.title}」拆为 {len(normalized)} 步"[:TITLE_MAX_LEN]
+                    )
+                    rationale = str(parsed.get("rationale") or "").strip()[:120]
+                else:
+                    llm_err_msg = "未能生成有效的拆解步骤，请稍后重试"
+            else:
+                llm_err_msg = "任务拆解输出解析失败，请稍后重试"
 
-    headline = str(parsed.get("headline") or "").strip()[:30] or f"将「{task.title}」拆为 {len(normalized)} 步"[:30]
-    rationale = str(parsed.get("rationale") or "").strip()[:120]
+        if not normalized:
+            if not allow_rule_fallback:
+                raise TaskSplitUnavailableError(llm_err_msg or "任务拆解生成失败，请稍后重试")
+            fallback_rule = True
+            fallback_reason = llm_err_reason
+            normalized = _build_rule_fallback_items(
+                task.title, orig_duration, mode=mode, default_priority=default_priority,
+            )
+            headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
+            rationale = "智能拆解暂不可用，已按规则均匀切块排期；配置可用模型后可按内容语义智能拆解。"
 
     now = datetime.now().replace(second=0, microsecond=0)
     # 关键：找槽前精确排除原大任务自身占用的忙碌区间
@@ -430,6 +515,8 @@ def create_split_proposal(
         "source_fingerprint": task.source_fingerprint,
         "source_evidence": task.source_evidence,
         "mode": mode,
+        "fallback_rule": fallback_rule,
+        "fallback_reason": fallback_reason,
         "headline": headline,
         "rationale": rationale,
         "items": scheduled_items,
@@ -439,11 +526,16 @@ def create_split_proposal(
     proposal = ai_data.create_proposal(db, kind="split", payload=payload)
     scheduled_n = sum(1 for it in scheduled_items if it["start"])
     unscheduled_n = len(scheduled_items) - scheduled_n
-    summary = f"已为「{task.title}」生成 {len(scheduled_items)} 个拆解任务块"
+    if fallback_rule:
+        summary = f"已按规则将「{task.title}」均分为 {len(scheduled_items)} 个拆解任务块"
+    else:
+        summary = f"已为「{task.title}」生成 {len(scheduled_items)} 个拆解任务块"
     if unscheduled_n:
         summary += f"（{scheduled_n} 块已排期，{unscheduled_n} 块暂无空档可手选时间或暂入收件箱）"
     else:
         summary += "并完成保序排期，采纳后将替代原任务。"
+    if fallback_rule:
+        summary += "（配置并开启大模型后可按内容语义智能拆解）"
     ai_data.append_message(db, role="assistant", content=summary, proposal_id=proposal.id)
     if broadcast:
         workflows.broadcast({
