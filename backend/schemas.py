@@ -287,7 +287,6 @@ class TaskSplitIn(BaseModel):
 
     mode: SplitMode = "auto"
     instruction: str | None = Field(default=None, max_length=500)
-    allow_rule_fallback: bool = False
 # 收件箱单卡按钮 POST /api/tasks/{id}/auto-schedule（单 TaskOut，纯规则直落；
 # 同日决策：批量「安排全部」按钮退役，多任务批量排期全走对话草案卡）。
 # ---- 应用设置（单行资源 /api/settings）----

@@ -48,6 +48,7 @@ import {
   type Task,
 } from "../data/tasks";
 import {
+  errDetail,
   fetchDayOverload,
   fetchEnergyProfile,
   getJson,
@@ -783,9 +784,13 @@ function ScheduleCanvas({
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
   const [highlightedGhostKey, setHighlightedGhostKey] = useState<string | null>(null);
   const highlightTimerRef = useRef<number | null>(null);
+  const pendingScrollHourRef = useRef<number | null>(null);
   const viewedDateRef = useRef(viewedDate);
   // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供挂载一次的跳转订阅闭包读取当前查看日
   viewedDateRef.current = viewedDate;
+  const viewModeRef = useRef(viewMode);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供跳转回调判断是否正从月视图切日视图
+  viewModeRef.current = viewMode;
   useEffect(
     () => () => {
       if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
@@ -1897,11 +1902,21 @@ function ScheduleCanvas({
         if (Number.isNaN(dt.getTime())) return;
         const targetDay = epochDayOf(dt);
         const curDay = epochDayOf(viewedDateRef.current);
-        if (!opts?.onlyIfDifferentDay || targetDay !== curDay) {
+        const targetHour = dt.getHours() + dt.getMinutes() / 60;
+        const needSwitch =
+          viewModeRef.current === "month" ||
+          !opts?.onlyIfDifferentDay ||
+          targetDay !== curDay;
+        if (needSwitch) {
           setViewedDate(dt);
           setViewMode("day");
         }
-        scrollToHour(dt.getHours() + dt.getMinutes() / 60);
+        if (viewModeRef.current === "month") {
+          // 月视图无小时时间轴，等切回日视图挂载完成后再执行滚动
+          pendingScrollHourRef.current = targetHour;
+        } else {
+          scrollToHour(targetHour);
+        }
         if (opts?.taskId || opts?.ghostTitle) {
           if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
           setHighlightedTaskId(opts.taskId ?? null);
@@ -1919,6 +1934,14 @@ function ScheduleCanvas({
     ];
     return () => offs.forEach((off) => off());
   }, [viewMode, scrollToHour]);
+
+  // 消费月视图跳转后待滚时刻（待日视图时间轴容器挂载后执行）
+  useEffect(() => {
+    if (viewMode !== "day" || pendingScrollHourRef.current === null) return;
+    const hour = pendingScrollHourRef.current;
+    pendingScrollHourRef.current = null;
+    requestAnimationFrame(() => scrollToHour(hour));
+  }, [viewMode, viewedDate, scrollToHour]);
 
   // 日程卡片渲染（日/周/月视图共用）：重叠日程经泳道算法分列并排（按事件区宽度平分 + 2px 列缝），
   // 3 列起进入窄卡降级（隐藏项目 pill；周视图列窄恒降级），已过降淡；可拖动调整时间。
@@ -3732,7 +3755,7 @@ function ScheduleCanvas({
                 <Inbox size={14} strokeWidth={2} />
               </button>
             )}
-            {!detailTask.done && !detailTask.recurrence && onSplitTask && (
+            {!detailTask.done && !detailTask.recurrence && !detailTask.isException && onSplitTask && (
               <button
                 type="button"
                 className="inbox-todo-icon"
@@ -3745,14 +3768,9 @@ function ScheduleCanvas({
                   setSplitError(null);
                   void onSplitTask(detailTask.id)
                     .then(() => setDetail(null))
-                    .catch((e) => {
-                      const d = (e as { detail?: unknown } | null)?.detail;
-                      setSplitError(
-                        typeof d === "string" && d
-                          ? d
-                          : "任务拆解失败，请稍后重试",
-                      );
-                    })
+                    .catch((e) =>
+                      setSplitError(errDetail(e, "任务拆解失败，请稍后重试")),
+                    )
                     .finally(() => setSplitting(false));
                 }}
               >

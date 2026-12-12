@@ -110,6 +110,27 @@ export const toNaiveLocalISO = (d: Date) =>
 export const epochDayOf = (d: Date) => Math.round(dayStartMs(d) / 86_400_000);
 export const dayStartOf = (day: number) => new Date(1970, 0, 1 + day);
 
+/** 相对今天格式化日期：今天 / 明天 / 后天 / 昨天 / MM-DD（CopilotPanel 与 App 反馈条共源） */
+export function formatRelativeDay(
+  dateOrIso: Date | string,
+  todayEpoch = epochDayOf(new Date()),
+): string {
+  const d = typeof dateOrIso === "string" ? new Date(dateOrIso) : dateOrIso;
+  if (Number.isNaN(d.getTime())) return "";
+  const diff = epochDayOf(d) - todayEpoch;
+  if (diff === 0) return "今天";
+  if (diff === 1) return "明天";
+  if (diff === 2) return "后天";
+  if (diff === -1) return "昨天";
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+/** 读取后端错误响应的 detail 文案（InboxPanel / ScheduleCanvas 等写回失败提示共源） */
+export function errDetail(e: unknown, fallback: string): string {
+  const d = (e as { detail?: unknown } | null)?.detail;
+  return typeof d === "string" && d ? d : fallback;
+}
+
 /**
  * 拉任务，三种口径（对应后端 GET /api/tasks 的互斥分支）：
  * - unscheduled: true → 只拉未排期待办（忽略 start/end）

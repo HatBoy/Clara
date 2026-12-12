@@ -49,6 +49,7 @@ import {
   fetchSettings,
   fetchSyncConfig,
   fetchTasks,
+  formatRelativeDay,
   icebreakTask,
   applyUndo,
   fetchUndoState,
@@ -506,7 +507,7 @@ function App() {
         notifyPeer("main", { kind: "reload" });
       }
       const s = settingsRef.current;
-      if (ev.type !== "chat_sync" && s.assistantChime && s.sound !== "off")
+      if (ev.type !== "chat_sync" && ev.type !== "split" && s.assistantChime && s.sound !== "off")
         playSound(s.sound);
     };
     return () => es.close();
@@ -1150,18 +1151,13 @@ function App() {
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
           const inboxN = accepted.length - scheduled.length;
           const todayEpoch = epochDayOf(new Date());
-          const fmtDay = (iso: string) => {
-            const d = new Date(iso);
-            const diff = epochDayOf(d) - todayEpoch;
-            if (diff === 0) return "今天";
-            if (diff === 1) return "明天";
-            if (diff === 2) return "后天";
-            return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-          };
           let spanPart = "";
           if (scheduled.length > 0) {
-            const firstDay = fmtDay(scheduled[0].start_time);
-            const lastDay = fmtDay(scheduled[scheduled.length - 1].start_time);
+            const firstDay = formatRelativeDay(scheduled[0].start_time, todayEpoch);
+            const lastDay = formatRelativeDay(
+              scheduled[scheduled.length - 1].start_time,
+              todayEpoch,
+            );
             spanPart = firstDay === lastDay ? firstDay : `${firstDay} – ${lastDay}`;
           }
           const detailParts = [spanPart, inboxN > 0 ? `含 ${inboxN} 块暂入收件箱` : ""].filter(

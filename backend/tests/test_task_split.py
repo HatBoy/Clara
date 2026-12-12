@@ -652,3 +652,58 @@ def test_split_single_step_undo_restores_source_subtasks_reminders_and_deletes_b
         assert len(rems) == 1
 
 
+def test_split_rejects_recurring_materialized_exception(client):
+    """重复系列活体例外（parent_id 非空）禁止直接拆解，防止污染重复系列墓碑语义。"""
+    _activate_model()
+    with TestingSessionLocal() as db:
+        series = tasks.create_task(db, TaskCreate(
+            title="每周评审",
+            start_time=_day_at(1, 10, 0),
+            end_time=_day_at(1, 13, 0),
+            recurrence_rule="FREQ=WEEKLY;BYDAY=MO",
+        ))
+        exc = Task(
+            title="每周评审（调期）",
+            start_time=_day_at(2, 10, 0),
+            end_time=_day_at(2, 13, 0),
+            duration_mins=180,
+            parent_id=series.id,
+            original_time=_day_at(1, 10, 0),
+        )
+        db.add(exc)
+        db.commit()
+        exc_id = exc.id
+    assert client.post(f"/api/tasks/{exc_id}/split", json={}).status_code == 422
+
+
+def test_split_incremental_accept_merges_single_undo_and_marks_reminders_dirty(client, monkeypatch):
+    """分两次调用 /decide 逐步采纳同张 split 卡：提醒清理标脏同步表，且单步撤销仍删光全部新建块并恢复原任务。"""
+    tid, _proj_id, prop = _seed_split_scenario(client, monkeypatch)
+    stable = prop["item_ids"]
+    sync_engine._dirty_tables.clear()
+
+    r1 = client.post(f"/api/ai/proposals/{prop['id']}/decide", json={
+        "items": [{"item_id": stable[0], "action": "accept"}],
+    })
+    assert r1.status_code == 200, r1.text
+    assert "reminders" in sync_engine._dirty_tables
+
+    r2 = client.post(f"/api/ai/proposals/{prop['id']}/decide", json={
+        "items": [
+            {"item_id": stable[1], "action": "accept"},
+            {"item_id": stable[2], "action": "accept"},
+        ],
+    })
+    assert r2.status_code == 200, r2.text
+    created_ids = [r1.json()["receipts"][0]["task_id"]] + [
+        r["task_id"] for r in r2.json()["receipts"]
+    ]
+    assert len(created_ids) == 3
+
+    assert client.post("/api/undo").status_code == 200
+    for cid in created_ids:
+        assert client.get(f"/api/tasks/{cid}").status_code == 404
+    assert client.get(f"/api/tasks/{tid}").status_code == 200
+
+
+

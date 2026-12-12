@@ -22,7 +22,7 @@ import {
   type InboxItem,
   type SplitPlanItem,
 } from "../lib/ai";
-import { epochDayOf, fetchModels, type ApiTask } from "../lib/api";
+import { epochDayOf, fetchModels, formatRelativeDay, type ApiTask } from "../lib/api";
 import { onShortcutCmd } from "../lib/shortcuts";
 import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
 // 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
@@ -335,8 +335,6 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                 : ""}
               {typeof payload.source_start === "string" && payload.source_start
                 ? ` · 原定 ${fmtDraftItem({
-                    task_id: null,
-                    title: "",
                     start: payload.source_start,
                     duration: typeof payload.source_duration === "number" ? payload.source_duration : 0,
                   })}`
@@ -360,12 +358,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                     >
                       <span className="copilot-proposal-item-title">{item.title}</span>
                       <span className="copilot-proposal-item-meta">
-                        {fmtDraftItem({
-                          task_id: null,
-                          title: item.title,
-                          start: item.start!,
-                          duration: item.duration,
-                        })}
+                        {fmtDraftItem({ start: item.start!, duration: item.duration })}
                       </span>
                     </button>
                   ) : (
@@ -373,12 +366,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                       <span className="copilot-proposal-item-title">{item.title}</span>
                       {hasSlot ? (
                         <span className="copilot-proposal-item-meta">
-                          {fmtDraftItem({
-                            task_id: null,
-                            title: item.title,
-                            start: item.start!,
-                            duration: item.duration,
-                          })}
+                          {fmtDraftItem({ start: item.start!, duration: item.duration })}
                         </span>
                       ) : (
                         <span className="copilot-split-unscheduled">
@@ -386,7 +374,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                           {pending && (
                             <button
                               type="button"
-                              className="copilot-split-pick-btn"
+                              className="copilot-prop-btn ghost copilot-split-micro-btn"
                               onClick={() => openEdit(i)}
                             >
                               选时间
@@ -456,7 +444,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                   {proposal.kind === "split" && d.start && (
                     <button
                       type="button"
-                      className="copilot-split-clear-when"
+                      className="copilot-prop-btn ghost copilot-split-micro-btn"
                       title="清空排期时间，采纳后暂入收件箱"
                       onClick={() =>
                         setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: "" } : p)))
@@ -825,30 +813,22 @@ function fmtPrepWhen(start: string) {
   return `${md} ${hhmm}`;
 }
 
-// draft 条目 → "今天/明天/后天/MM-DD HH:MM–[次日]HH:MM"（start 为 naive 本地 ISO，按本地解析同 toFrontendTask 口径）
-function fmtDraftItem(item: DraftPlanItem) {
+// draft / split 条目 → "今天/明天/后天/MM-DD HH:MM–[次日]HH:MM"（start 为 naive 本地 ISO）
+function fmtDraftItem(item: { start: string; duration?: number | null }) {
   const s = new Date(item.start);
   if (Number.isNaN(s.getTime())) {
     return item.duration ? `${item.duration} 分钟` : "";
   }
   const todayEpoch = epochDayOf(new Date());
   const pad = (n: number) => String(n).padStart(2, "0");
-  const fmtDay = (d: Date) => {
-    const diff = epochDayOf(d) - todayEpoch;
-    if (diff === 0) return "今天";
-    if (diff === 1) return "明天";
-    if (diff === 2) return "后天";
-    if (diff === -1) return "昨天";
-    return `${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-  };
-  const startDay = fmtDay(s);
+  const startDay = formatRelativeDay(s, todayEpoch);
   const startStr = `${pad(s.getHours())}:${pad(s.getMinutes())}`;
   const mins = typeof item.duration === "number" && item.duration > 0 ? item.duration : 0;
   if (!mins) return `${startDay} ${startStr}`;
   const e = new Date(s.getTime() + mins * 60_000);
   const endStr = `${pad(e.getHours())}:${pad(e.getMinutes())}`;
   return epochDayOf(e) !== epochDayOf(s)
-    ? `${startDay} ${startStr}–${fmtDay(e)} ${endStr}`
+    ? `${startDay} ${startStr}–${formatRelativeDay(e, todayEpoch)} ${endStr}`
     : `${startDay} ${startStr}–${endStr}`;
 }
 

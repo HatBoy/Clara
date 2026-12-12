@@ -38,7 +38,7 @@ import {
   durationText,
 } from "../data/tasks";
 import { TODO_MIME } from "../lib/dnd";
-import { fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
+import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
@@ -94,13 +94,6 @@ const scheduledPickValue = (t: ScheduledTask) => {
   d.setDate(d.getDate() + t.dateOffset);
   const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   return `${iso}T${fmtTime(t.start)}`;
-};
-
-// 错误对象上的后端 detail 文案（api.ts request 失败时挂载）——可直显优先（引擎
-// 422「未来 7 天没有可用空档」等），拿不到回落 fallback
-const errDetail = (e: unknown, fallback: string) => {
-  const d = (e as { detail?: unknown } | null)?.detail;
-  return typeof d === "string" && d ? d : fallback;
 };
 
 // 收件箱/项目两页共用的任务清单面板：
@@ -890,9 +883,9 @@ function InboxPanel({
                       />
                     </button>
                   )}
-                  {/* 手动任务拆解（ADR-0002）：未完成单次任务均可一键发起 AI 拆解，
+                  {/* 手动任务拆解（ADR-0002）：未完成非重复/非例外单次任务均可一键发起 AI 拆解，
                       触发后展开右栏日程助手并渲染画布幽灵预览 */}
-                  {!todo.done && !todo.recurrence && onSplitTask && (
+                  {!todo.done && !todo.recurrence && !todo.isException && onSplitTask && (
                     <button
                       type="button"
                       className="inbox-todo-icon"

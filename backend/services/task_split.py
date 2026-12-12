@@ -15,6 +15,7 @@
 
 import json
 import logging
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
 from sqlalchemy import select
@@ -120,24 +121,31 @@ def _normalize_items(
     return cleaned
 
 
+@dataclass(frozen=True)
+class _SplitScheduleEnv:
+    """拆解排期引擎共享环境参数（收敛排期边界/预算/避让窗/精力配置）。"""
+
+    busy: list[tuple[datetime, datetime]]
+    day_start_min: int
+    day_end_min: int
+    lunch: tuple[int, int] | None
+    day_budget: int | None
+    avoid_windows: list[dict]
+    energy: dict | None
+    day_high_count: dict[date, int] | None
+    max_high_per_day: int | None
+    mode: str
+    now: datetime
+
+
 def _schedule_split_items(
     items: list[dict],
     *,
     source_task: Task,
-    busy: list[tuple[datetime, datetime]],
-    day_start_min: int,
-    day_end_min: int,
-    lunch: tuple[int, int] | None,
-    day_budget: int | None,
-    avoid_windows: list[dict],
-    energy: dict | None,
-    day_high_count: dict[date, int] | None,
-    max_high_per_day: int | None,
-    mode: str,
-    now: datetime,
+    env: _SplitScheduleEnv,
 ) -> list[dict]:
     """按步骤顺序为拆解块分配槽位，严守顺序硬约束、同日 ≥15m 缓冲与 7 天窗口边界。"""
-    now = now.replace(second=0, microsecond=0)
+    now = env.now.replace(second=0, microsecond=0)
     # 已排期且位于未来（或今日尚未开始）的原任务：首块优先承接原计划启动时刻
     inherit_start = (
         source_task.start_time is not None
@@ -149,14 +157,14 @@ def _schedule_split_items(
         first_from.date() + timedelta(days=i) for i in range(SLOT_MAX_DAYS + 1)
     }
 
-    busy_acc = list(busy)
-    day_load = day_busy_minutes(busy) if day_budget is not None else None
-    high_counts = dict(day_high_count) if day_high_count is not None else None
+    busy_acc = list(env.busy)
+    day_load = day_busy_minutes(env.busy) if env.day_budget is not None else None
+    high_counts = dict(env.day_high_count) if env.day_high_count is not None else None
     split_day_count: dict[date, int] = {}
     split_day_mins: dict[date, int] = {}
 
-    peak_hour = ((energy or {}).get("peak") or {}).get("hour")
-    low_hour = ((energy or {}).get("low") or {}).get("hour")
+    peak_hour = ((env.energy or {}).get("peak") or {}).get("hour")
+    low_hour = ((env.energy or {}).get("low") or {}).get("hour")
 
     prev_end: datetime | None = None
     tail_unscheduled = False
@@ -194,8 +202,8 @@ def _schedule_split_items(
             elif item_energy == "low":
                 if isinstance(low_hour, int):
                     anchors = [low_hour * 60]
-                elif lunch is not None:
-                    anchors = [lunch[1]]
+                elif env.lunch is not None:
+                    anchors = [env.lunch[1]]
 
         morning = title_morning_only(item["title"])
         valid_dates = {d for d in horizon_dates if d >= not_before.date()}
@@ -207,18 +215,18 @@ def _schedule_split_items(
                 search_from,
                 dur,
                 busy_acc,
-                day_start_min=day_start_min,
-                day_end_min=day_end_min,
-                lunch=lunch,
+                day_start_min=env.day_start_min,
+                day_end_min=env.day_end_min,
+                lunch=env.lunch,
                 morning_only=morning,
                 same_clock_first=False,
                 day_load=day_load,
-                day_budget=day_budget,
+                day_budget=env.day_budget,
                 allowed_dates=allowed,
                 anchor_mins=anchors,
-                avoid_windows=avoid_windows,
+                avoid_windows=env.avoid_windows,
                 day_high_count=high_counts if is_high else None,
-                max_high_per_day=max_high_per_day if is_high else None,
+                max_high_per_day=env.max_high_per_day if is_high else None,
                 k=1,
             )
             return cands[0] if cands else None
@@ -226,9 +234,9 @@ def _schedule_split_items(
         slot: datetime | None = None
         # 智能跨日分散：default/spread_days 当同日已排足够拆解块时优先顺延次日，无后续槽则回落当日
         prefer_next_day = False
-        if idx > 0 and prev_end is not None and mode != "compact_today":
+        if idx > 0 and prev_end is not None and env.mode != "compact_today":
             prev_day = prev_end.date()
-            if mode == "spread_days":
+            if env.mode == "spread_days":
                 prefer_next_day = split_day_count.get(prev_day, 0) >= 1
             else:
                 prefer_next_day = (
@@ -242,7 +250,7 @@ def _schedule_split_items(
             if next_dates:
                 next_start = datetime(
                     next_day.year, next_day.month, next_day.day
-                ) + timedelta(minutes=day_start_min)
+                ) + timedelta(minutes=env.day_start_min)
                 slot = _pick(max(next_start, not_before), next_dates)
 
         if slot is None:
@@ -293,6 +301,7 @@ def create_split_proposal(
     *,
     mode: str = "auto",
     instruction: str | None = None,
+    broadcast: bool = False,
 ) -> Proposal:
     """对指定任务执行 AI 拆解与保序排期，生成 kind="split" 草案卡并落锚点消息。"""
     task = tasks_svc.get_task(db, task_id)
@@ -302,8 +311,8 @@ def create_split_proposal(
         raise TaskSplitConflictError("已完成任务无法拆解")
     if task.replaced_by_split_at is not None:
         raise TaskSplitConflictError("该任务已被拆解替换")
-    if task.recurrence_rule:
-        raise ValueError("重复系列任务暂不支持直接拆解")
+    if task.recurrence_rule or task.parent_id is not None:
+        raise ValueError("重复系列及其单次例外暂不支持直接拆解")
 
     gate = check_ai(db)
     if gate is not None:
@@ -388,9 +397,7 @@ def create_split_proposal(
         else None
     )
 
-    scheduled_items = _schedule_split_items(
-        normalized,
-        source_task=task,
+    env = _SplitScheduleEnv(
         busy=busy,
         day_start_min=s.calendar_start_min,
         day_end_min=s.calendar_end_min,
@@ -402,6 +409,11 @@ def create_split_proposal(
         max_high_per_day=3 if mit3 else None,
         mode=mode,
         now=now,
+    )
+    scheduled_items = _schedule_split_items(
+        normalized,
+        source_task=task,
+        env=env,
     )
 
     payload = {
@@ -418,7 +430,6 @@ def create_split_proposal(
         "source_fingerprint": task.source_fingerprint,
         "source_evidence": task.source_evidence,
         "mode": mode,
-        "fallback_rule": False,
         "headline": headline,
         "rationale": rationale,
         "items": scheduled_items,
@@ -434,11 +445,12 @@ def create_split_proposal(
     else:
         summary += "并完成保序排期，采纳后将替代原任务。"
     ai_data.append_message(db, role="assistant", content=summary, proposal_id=proposal.id)
-    workflows.broadcast({
-        "type": "split",
-        "proposal_id": proposal.id,
-        "headline": headline,
-    })
+    if broadcast:
+        workflows.broadcast({
+            "type": "split",
+            "proposal_id": proposal.id,
+            "headline": headline,
+        })
     logger.info(
         "[task_split] 任务 %s「%s」已生成拆解草案 %s（%d 块，%d 块已排期）",
         task.id, task.title, proposal.id, len(scheduled_items), scheduled_n,

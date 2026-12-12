@@ -595,7 +595,7 @@
   gap: 2px;
   padding: 6px 8px;
   border-radius: 8px;
-  background: var(--accent-tint);
+  background: var(--accent-softer);
   border: 1px dashed var(--accent-border);
 }
 
@@ -635,12 +635,10 @@
 }
 
 .copilot-split-item-btn:hover {
-  background: var(--accent-tint);
+  background: var(--accent-softer);
 }
 
-.copilot-split-item-btn:focus-visible,
-.copilot-split-pick-btn:focus-visible,
-.copilot-split-clear-when:focus-visible {
+.copilot-split-item-btn:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
@@ -658,28 +656,13 @@
   gap: 6px;
   flex-shrink: 0;
   font-size: 11px;
-  color: var(--warning, #d97706);
+  color: var(--orange);
 }
 
-.copilot-split-pick-btn,
-.copilot-split-clear-when {
-  padding: 1px 6px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--glass-card);
-  color: var(--accent-deep);
-  font-family: inherit;
+.copilot-split-micro-btn {
+  height: 22px;
+  padding: 0 7px;
   font-size: 11px;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    border-color 0.15s;
-}
-
-.copilot-split-pick-btn:hover,
-.copilot-split-clear-when:hover {
-  background: var(--accent-tint);
-  border-color: var(--accent-border);
 }
 
 .copilot-split-item-note {

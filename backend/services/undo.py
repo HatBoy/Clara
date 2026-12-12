@@ -129,12 +129,25 @@ def capture_project(entry: dict, db: Session, project_id: str) -> None:
 
 
 def note_created_task(task_id: str | None) -> None:
-    """记录本次操作新建的行（模式话例外 / 系列拆分新主行）。"""
+    """记录本次操作新建的行（模式话例外 / 系列拆分新主行 / 拆解任务块）。"""
     entry = getattr(_local, "entry", None)
     if entry is None or not task_id:
         return
     if task_id not in entry["created_task_ids"]:
         entry["created_task_ids"].append(task_id)
+
+
+def attach_created_tasks(kind: str, task_ids: list[str]) -> None:
+    """将同一次拆解卡分批采纳后续创建的新任务 ID 并入栈顶同 kind 的撤销快照。"""
+    if not task_ids:
+        return
+    with _lock:
+        if not _stack or _stack[-1]["kind"] != kind:
+            return
+        created = _stack[-1]["created_task_ids"]
+        for tid in task_ids:
+            if tid and tid not in created:
+                created.append(tid)
 
 
 def note_event(event_id: str | None) -> None:
