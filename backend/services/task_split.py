@@ -380,20 +380,12 @@ def create_split_proposal(
     orig_duration = tasks_svc._task_dur(task) or 120
     default_priority = task.priority or 2
     fallback_rule = False
-    fallback_reason: str | None = None
     normalized: list[dict] = []
     headline = ""
     rationale = ""
+    unavailable_msg: str | None = gate.message if gate is not None else None
 
-    if gate is not None:
-        fallback_rule = True
-        fallback_reason = gate.reason
-        normalized = _build_rule_fallback_items(
-            task.title, orig_duration, mode=mode, default_priority=default_priority,
-        )
-        headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
-        rationale = "当前未开启 AI 或未激活模型，已按 60–90 分钟规则均匀切块并留 15 分钟缓冲排期；配置模型后可按内容语义智能拆解。"
-    else:
+    if gate is None:
         subtasks_ctx = [
             {"title": st.title, "done": bool(st.done)}
             for st in getattr(task, "subtasks", None) or []
@@ -417,8 +409,6 @@ def create_split_proposal(
         if instruction:
             user_payload["instruction"] = instruction
 
-        llm_err_msg: str | None = None
-        llm_err_reason = "llm_error"
         raw: str | None = None
         try:
             raw = llm_svc.call_llm(
@@ -430,11 +420,10 @@ def create_split_proposal(
                 max_tokens=1000,
             )
         except NoActiveModelError:
-            llm_err_msg = "请先配置并激活大模型后再使用智能拆解"
-            llm_err_reason = "no_model"
+            unavailable_msg = "请先配置并激活大模型后再使用智能拆解"
         except Exception as exc:
             logger.warning("[task_split] LLM 调用失败：%s", exc)
-            llm_err_msg = "任务拆解生成失败，请稍后重试"
+            unavailable_msg = "任务拆解生成失败，请稍后重试"
 
         if raw is not None:
             parsed = loads_obj(raw)
@@ -451,20 +440,23 @@ def create_split_proposal(
                     )
                     rationale = str(parsed.get("rationale") or "").strip()[:120]
                 else:
-                    llm_err_msg = "未能生成有效的拆解步骤，请稍后重试"
+                    unavailable_msg = "未能生成有效的拆解步骤，请稍后重试"
             else:
-                llm_err_msg = "任务拆解输出解析失败，请稍后重试"
+                unavailable_msg = "任务拆解输出解析失败，请稍后重试"
 
-        if not normalized:
-            if not allow_rule_fallback:
-                raise TaskSplitUnavailableError(llm_err_msg or "任务拆解生成失败，请稍后重试")
-            fallback_rule = True
-            fallback_reason = llm_err_reason
-            normalized = _build_rule_fallback_items(
-                task.title, orig_duration, mode=mode, default_priority=default_priority,
-            )
-            headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
-            rationale = "智能拆解暂不可用，已按规则均匀切块排期；配置可用模型后可按内容语义智能拆解。"
+    if not normalized:
+        if not allow_rule_fallback:
+            raise TaskSplitUnavailableError(unavailable_msg or "任务拆解生成失败，请稍后重试")
+        fallback_rule = True
+        normalized = _build_rule_fallback_items(
+            task.title, orig_duration, mode=mode, default_priority=default_priority,
+        )
+        headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
+        rationale = (
+            "当前未开启 AI 或未激活模型，已按 60–90 分钟规则均匀切块并留 15 分钟缓冲排期；配置模型后可按内容语义智能拆解。"
+            if gate is not None
+            else "智能拆解暂不可用，已按规则均匀切块排期；配置可用模型后可按内容语义智能拆解。"
+        )
 
     now = datetime.now().replace(second=0, microsecond=0)
     # 关键：找槽前精确排除原大任务自身占用的忙碌区间
@@ -516,7 +508,6 @@ def create_split_proposal(
         "source_evidence": task.source_evidence,
         "mode": mode,
         "fallback_rule": fallback_rule,
-        "fallback_reason": fallback_reason,
         "headline": headline,
         "rationale": rationale,
         "items": scheduled_items,

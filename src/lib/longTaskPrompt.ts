@@ -138,32 +138,20 @@ export function recordTaskIgnored(
   kind: "reject" | "timeout",
   now = Date.now(),
 ): LongTaskPromptMemory {
-  const nextDismissed: Record<string, { duration: number; at: number }> = {
+  let dismissed: Record<string, { duration: number; at: number }> = {
     ...memory.dismissed,
     [taskId]: { duration: durationMins, at: now },
   };
-  const entries = Object.entries(nextDismissed);
+  const entries = Object.entries(dismissed);
   if (entries.length > MAX_DISMISSED_ENTRIES) {
     entries.sort((a, b) => b[1].at - a[1].at);
-    const trimmed: Record<string, { duration: number; at: number }> = {};
-    for (const [k, v] of entries.slice(0, MAX_DISMISSED_ENTRIES)) {
-      trimmed[k] = v;
-    }
-    return {
-      dismissed: trimmed,
-      rejectedTaskIds:
-        kind === "reject" && !memory.rejectedTaskIds.includes(taskId)
-          ? [...memory.rejectedTaskIds, taskId]
-          : [...memory.rejectedTaskIds],
-    };
+    dismissed = Object.fromEntries(entries.slice(0, MAX_DISMISSED_ENTRIES));
   }
-  return {
-    dismissed: nextDismissed,
-    rejectedTaskIds:
-      kind === "reject" && !memory.rejectedTaskIds.includes(taskId)
-        ? [...memory.rejectedTaskIds, taskId]
-        : [...memory.rejectedTaskIds],
-  };
+  const rejectedTaskIds =
+    kind === "reject" && !memory.rejectedTaskIds.includes(taskId)
+      ? [...memory.rejectedTaskIds, taskId]
+      : [...memory.rejectedTaskIds];
+  return { dismissed, rejectedTaskIds };
 }
 
 /** 点击「帮我拆解」：清零跨任务连续拒绝计数，并移除该任务的忽略记录。 */
@@ -179,6 +167,13 @@ export function recordSplitAccepted(
   };
 }
 
+/** 点击「暂停自动提醒」：清零跨任务连续拒绝计数，便于后续重开后重新累计。 */
+export function recordPromptMuted(
+  memory: LongTaskPromptMemory,
+): LongTaskPromptMemory {
+  return { ...memory, rejectedTaskIds: [] };
+}
+
 /** 是否已达到跨不同长任务连续 3 次拒绝阈值，应在胶囊顺带展示「暂停自动提醒」。 */
 export function shouldOfferMute(memory: LongTaskPromptMemory): boolean {
   return memory.rejectedTaskIds.length >= MUTE_OFFER_THRESHOLD;
@@ -186,7 +181,6 @@ export function shouldOfferMute(memory: LongTaskPromptMemory): boolean {
 
 /** 长任务耗时友好文案（如 150 → "2.5 小时"，180 → "3 小时"，135 → "2 小时 15 分钟"）。 */
 export function formatLongDuration(mins: number): string {
-  if (mins % 60 === 0) return `${mins / 60} 小时`;
   if (mins % 30 === 0) return `${mins / 60} 小时`;
   const h = Math.floor(mins / 60);
   const m = mins % 60;

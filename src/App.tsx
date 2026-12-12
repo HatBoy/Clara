@@ -89,6 +89,7 @@ import {
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "./lib/settings";
 import {
   loadLongTaskPromptMemory,
+  recordPromptMuted,
   recordSplitAccepted,
   recordTaskIgnored,
   saveLongTaskPromptMemory,
@@ -1169,35 +1170,20 @@ function App() {
       .finally(() => setLongTaskSplitBusy(false));
   };
 
-  const handlePromptReject = () => {
+  const dismissLongTaskPrompt = (kind: "reject" | "timeout") => {
     if (!longTaskPrompt) return;
     longTaskMemoryRef.current = recordTaskIgnored(
       longTaskMemoryRef.current,
       longTaskPrompt.taskId,
       longTaskPrompt.durationMins,
-      "reject",
-    );
-    saveLongTaskPromptMemory(longTaskMemoryRef.current);
-    setLongTaskPrompt(null);
-  };
-
-  const handlePromptTimeout = () => {
-    if (!longTaskPrompt) return;
-    longTaskMemoryRef.current = recordTaskIgnored(
-      longTaskMemoryRef.current,
-      longTaskPrompt.taskId,
-      longTaskPrompt.durationMins,
-      "timeout",
+      kind,
     );
     saveLongTaskPromptMemory(longTaskMemoryRef.current);
     setLongTaskPrompt(null);
   };
 
   const handlePromptMute = () => {
-    longTaskMemoryRef.current = {
-      ...longTaskMemoryRef.current,
-      rejectedTaskIds: [],
-    };
+    longTaskMemoryRef.current = recordPromptMuted(longTaskMemoryRef.current);
     saveLongTaskPromptMemory(longTaskMemoryRef.current);
     setLongTaskPrompt(null);
     handleUpdateSettings({ longTaskSplitPrompt: false });
@@ -1452,8 +1438,9 @@ function App() {
       }
       upsertTasks(frontend);
       notifyPeer("main", { kind: "upsert", tasks: frontend });
-      // 对话快录建长任务或拉长耗时落库后，同样走统一长任务轻提醒判定
+      // 对话快录建长任务或拉长耗时落库后，同样走统一长任务轻提醒判定（跳过外部采集高可信直通日程）
       for (const task of frontend) {
+        if (task.sourceKey) continue;
         const prev = existingById.get(task.id);
         if (
           maybePromptLongTask(task, {
@@ -2082,8 +2069,8 @@ function App() {
           busy={longTaskSplitBusy}
           hasUndoAbove={Boolean(undoHint)}
           onSplit={handlePromptSplit}
-          onReject={handlePromptReject}
-          onTimeout={handlePromptTimeout}
+          onReject={() => dismissLongTaskPrompt("reject")}
+          onTimeout={() => dismissLongTaskPrompt("timeout")}
           onMute={handlePromptMute}
         />
       )}

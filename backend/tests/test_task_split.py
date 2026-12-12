@@ -746,7 +746,7 @@ def test_split_rule_fallback_when_ai_disabled_zero_mocks_and_full_replace_undo(c
     assert prop["kind"] == "split"
     payload = prop["payload"]
     assert payload["fallback_rule"] is True
-    assert payload["fallback_reason"] == "disabled"
+    assert "配置模型" in (payload.get("rationale") or "")
     items = payload["items"]
     assert 2 <= len(items) <= 6
     prefix = long_title[:8]
@@ -795,7 +795,6 @@ def test_split_rule_fallback_when_no_active_model_scales_chunks_across_durations
         assert resp.status_code == 201, f"mins={mins}: {resp.text}"
         payload = resp.json()["payload"]
         assert payload["fallback_rule"] is True
-        assert payload["fallback_reason"] == "no_model"
         items = payload["items"]
         assert 2 <= len(items) <= 6, f"mins={mins} count={len(items)}"
         for it in items:
