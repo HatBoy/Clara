@@ -1049,6 +1049,7 @@ function InboxPanel({
                         autoFocus
                         onChange={(e) => setTitleDraft(e.target.value)}
                         onKeyDown={(e) => {
+                          if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
                           if (e.key === "Enter") finishTitle(todo, true);
                           else if (e.key === "Escape") finishTitle(todo, false);
                         }}

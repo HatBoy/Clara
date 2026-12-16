@@ -206,6 +206,7 @@ function Sidebar({
                   autoFocus
                   onChange={(e) => setRenameDraft(e.target.value)}
                   onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
                     if (e.key === "Enter") finishRename(project, true);
                     else if (e.key === "Escape") finishRename(project, false);
                   }}

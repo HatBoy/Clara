@@ -172,7 +172,7 @@ export default function SearchModal({
   // 这里），stopPropagation 防连锁关底下的浮层
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return; // IME 组合态 Esc 是清拼音
       e.stopPropagation();
       onClose();
     };

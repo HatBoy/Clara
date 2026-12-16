@@ -75,7 +75,7 @@ function SettingsDialog({
   // Esc 关闭：capture 阶段 stopPropagation，只关设置页不连锁关底下的浮层/气泡（口径同 ConfirmPopover）
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return; // IME 组合态 Esc 是清拼音
       e.stopPropagation();
       onClose();
     };

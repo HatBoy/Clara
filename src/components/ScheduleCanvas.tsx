@@ -2589,7 +2589,7 @@ function ScheduleCanvas({
   useEffect(() => {
     if (!detail) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") closeDetail(true);
+      if (e.key === "Escape" && !e.isComposing) closeDetail(true); // IME 组合态 Esc 是清拼音
     };
     const onPointerDown = (e: PointerEvent) => {
       if (detailRef.current && !detailRef.current.contains(e.target as Node)) {
@@ -3230,6 +3230,7 @@ function ScheduleCanvas({
               autoFocus
               onChange={(e) => setTitleDraft(e.target.value)}
               onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
                 if (e.key === "Enter") finishTitle(true);
                 else if (e.key === "Escape") {
                   // 标题编辑中的 Esc 只取消编辑：阻止冒泡到 document 的关闭监听（root 处截断）

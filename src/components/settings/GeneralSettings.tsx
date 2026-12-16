@@ -190,6 +190,7 @@ function GeneralSettings({
                 }
                 onBlur={commitPort}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter
                   if (e.key === "Enter") e.currentTarget.blur();
                 }}
               />

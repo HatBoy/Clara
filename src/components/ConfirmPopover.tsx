@@ -76,7 +76,7 @@ export default function ConfirmPopover({
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
       // capture 阶段拦截（先于浮层等冒泡监听）：Esc 只关气泡，不连带关闭详情浮层
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.isComposing) { // IME 组合态 Esc 是清拼音
         e.stopPropagation();
         close();
       }

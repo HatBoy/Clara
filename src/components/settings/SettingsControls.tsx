@@ -70,6 +70,7 @@ export function SetInput({
       }}
       onBlur={commit}
       onKeyDown={(e) => {
+        if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
         if (e.key === "Enter") e.currentTarget.blur(); // Enter 即提交
         if (e.key === "Escape") {
           setDraft(value);
@@ -218,7 +219,7 @@ export function SetSelect<V extends string | number | null>({
       if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !e.isComposing) { // IME 组合态 Esc 是清拼音
         e.stopPropagation();
         setOpen(false);
       }

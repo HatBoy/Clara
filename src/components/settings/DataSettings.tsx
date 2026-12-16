@@ -386,7 +386,7 @@ export function FormModal({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || e.isComposing) return; // IME 组合态 Esc 是清拼音
       e.stopPropagation();
       onClose();
     };

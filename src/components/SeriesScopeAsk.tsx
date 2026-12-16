@@ -31,7 +31,7 @@ export default function SeriesScopeAsk({
       onCancel();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onCancel();
+      if (e.key === "Escape" && !e.isComposing) onCancel(); // IME 组合态 Esc 是清拼音
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);
