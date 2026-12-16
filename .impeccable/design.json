@@ -1,0 +1,855 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-16T16:40:50+08:00",
+  "title": "Design System: Clara",
+  "extensions": {
+    "colorMeta": {
+      "aide-indigo": {
+        "role": "primary",
+        "displayName": "幕僚靛",
+        "canonical": "#6366f1",
+        "tonalRamp": [
+          "oklch(15% 0.112 277)",
+          "oklch(26% 0.163 277)",
+          "oklch(38% 0.204 277)",
+          "oklch(50% 0.204 277)",
+          "oklch(62% 0.204 277)",
+          "oklch(74% 0.204 277)",
+          "oklch(86% 0.163 277)",
+          "oklch(95% 0.112 277)"
+        ]
+      },
+      "aide-indigo-deep": {
+        "role": "primary",
+        "displayName": "幕僚靛·深",
+        "canonical": "#4f46e5",
+        "tonalRamp": [
+          "oklch(15% 0.127 277)",
+          "oklch(26% 0.184 277)",
+          "oklch(38% 0.230 277)",
+          "oklch(50% 0.230 277)",
+          "oklch(62% 0.230 277)",
+          "oklch(74% 0.230 277)",
+          "oklch(86% 0.184 277)",
+          "oklch(95% 0.127 277)"
+        ]
+      },
+      "aide-indigo-soft": {
+        "role": "primary",
+        "displayName": "幕僚靛·淡",
+        "canonical": "#e0e7ff",
+        "tonalRamp": [
+          "oklch(15% 0.018 273)",
+          "oklch(26% 0.027 273)",
+          "oklch(38% 0.033 273)",
+          "oklch(50% 0.033 273)",
+          "oklch(62% 0.033 273)",
+          "oklch(74% 0.033 273)",
+          "oklch(86% 0.027 273)",
+          "oklch(95% 0.018 273)"
+        ]
+      },
+      "aide-indigo-line": {
+        "role": "primary",
+        "displayName": "幕僚靛·线",
+        "canonical": "#c7d2fe",
+        "tonalRamp": [
+          "oklch(15% 0.034 274)",
+          "oklch(26% 0.050 274)",
+          "oklch(38% 0.062 274)",
+          "oklch(50% 0.062 274)",
+          "oklch(62% 0.062 274)",
+          "oklch(74% 0.062 274)",
+          "oklch(86% 0.050 274)",
+          "oklch(95% 0.034 274)"
+        ]
+      },
+      "vermilion": {
+        "role": "semantic",
+        "displayName": "朱批红",
+        "canonical": "#ef4444",
+        "tonalRamp": [
+          "oklch(15% 0.114 25)",
+          "oklch(26% 0.166 25)",
+          "oklch(38% 0.208 25)",
+          "oklch(50% 0.208 25)",
+          "oklch(62% 0.208 25)",
+          "oklch(74% 0.208 25)",
+          "oklch(86% 0.166 25)",
+          "oklch(95% 0.114 25)"
+        ]
+      },
+      "vermilion-deep": {
+        "role": "semantic",
+        "displayName": "朱批红·深",
+        "canonical": "#dc2626",
+        "tonalRamp": [
+          "oklch(15% 0.118 27)",
+          "oklch(26% 0.172 27)",
+          "oklch(38% 0.215 27)",
+          "oklch(50% 0.215 27)",
+          "oklch(62% 0.215 27)",
+          "oklch(74% 0.215 27)",
+          "oklch(86% 0.172 27)",
+          "oklch(95% 0.118 27)"
+        ]
+      },
+      "amber": {
+        "role": "semantic",
+        "displayName": "琥珀",
+        "canonical": "#f59e0b",
+        "tonalRamp": [
+          "oklch(15% 0.091 70)",
+          "oklch(26% 0.132 70)",
+          "oklch(38% 0.165 70)",
+          "oklch(50% 0.165 70)",
+          "oklch(62% 0.165 70)",
+          "oklch(74% 0.165 70)",
+          "oklch(86% 0.132 70)",
+          "oklch(95% 0.091 70)"
+        ]
+      },
+      "pine": {
+        "role": "semantic",
+        "displayName": "松绿",
+        "canonical": "#22c55e",
+        "tonalRamp": [
+          "oklch(15% 0.106 150)",
+          "oklch(26% 0.154 150)",
+          "oklch(38% 0.192 150)",
+          "oklch(50% 0.192 150)",
+          "oklch(62% 0.192 150)",
+          "oklch(74% 0.192 150)",
+          "oklch(86% 0.154 150)",
+          "oklch(95% 0.106 150)"
+        ]
+      },
+      "desk": {
+        "role": "neutral",
+        "displayName": "案头白",
+        "canonical": "#f7f7f8",
+        "tonalRamp": [
+          "oklch(15% 0.001 286)",
+          "oklch(26% 0.001 286)",
+          "oklch(38% 0.001 286)",
+          "oklch(50% 0.001 286)",
+          "oklch(62% 0.001 286)",
+          "oklch(74% 0.001 286)",
+          "oklch(86% 0.001 286)",
+          "oklch(95% 0.001 286)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "纸面",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "ink-strong": {
+        "role": "neutral",
+        "displayName": "墨阶·主文字",
+        "canonical": "#111827",
+        "tonalRamp": [
+          "oklch(15% 0.017 265)",
+          "oklch(26% 0.025 265)",
+          "oklch(38% 0.032 265)",
+          "oklch(50% 0.032 265)",
+          "oklch(62% 0.032 265)",
+          "oklch(74% 0.032 265)",
+          "oklch(86% 0.025 265)",
+          "oklch(95% 0.017 265)"
+        ]
+      },
+      "ink-body": {
+        "role": "neutral",
+        "displayName": "墨阶·正文",
+        "canonical": "#4b5563",
+        "tonalRamp": [
+          "oklch(15% 0.014 257)",
+          "oklch(26% 0.021 257)",
+          "oklch(38% 0.026 257)",
+          "oklch(50% 0.026 257)",
+          "oklch(62% 0.026 257)",
+          "oklch(74% 0.026 257)",
+          "oklch(86% 0.021 257)",
+          "oklch(95% 0.014 257)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "墨阶·次要",
+        "canonical": "#6b7280",
+        "tonalRamp": [
+          "oklch(15% 0.013 264)",
+          "oklch(26% 0.019 264)",
+          "oklch(38% 0.023 264)",
+          "oklch(50% 0.023 264)",
+          "oklch(62% 0.023 264)",
+          "oklch(74% 0.023 264)",
+          "oklch(86% 0.019 264)",
+          "oklch(95% 0.013 264)"
+        ]
+      },
+      "ink-muted": {
+        "role": "neutral",
+        "displayName": "墨阶·弱化",
+        "canonical": "#9ca3af",
+        "tonalRamp": [
+          "oklch(15% 0.011 261)",
+          "oklch(26% 0.015 261)",
+          "oklch(38% 0.019 261)",
+          "oklch(50% 0.019 261)",
+          "oklch(62% 0.019 261)",
+          "oklch(74% 0.019 261)",
+          "oklch(86% 0.015 261)",
+          "oklch(95% 0.011 261)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "线",
+        "canonical": "#e5e7eb",
+        "tonalRamp": [
+          "oklch(15% 0.003 264)",
+          "oklch(26% 0.005 264)",
+          "oklch(38% 0.006 264)",
+          "oklch(50% 0.006 264)",
+          "oklch(62% 0.006 264)",
+          "oklch(74% 0.006 264)",
+          "oklch(86% 0.005 264)",
+          "oklch(95% 0.003 264)"
+        ]
+      },
+      "grid-line": {
+        "role": "neutral",
+        "displayName": "网格线",
+        "canonical": "#f3f4f6",
+        "tonalRamp": [
+          "oklch(15% 0.002 264)",
+          "oklch(26% 0.002 264)",
+          "oklch(38% 0.003 264)",
+          "oklch(50% 0.003 264)",
+          "oklch(62% 0.003 264)",
+          "oklch(74% 0.003 264)",
+          "oklch(86% 0.002 264)",
+          "oklch(95% 0.002 264)"
+        ]
+      },
+      "toggle-track": {
+        "role": "neutral",
+        "displayName": "轨道灰",
+        "canonical": "#e2e2e7",
+        "tonalRamp": [
+          "oklch(15% 0.004 286)",
+          "oklch(26% 0.005 286)",
+          "oklch(38% 0.007 286)",
+          "oklch(50% 0.007 286)",
+          "oklch(62% 0.007 286)",
+          "oklch(74% 0.007 286)",
+          "oklch(86% 0.005 286)",
+          "oklch(95% 0.004 286)"
+        ]
+      },
+      "glass-rail": {
+        "role": "glass",
+        "displayName": "玻璃·灰轨",
+        "canonical": "rgba(243, 244, 247, 0.6)",
+        "tonalRamp": [
+          "oklch(15% 0.002 271)",
+          "oklch(26% 0.003 271)",
+          "oklch(38% 0.004 271)",
+          "oklch(50% 0.004 271)",
+          "oklch(62% 0.004 271)",
+          "oklch(74% 0.004 271)",
+          "oklch(86% 0.003 271)",
+          "oklch(95% 0.002 271)"
+        ]
+      },
+      "glass-canvas": {
+        "role": "glass",
+        "displayName": "玻璃·画布",
+        "canonical": "rgba(255, 255, 255, 0.55)",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "glass-panel": {
+        "role": "glass",
+        "displayName": "玻璃·面板",
+        "canonical": "rgba(255, 255, 255, 0.62)",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "glass-card": {
+        "role": "glass",
+        "displayName": "玻璃·卡",
+        "canonical": "rgba(255, 255, 255, 0.72)",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "glass-pop": {
+        "role": "glass",
+        "displayName": "玻璃·弹层",
+        "canonical": "rgba(255, 255, 255, 0.78)",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "glass-input": {
+        "role": "glass",
+        "displayName": "玻璃·输入底",
+        "canonical": "rgba(255, 255, 255, 0.5)",
+        "tonalRamp": [
+          "oklch(15% 0.000 90)",
+          "oklch(26% 0.000 90)",
+          "oklch(38% 0.000 90)",
+          "oklch(50% 0.000 90)",
+          "oklch(62% 0.000 90)",
+          "oklch(74% 0.000 90)",
+          "oklch(86% 0.000 90)",
+          "oklch(95% 0.000 90)"
+        ]
+      },
+      "glass-track": {
+        "role": "glass",
+        "displayName": "玻璃·轨道",
+        "canonical": "rgba(17, 24, 39, 0.06)",
+        "tonalRamp": [
+          "oklch(15% 0.017 265)",
+          "oklch(26% 0.025 265)",
+          "oklch(38% 0.032 265)",
+          "oklch(50% 0.032 265)",
+          "oklch(62% 0.032 265)",
+          "oklch(74% 0.032 265)",
+          "oklch(86% 0.025 265)",
+          "oklch(95% 0.017 265)"
+        ]
+      },
+      "night-desk": {
+        "role": "dark",
+        "displayName": "夜案",
+        "canonical": "#1c1d21",
+        "tonalRamp": [
+          "oklch(15% 0.004 275)",
+          "oklch(26% 0.006 275)",
+          "oklch(38% 0.008 275)",
+          "oklch(50% 0.008 275)",
+          "oklch(62% 0.008 275)",
+          "oklch(74% 0.008 275)",
+          "oklch(86% 0.006 275)",
+          "oklch(95% 0.004 275)"
+        ]
+      },
+      "night-surface": {
+        "role": "dark",
+        "displayName": "夜案·纸面",
+        "canonical": "#25262b",
+        "tonalRamp": [
+          "oklch(15% 0.005 277)",
+          "oklch(26% 0.007 277)",
+          "oklch(38% 0.009 277)",
+          "oklch(50% 0.009 277)",
+          "oklch(62% 0.009 277)",
+          "oklch(74% 0.009 277)",
+          "oklch(86% 0.007 277)",
+          "oklch(95% 0.005 277)"
+        ]
+      },
+      "night-aide-indigo": {
+        "role": "dark",
+        "displayName": "幕僚靛（暗）",
+        "canonical": "#818cf8",
+        "tonalRamp": [
+          "oklch(15% 0.087 277)",
+          "oklch(26% 0.127 277)",
+          "oklch(38% 0.158 277)",
+          "oklch(50% 0.158 277)",
+          "oklch(62% 0.158 277)",
+          "oklch(74% 0.158 277)",
+          "oklch(86% 0.127 277)",
+          "oklch(95% 0.087 277)"
+        ]
+      },
+      "night-aide-indigo-deep": {
+        "role": "dark",
+        "displayName": "幕僚靛·深（暗）",
+        "canonical": "#a5b4fc",
+        "tonalRamp": [
+          "oklch(15% 0.057 275)",
+          "oklch(26% 0.083 275)",
+          "oklch(38% 0.104 275)",
+          "oklch(50% 0.104 275)",
+          "oklch(62% 0.104 275)",
+          "oklch(74% 0.104 275)",
+          "oklch(86% 0.083 275)",
+          "oklch(95% 0.057 275)"
+        ]
+      },
+      "night-vermilion": {
+        "role": "dark",
+        "displayName": "朱批红（暗）",
+        "canonical": "#f87171",
+        "tonalRamp": [
+          "oklch(15% 0.091 22)",
+          "oklch(26% 0.133 22)",
+          "oklch(38% 0.166 22)",
+          "oklch(50% 0.166 22)",
+          "oklch(62% 0.166 22)",
+          "oklch(74% 0.166 22)",
+          "oklch(86% 0.133 22)",
+          "oklch(95% 0.091 22)"
+        ]
+      },
+      "night-amber": {
+        "role": "dark",
+        "displayName": "琥珀（暗）",
+        "canonical": "#fbbf24",
+        "tonalRamp": [
+          "oklch(15% 0.090 84)",
+          "oklch(26% 0.132 84)",
+          "oklch(38% 0.164 84)",
+          "oklch(50% 0.164 84)",
+          "oklch(62% 0.164 84)",
+          "oklch(74% 0.164 84)",
+          "oklch(86% 0.132 84)",
+          "oklch(95% 0.090 84)"
+        ]
+      },
+      "night-pine": {
+        "role": "dark",
+        "displayName": "松绿（暗）",
+        "canonical": "#4ade80",
+        "tonalRamp": [
+          "oklch(15% 0.100 152)",
+          "oklch(26% 0.146 152)",
+          "oklch(38% 0.182 152)",
+          "oklch(50% 0.182 152)",
+          "oklch(62% 0.182 152)",
+          "oklch(74% 0.182 152)",
+          "oklch(86% 0.146 152)",
+          "oklch(95% 0.100 152)"
+        ]
+      },
+      "night-ink-strong": {
+        "role": "dark",
+        "displayName": "墨阶·主文字（暗）",
+        "canonical": "#f3f4f6",
+        "tonalRamp": [
+          "oklch(15% 0.002 264)",
+          "oklch(26% 0.002 264)",
+          "oklch(38% 0.003 264)",
+          "oklch(50% 0.003 264)",
+          "oklch(62% 0.003 264)",
+          "oklch(74% 0.003 264)",
+          "oklch(86% 0.002 264)",
+          "oklch(95% 0.002 264)"
+        ]
+      },
+      "night-ink": {
+        "role": "dark",
+        "displayName": "墨阶·次要（暗）",
+        "canonical": "#9ca3af",
+        "tonalRamp": [
+          "oklch(15% 0.011 261)",
+          "oklch(26% 0.015 261)",
+          "oklch(38% 0.019 261)",
+          "oklch(50% 0.019 261)",
+          "oklch(62% 0.019 261)",
+          "oklch(74% 0.019 261)",
+          "oklch(86% 0.015 261)",
+          "oklch(95% 0.011 261)"
+        ]
+      },
+      "night-ink-muted": {
+        "role": "dark",
+        "displayName": "墨阶·弱化（暗）",
+        "canonical": "#6b7280",
+        "tonalRamp": [
+          "oklch(15% 0.013 264)",
+          "oklch(26% 0.019 264)",
+          "oklch(38% 0.023 264)",
+          "oklch(50% 0.023 264)",
+          "oklch(62% 0.023 264)",
+          "oklch(74% 0.023 264)",
+          "oklch(86% 0.019 264)",
+          "oklch(95% 0.013 264)"
+        ]
+      },
+      "night-line": {
+        "role": "dark",
+        "displayName": "线（暗）",
+        "canonical": "#3a3b42",
+        "tonalRamp": [
+          "oklch(15% 0.007 279)",
+          "oklch(26% 0.010 279)",
+          "oklch(38% 0.012 279)",
+          "oklch(50% 0.012 279)",
+          "oklch(62% 0.012 279)",
+          "oklch(74% 0.012 279)",
+          "oklch(86% 0.010 279)",
+          "oklch(95% 0.007 279)"
+        ]
+      },
+      "night-grid-line": {
+        "role": "dark",
+        "displayName": "网格线（暗）",
+        "canonical": "#2e2f35",
+        "tonalRamp": [
+          "oklch(15% 0.006 278)",
+          "oklch(26% 0.009 278)",
+          "oklch(38% 0.011 278)",
+          "oklch(50% 0.011 278)",
+          "oklch(62% 0.011 278)",
+          "oklch(74% 0.011 278)",
+          "oklch(86% 0.009 278)",
+          "oklch(95% 0.006 278)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "面板标题、设置页标题、画布日期；全站最大字号 16px/600。"
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "卡内与浮层内第一层级：日程卡标题 14px、详情浮层 14.5px、Markdown h1/h2。"
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "待办标题、卡片名称、设置行名、气泡正文；13.5px/500。"
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "控件文字、元信息、说明正文；12.5px/400。"
+      },
+      "control": {
+        "displayName": "Control",
+        "purpose": "按钮与输入的字重态；12.5px/500。"
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "胶囊、状态徽标、次级元信息；11px/500。"
+      },
+      "micro": {
+        "displayName": "Micro",
+        "purpose": "分组标题、计数徽标；10.5px/600 带 0.3px 字距，700 仅限微标签。"
+      },
+      "mono": {
+        "displayName": "Mono",
+        "purpose": "本地路径、CLI 参数、Model ID、代码块；ui-monospace 12px。"
+      }
+    },
+    "shadows": [
+      {
+        "name": "shadow-detail",
+        "value": "0 8px 28px rgba(17, 24, 39, 0.1)",
+        "purpose": "最轻一档：应用气泡、项目菜单、新消息胶囊（暗色 rgba(0,0,0,0.36)）"
+      },
+      {
+        "name": "shadow-pop",
+        "value": "0 12px 32px rgba(17, 24, 39, 0.12)",
+        "purpose": "弹层标配，常与 glass-rim 组合：确认气泡、快捷录入、联想与下拉弹层、拖动卡、tooltip、撤销条（暗色 rgba(0,0,0,0.42)）"
+      },
+      {
+        "name": "shadow-float",
+        "value": "0 18px 48px rgba(17, 24, 39, 0.14)",
+        "purpose": "详情浮层、独立提醒窗卡（暗色 rgba(0,0,0,0.46)）"
+      },
+      {
+        "name": "shadow-modal",
+        "value": "0 28px 80px rgba(17, 24, 39, 0.18)",
+        "purpose": "设置对话框、配置模态、首启访谈（暗色 rgba(0,0,0,0.5)）"
+      },
+      {
+        "name": "glass-rim",
+        "value": "inset 0 1px 0 rgba(255, 255, 255, 0.55)",
+        "purpose": "玻璃厚度感的唯一来源，单段 inset 高光，可与任一投影逗号组合（暗色 rgba(255,255,255,0.08)）"
+      },
+      {
+        "name": "knob",
+        "value": "0 1px 2px rgba(0, 0, 0, 0.15)",
+        "purpose": "开关圆点与滑块圆点的微投影（无 token 固定值）"
+      },
+      {
+        "name": "segment-on",
+        "value": "0 1px 3px rgba(0, 0, 0, 0.12)",
+        "purpose": "分段控件选中项微投影（无 token 固定值）"
+      }
+    ],
+    "motion": [
+      {
+        "name": "transition-standard",
+        "value": "0.15s",
+        "purpose": "全站统一的状态过渡：background / color / border-color / transform / opacity（默认 ease）"
+      },
+      {
+        "name": "rise-in",
+        "value": "160ms ease-out",
+        "purpose": "撤销条、长任务提醒入场：opacity 0→1 + translateY(6px)→0"
+      },
+      {
+        "name": "pop-in",
+        "value": "0.12s ease",
+        "purpose": "确认气泡淡入（仅 opacity）"
+      },
+      {
+        "name": "edit-in",
+        "value": "0.18s ease",
+        "purpose": "收件箱编辑区展开：淡入 + 上移 3px"
+      },
+      {
+        "name": "toast-in",
+        "value": "0.45s ease-out 0.3s backwards",
+        "purpose": "独立提醒窗入场：上升 14px，延迟 0.3s；离场 0.45s ease-in 上升 10px"
+      },
+      {
+        "name": "spin",
+        "value": "1s linear infinite",
+        "purpose": "加载旋转（搜索 0.7s、洞察 0.9s）；reduced-motion 下 none"
+      },
+      {
+        "name": "cursor-blink",
+        "value": "1s steps(2) infinite",
+        "purpose": "流式打字机光标 ▍"
+      },
+      {
+        "name": "breathe",
+        "value": "1.6s ease-in-out infinite",
+        "purpose": "报告页呼吸提示（reportBreathe）；reduced-motion 下 none"
+      },
+      {
+        "name": "split-pulse",
+        "value": "1.2s ease-in-out 2",
+        "purpose": "拆解草案定位高亮：0→3px accent-border 外圈脉冲两次"
+      },
+      {
+        "name": "focus-flash",
+        "value": "1.6s ease-out",
+        "purpose": "收件箱键盘定位卡：accent-softer 底闪一次"
+      },
+      {
+        "name": "count-up",
+        "value": "0.6s ease-out",
+        "purpose": "统计数值滚动"
+      },
+      {
+        "name": "reduced-motion",
+        "value": "prefers-reduced-motion: reduce → animation: none",
+        "purpose": "全站 6 处已尊重；新增动效必须同样兜底"
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "report-duo",
+        "value": "1000px",
+        "purpose": "报告页双栏收单列（全站唯二媒体查询之一）"
+      },
+      {
+        "name": "report-overview",
+        "value": "860px",
+        "purpose": "报告页总览带收单列"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "主操作（采纳 / 保存 / 确认）：浅靛底深靛字，hover 加深一档。",
+      "html": "<button class=\"ds-btn-primary\">采纳草案</button>",
+      "css": ".ds-btn-primary{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;transition:background .15s,border-color .15s,color .15s,filter .15s;padding:0 14px;border:1px solid transparent;border-radius:8px;background:#e0e7ff;color:#4f46e5}.ds-btn-primary:hover:not(:disabled){background:#c7d2fe}.ds-btn-primary:active:not(:disabled){background:color-mix(in srgb,#c7d2fe 80%,#6366f1)}.ds-btn-primary:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}.ds-btn-primary:disabled{opacity:.45;cursor:not-allowed}"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "refersTo": "button-secondary",
+      "description": "次操作（取消 / 编辑）：透明底细线框，hover 微灰底。",
+      "html": "<button class=\"ds-btn-secondary\">取消</button>",
+      "css": ".ds-btn-secondary{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;transition:background .15s,border-color .15s,color .15s,filter .15s;padding:0 14px;border:1px solid #e5e7eb;border-radius:8px;background:transparent;color:#4b5563}.ds-btn-secondary:hover:not(:disabled){background:#f3f4f6}.ds-btn-secondary:active:not(:disabled){filter:brightness(.96)}.ds-btn-secondary:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}.ds-btn-secondary:disabled{opacity:.45;cursor:not-allowed}"
+    },
+    {
+      "name": "Ghost Button",
+      "kind": "button",
+      "refersTo": "button-ghost",
+      "description": "弱化操作（收起 / 知道了）：无边玻璃弱底。",
+      "html": "<button class=\"ds-btn-ghost\">知道了</button>",
+      "css": ".ds-btn-ghost{display:inline-flex;align-items:center;justify-content:center;gap:5px;height:30px;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:12.5px;font-weight:500;cursor:pointer;user-select:none;transition:background .15s,border-color .15s,color .15s,filter .15s;padding:0 10px;border:none;border-radius:8px;background:rgba(17,24,39,.06);color:#6b7280}.ds-btn-ghost:hover:not(:disabled){background:#f3f4f6;color:#4b5563}.ds-btn-ghost:active:not(:disabled){filter:brightness(.96)}.ds-btn-ghost:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}.ds-btn-ghost:disabled{opacity:.45;cursor:not-allowed}"
+    },
+    {
+      "name": "Text Input",
+      "kind": "input",
+      "refersTo": "input",
+      "description": "全局输入族表单分支：28px 玻璃内嵌底，聚焦只换描边不加投影。",
+      "html": "<input class=\"ds-input\" placeholder=\"添加日程，或输入指令\">",
+      "css": ".ds-input{height:28px;padding:0 10px;border:1px solid #e5e7eb;border-radius:8px;background:rgba(255,255,255,.5);font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:12.5px;color:#111827;outline:none;transition:border-color .15s}.ds-input::placeholder{color:#9ca3af}.ds-input:hover{border-color:#c7d2fe}.ds-input:focus,.ds-input:focus-visible{border-color:#c7d2fe;outline:none}.ds-input:disabled{opacity:.45}"
+    },
+    {
+      "name": "Toggle",
+      "kind": "custom",
+      "refersTo": "toggle",
+      "description": "开关：32×18 轨道，on 为实心幕僚靛；圆点白底微投影。",
+      "html": "<button class=\"ds-toggle\" role=\"switch\" aria-checked=\"true\" aria-label=\"会议缓冲块\"></button>",
+      "css": ".ds-toggle{position:relative;width:32px;height:18px;padding:0;border:none;border-radius:999px;background:#e2e2e7;cursor:pointer;transition:background .15s}.ds-toggle::after{content:\"\";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.15);transition:transform .15s}.ds-toggle[aria-checked=\"true\"]{background:#6366f1}.ds-toggle[aria-checked=\"true\"]::after{transform:translateX(14px)}.ds-toggle:hover:not(:disabled){filter:brightness(1.03)}.ds-toggle:active:not(:disabled)::after{transform:scale(.92)}.ds-toggle[aria-checked=\"true\"]:active:not(:disabled)::after{transform:translateX(14px) scale(.92)}.ds-toggle:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}.ds-toggle:disabled{opacity:.45;cursor:not-allowed}"
+    },
+    {
+      "name": "Pill",
+      "kind": "chip",
+      "refersTo": "pill",
+      "description": "状态 / 来源胶囊：999 圆角 11px；激活态浅靛底深靛字。",
+      "html": "<span class=\"ds-pill\">未验证</span> <span class=\"ds-pill ds-pill-active\">已连接</span>",
+      "css": ".ds-pill{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;background:rgba(17,24,39,.06);color:#6b7280;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:11px;font-weight:500;line-height:1.5;white-space:nowrap}.ds-pill-active{background:#e0e7ff;color:#4f46e5}"
+    },
+    {
+      "name": "Nav Item",
+      "kind": "nav",
+      "refersTo": "nav-item",
+      "description": "侧栏 / 设置菜单导航项：激活态玻璃卡底 + 1px 边。",
+      "html": "<button class=\"ds-nav-item ds-nav-active\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><rect width=\"18\" height=\"18\" x=\"3\" y=\"4\" rx=\"2\"/><path d=\"M16 2v4M8 2v4M3 10h18\"/></svg><span>日历</span></button><button class=\"ds-nav-item\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z\"/></svg><span>日程助手</span></button>",
+      "css": ".ds-nav-item{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border:1px solid transparent;border-radius:8px;background:transparent;color:#6b7280;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:13.5px;font-weight:400;text-align:left;cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-nav-item:hover:not(.ds-nav-active){background:#f3f4f6}.ds-nav-item:active:not(.ds-nav-active){filter:brightness(.96)}.ds-nav-active,.ds-nav-active:hover{background:rgba(255,255,255,.72);border-color:#e5e7eb;color:#111827;font-weight:500}.ds-nav-item:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}"
+    },
+    {
+      "name": "Card",
+      "kind": "card",
+      "refersTo": "card",
+      "description": "设置 / 数据 / 模型卡：1.5px 边、10px 圆角、玻璃卡底、rim 高光。",
+      "html": "<div class=\"ds-card\"><div class=\"ds-card-title\">通用偏好</div><div class=\"ds-card-desc\">案头文具式玻璃卡：纸更厚一级（1.5px 边），厚度感来自顶缘 rim 高光。</div></div>",
+      "css": ".ds-card{display:flex;flex-direction:column;gap:8px;padding:14px 16px;border:1.5px solid #e5e7eb;border-radius:10px;background:rgba(255,255,255,.72);box-shadow:inset 0 1px 0 rgba(255,255,255,.55);font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;transition:border-color .15s}.ds-card:hover{border-color:#c7d2fe}.ds-card-title{font-size:13.5px;font-weight:500;color:#111827}.ds-card-desc{font-size:12px;line-height:1.55;color:#9ca3af}"
+    },
+    {
+      "name": "Segmented Control",
+      "kind": "custom",
+      "refersTo": "segmented",
+      "description": "日 / 周 / 月视图切换：灰轨上的玻璃卡选中项。",
+      "html": "<div class=\"ds-seg\" role=\"tablist\"><button class=\"ds-seg-item ds-seg-active\" role=\"tab\" aria-selected=\"true\">日</button><button class=\"ds-seg-item\" role=\"tab\" aria-selected=\"false\">周</button><button class=\"ds-seg-item\" role=\"tab\" aria-selected=\"false\">月</button></div>",
+      "css": ".ds-seg{display:inline-flex;gap:2px;padding:3px;border-radius:9px;background:rgba(17,24,39,.06)}.ds-seg-item{padding:4px 13px;border:1px solid transparent;border-radius:6px;background:transparent;color:#6b7280;font-family:\"Inter Variable\",\"PingFang SC\",\"Microsoft YaHei\",system-ui,sans-serif;font-size:12.5px;cursor:pointer;transition:background .15s,border-color .15s,color .15s}.ds-seg-item:hover:not(.ds-seg-active){background:#f3f4f6}.ds-seg-item:active:not(.ds-seg-active){filter:brightness(.96)}.ds-seg-active,.ds-seg-active:hover{background:rgba(255,255,255,.72);border-color:#e5e7eb;font-weight:600;color:#374151}.ds-seg-item:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}"
+    },
+    {
+      "name": "Send Button",
+      "kind": "button",
+      "refersTo": "send-button",
+      "description": "聊天发送钮：全站唯一实心幕僚靛按钮；流式中变为朱批红停止钮。",
+      "html": "<button class=\"ds-send\" aria-label=\"发送\"><svg width=\"15\" height=\"15\" viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"#ffffff\" stroke-width=\"2\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/></svg></button>",
+      "css": ".ds-send{display:flex;align-items:center;justify-content:center;width:32px;height:32px;padding:0;border:none;border-radius:8px;background:#6366f1;cursor:pointer;transition:background .15s,transform .15s}.ds-send:hover:not(:disabled){background:#4f46e5}.ds-send:active:not(:disabled){background:#4f46e5;transform:scale(.96)}.ds-send:focus-visible{outline:2px solid #c7d2fe;outline-offset:2px;}.ds-send:disabled{background:#e2e2e7;cursor:default}.ds-send:disabled svg{stroke:#9ca3af}.ds-send-stopping,.ds-send-stopping:hover{background:#ef4444}"
+    }
+  ],
+  "narrative": {
+    "northStar": "幕僚案头",
+    "overview": [
+      "Clara 的界面是一张磨砂玻璃案头：应用底层是柔和的天光光斑（靛紫压左上、天蓝压右上、暖粉沉下中、紫罗兰收右下，基色 #f7f7f8），三栏像摊开的案头文件分列其上——左侧导航是索引页签，中栏时间轴是当日主卷，右栏是幕僚（Clara）的进言席。Clara 是幕僚，用户是做决定的人：界面的一切都为\"让决策者一眼看清、一键落定\"服务，自己从不出声。",
+      "气质是四词并存：克制低调（细线框、浅淡印色、零渐变零内高光）、轻盈通透（玻璃分层、光斑透底）、精密紧凑（12.5px 控件字阶、1px 刻度线、2–12px 间距节奏）、温润柔和（8px 小圆角、弥散阴影、中文回退字体）。桌面应用形态是前提：紧凑信息密度、键盘优先、类原生质感；不存在网页式的留白与营销节奏。",
+      "已确认的视觉反参照（绝不长成这样）：Material 式大投影卡片、营销落地页式大留白与大标题、霓虹 / 高饱和渐变的赛博感、木纹纸纹皮革等拟物材质。"
+    ],
+    "keyCharacteristics": [
+      "分层玻璃：结构面板只做半透明 tint，blur 与投影只落在悬浮叶子（弹层 / 浮层 / 模态 / 拖动卡）",
+      "浅印主色：主操作是浅靛底 + 深靛字，实心靛只属于发送钮与开关轨道",
+      "案头文具控件：细线框、8px 圆角、28–30px 紧凑高度；内部对齐与等宽数字保持仪器级严格",
+      "像素等价：既有灰阶不合并近似色，亮色 token 值逐位不变",
+      "5px 细滚动条、2px 靛描边焦点环、0.15s 统一过渡——三条全站惯例"
+    ],
+    "rules": [
+      {
+        "name": "The 朱批 Rule",
+        "body": "红色只出现在需要用户立刻决断的位置——删除、冲突、超载、当前时刻、错误。强调、装饰、进度、品牌一律不用红；需要\"提醒但不决断\"时用琥珀。",
+        "section": "colors"
+      },
+      {
+        "name": "The 浅印 Rule",
+        "body": "主操作永远是浅靛底 + 深靛字（`--accent-softer` / `--accent-deep`），hover 才加深一档到 `--accent-border`；实心 `--accent` 面只属于发送钮、开关轨道与图表填充——按钮永远比内容低一头。",
+        "section": "colors"
+      },
+      {
+        "name": "The 像素等价 Rule",
+        "body": "不合并近似灰阶，不改既有 token 的亮色值；新增颜色先问\"是否已有同义 token\"，确无才新增并同时给出亮暗两值。",
+        "section": "colors"
+      },
+      {
+        "name": "The 两档字重 Rule",
+        "body": "标题 600、正文与控件 500、说明 400，三档之外只有微标签允许 700；不引入 300 细字，不做粗黑大标题。",
+        "section": "typography"
+      },
+      {
+        "name": "The 既有档位 Rule",
+        "body": "控件高度只取 22 / 24 / 26 / 28 / 30 / 32 / 42 / 44，字号只取 9 / 10 / 10.5 / 11 / 11.5 / 12 / 12.5 / 13 / 13.5 / 14 / 14.5 / 15 / 16；不新增中间值，不以放大留白换\"呼吸感\"。",
+        "section": "layout"
+      },
+      {
+        "name": "The 悬浮叶子 Rule",
+        "body": "`backdrop-filter` 与投影只挂在悬浮叶子：fixed 弹层（确认气泡 / 快捷录入 / 联想 / 下拉 / 详情浮层 / 模态遮罩）、拖动中的卡、浮动提示条、sticky 周头、日程卡本体。结构面板与含 fixed 后代的表面（`.schedule` / `.schedule-detail` 本体 / `.inbox` / `.sidebar` / `.settings-dialog` 本体 / `.settings-card` / `.model-card`）一律只 tint——filter 非 none 的元素会成为其 fixed 后代的包含块，坐标即漂移。审计测试：给任一表面加 blur 前，先数它里面有没有 `position: fixed`。",
+        "section": "elevation"
+      },
+      {
+        "name": "The 垫层 Rule",
+        "body": "需要整体 frost 又含 fixed 后代的容器（对话框 / 详情浮层 / 配置模态 / 首启访谈）用 `::before` 垫层：`position:absolute; inset:0; z-index:-1; border-radius:inherit; backdrop-filter`，本体 `isolation:isolate` 只留 tint。",
+        "section": "elevation"
+      },
+      {
+        "name": "The 实底例外 Rule",
+        "body": "三处不进玻璃体系：独立提醒窗 `.reminder-toast` 用 `--surface` 实底 + `--shadow-float`（透明窗口上无内容可透）；桌面小部件壳直透壁纸只靠 `--glass-widget` tint（Chromium 采不到窗口外像素）；logo、实底按钮白字、开关白圆点、radio 内底维持 `--surface`。",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do 新增文字按钮与文本输入直接挂 tokens.css 全局族类名（`.copilot-prop-btn` / `.model-btn` / `.data-btn` / `.set-input` / `.mcp-input`…），不在组件 CSS 复制盒视觉。",
+      "Do 每个可交互元素补 `:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px }`；弹层选项内缩 −2px，纯文字链加 4px 圆角。",
+      "Do 每个新滚动容器照 5px 细条规格：透明轨道、thumb 默认隐藏、容器 hover 显 `--scrim-soft`、thumb hover `--scrim`、圆角 999；Firefox `scrollbar-width: thin` 兜底。",
+      "Do Enter 提交与 Esc 关闭处理器首行加 `if (e.nativeEvent.isComposing) return;`，document / window 级监听同样要加。",
+      "Do 悬停与状态过渡统一 0.15s（`background` / `color` / `border-color` / `transform` / `opacity`）；入场用 160ms ease-out 上升 6px。",
+      "Do 颜色、阴影、玻璃 fill、模糊一律走 token；亮暗两套同时在 `tokens.css` 给出。",
+      "Do 控件高度取 22 / 26 / 28 / 30 / 32 既有档位，字号取 10.5 / 11 / 12.5 / 13.5 / 14.5 / 16 既有字阶。",
+      "Do 日程卡种类差异只改线型与配色，盒几何不动。",
+      "Do 数字用 `tabular-nums`；分组小标用 600 字重 + 0.3px 字距。"
+    ],
+    "donts": [
+      "Don't 不要网页式留白、营销大标题、居中 hero 节奏——这是常驻桌面工具，密度与键盘效率优先。",
+      "Don't 不要 Material 式大投影、多层投影、渐变按钮、内高光、text-shadow；投影只用四档 token 且只落在悬浮叶子。",
+      "Don't 不要给结构面板或含 fixed 后代的表面挂 `backdrop-filter`（包含块红线）；需要整体 frost 用 `::before` 垫层。",
+      "Don't 不要合并近似灰阶或改既有 token 亮色值（像素等价红线）；不要在组件 CSS 硬编码颜色。",
+      "Don't 不要在 React 合成事件上读 `e.isComposing`（恒 `undefined`），必须经 `nativeEvent`。",
+      "Don't 不要用 `--danger` 做强调、进度或装饰；红色只给需要决断的时刻。",
+      "Don't 不要让实心 `--accent` 出现在按钮上（除发送钮）——主操作永远是浅靛底深靛字。",
+      "Don't 不要新增 700 字重做大标题（仅限 9.5–10.5px 微标签与雷达数值）；不要新增 16px 以上的字号。",
+      "Don't 不要高饱和霓虹、赛博发光、拟物材质。"
+    ]
+  }
+}
