@@ -156,6 +156,7 @@ function Sidebar({
                 maxLength={PROJECT_NAME_MAX_LEN}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
+                  if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Esc（清拼音不中止创建）
                   if (e.key === "Escape") {
                     setDraft("");
                     setAdding(false);

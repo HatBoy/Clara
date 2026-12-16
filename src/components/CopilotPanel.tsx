@@ -1557,7 +1557,7 @@ function CopilotPanel({
             }}
             onKeyDown={(e) => {
               const composing = e.nativeEvent.isComposing;
-              if (e.key === "Escape" && cmdOpen) {
+              if (e.key === "Escape" && cmdOpen && !composing) {
                 setCmdDismissed(true);
                 return;
               }

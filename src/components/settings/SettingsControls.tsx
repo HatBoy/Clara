@@ -114,6 +114,7 @@ export function SetTextarea({
         onChange={(e) => setDraft(e.target.value)}
         onBlur={commit}
         onKeyDown={(e) => {
+          if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Esc（清拼音不弃改）
           if (e.key === "Escape") {
             setDraft(value ?? "");
             e.currentTarget.blur();
