@@ -30,6 +30,8 @@ class AgentState(MessagesState):
     final_reply: str                #终节点 → SSE 出口
     delete_plan: list[dict]         #删除确认清单（delete_confirmer 写入 → 壳建 kind=delete 确认卡，用户确认才真删）
     pending: dict                   #活跃问询快照（壳注入：最后一条带建议行的 assistant 消息挂 kind=question 未决行；无则缺省——"可以"这类确认回复靠它关联上一轮，2026-10-17 增）
+    active_split: dict              #活跃未决任务拆解草案快照（壳注入：最新锚定未决 kind=split 行，供对话自然语言微调）
+    split_proposal: dict            #任务拆解草案载荷（strategist_node 产出 → 壳作废同原任务旧卡并建 kind=split 建议卡）
     applied_plan: list[dict]        #可直接落库条目（origin=user 明确时间且全过校验）→ 出口（壳调 services/tasks 落库 + applied 事件 + 行直置 accepted）
     question_plan: dict             #待确认问询（conflict/similar/no_time/past）→ 出口（壳建 kind=question 行挂消息锚点，零卡零事件）
     resolved_proposal: dict         #本轮消费的 pending 结算 {proposal_id, outcome} → 出口（壳回写旧问询行）

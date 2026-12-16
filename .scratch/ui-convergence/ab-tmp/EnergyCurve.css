@@ -1,0 +1,216 @@
+/* 精力画像卡（统计报告页）：双栏 = 左柱状图 + 右白盒规则。
+   增量样式一律 .energy-* 前缀；卡片外壳复用 .report-card。颜色走设计变量。 */
+.energy-card {
+  gap: 10px;
+}
+
+.energy-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.energy-head-sub {
+  margin-left: auto;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+.energy-collecting {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  background: var(--accent-softer);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.energy-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.energy-chip {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 2px 8px;
+  border-radius: 999px;
+}
+
+.energy-chip.up {
+  color: var(--green);
+  background: rgba(34, 197, 94, 0.12);
+}
+
+.energy-chip.down {
+  color: var(--danger);
+  background: rgba(239, 68, 68, 0.1);
+}
+
+/* 星期筛选：小号分段钮（与 .report-range 同视觉语言） */
+.energy-tabs {
+  display: flex;
+  gap: 2px;
+  background: var(--glass-track);
+  border-radius: 8px;
+  padding: 2px;
+  align-self: flex-start;
+}
+
+.energy-tab {
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.energy-tab:hover {
+  color: var(--text-primary);
+}
+
+.energy-tab.active {
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.energy-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.energy-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  stroke-dasharray: 3 4;
+}
+
+.energy-axis {
+  fill: var(--text-muted);
+  font-size: 9px;
+}
+
+.energy-baseline {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+/* 柱：单系列单色（chart-1），峰/谷两柱以柱顶数字直接标注（不逐柱标数） */
+.energy-bar {
+  fill: var(--chart-1, #6366f1);
+  opacity: 0.8;
+  transition: opacity 0.15s ease;
+}
+
+.energy-bar:hover {
+  opacity: 1;
+}
+
+.energy-tick {
+  stroke: var(--border);
+  stroke-width: 2;
+}
+
+.energy-bar-label {
+  fill: var(--text-secondary);
+  font-size: 9.5px;
+  font-weight: 600;
+}
+
+.energy-insights {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.energy-insights li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.energy-insight-evi {
+  font-size: 10px;
+  color: var(--text-muted);
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.energy-rules-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.energy-memory-link {
+  margin-left: auto;
+  border: none;
+  background: transparent;
+  color: var(--accent-deep);
+  font-size: 10.5px;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 5px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.energy-memory-link:hover {
+  background: var(--accent-softer);
+}
+
+/* 规则列表（2026-11-17 去灰块）：无底色，行间发丝线划界；规则多时在等高
+   卡内滚动（flex:1 + min-height:0，全局 5px 细滚动条惯例） */
+.energy-rules-card .energy-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0 2px 0 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.energy-rule {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 2px;
+}
+
+.energy-rule + .energy-rule {
+  border-top: 1px solid var(--grid-line);
+}
+
+.energy-rule-content {
+  font-size: 11.5px;
+  color: var(--text-primary);
+}
+
+.energy-rule-meta {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.energy-rule-empty {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* —— 焦点态（票 09 规格单源）：Tab 导航描边（文字链基础规则自带 5px 圆角，
+   描边自然柔化，无需票 09 裸文字链的 4px 补角） —— */
+.energy-tab:focus-visible,
+.energy-memory-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}

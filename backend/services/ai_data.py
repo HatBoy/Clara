@@ -944,6 +944,30 @@ def active_draft(db: Session) -> dict | None:
     return {"proposal_id": row.id, "draft_plan": entries, "item_ids": row.item_ids}
 
 
+def active_split(db: Session) -> dict | None:
+    """当前活跃的任务拆解草案快照（ADR-0002，2026-12-12）：锚点判定同 active_draft，
+    kind=split 未决行；供 confirm_shortcut 快捷确认与对话自然语言就地微调复用。"""
+    row = _anchor_proposal(db)
+    if row is None or row.outcome is not None or row.kind != "split":
+        return None
+    payload = row.payload or {}
+    source_task_id = payload.get("source_task_id")
+    items = [
+        it for it in payload.get("items") or []
+        if isinstance(it, dict) and it.get("title")
+    ]
+    if not source_task_id or not items:
+        return None
+    return {
+        "proposal_id": row.id,
+        "source_task_id": source_task_id,
+        "source_title": payload.get("source_title") or "",
+        "mode": payload.get("mode") or "auto",
+        "items": items,
+        "item_ids": row.item_ids,
+    }
+
+
 def active_delete(db: Session) -> dict | None:
     """当前活跃的删除确认卡快照（同 active_draft 批次增）：kind=delete 未决
     行。返回 {proposal_id, tasks}——tasks 元素 {task_id, title}（delete_confirmer
@@ -1104,7 +1128,7 @@ def proposal_titles(kind: str, payload: dict) -> list[str]:
     公开给 agents.reflection 复用（decisions 行的 titles 提取同一实现不漂移）。"""
     if kind == "schedule":
         items = payload.get("draft_plan") or []
-    elif kind == "inbox":
+    elif kind in ("inbox", "split"):
         items = payload.get("items") or []
     else:
         return []

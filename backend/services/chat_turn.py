@@ -45,6 +45,7 @@ def build_initial_state(db: Session, user_input: str) -> dict:
         "memory_rules": inj.all,
         "core_memory": inj.core,
         "pending": ai_data.active_pending(db),
+        "active_split": ai_data.active_split(db),
     }
 
 
@@ -126,7 +127,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         from services import proposal_decisions
         from models import Proposal
         row = db.get(Proposal, resolved['proposal_id'])
-        if row and row.kind in ('schedule', 'delete') and outcome in ('accepted', 'rejected'):
+        if row and row.kind in ('schedule', 'split', 'delete') and outcome in ('accepted', 'rejected'):
             action = 'accept' if outcome == 'accepted' else 'reject'
             stable = resolved.get('item_ids') or row.item_ids
             # 对话／渠道确认使用原卡回执，而不是另建一张已采纳卡。
@@ -136,12 +137,18 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
             except ValueError:
                 reply = '这张建议已发生变化，本次没有写入，请刷新后核对。'
             else:
-                if action == 'accept' and row.kind == 'schedule':
+                if action == 'accept' and row.kind in ('schedule', 'split'):
                     from schemas import TaskOut
                     from services.tasks import get_task
                     applied_tasks = [get_task(db, r['task_id']) for r in result['receipts'] if r['task_id']]
-                    events.append({'type':'applied', 'proposal_id':row.id, 'tasks':[
-                        TaskOut.model_validate(t).model_dump(mode='json') for t in applied_tasks if t]})
+                    applied_ev: dict = {
+                        'type': 'applied',
+                        'proposal_id': row.id,
+                        'tasks': [TaskOut.model_validate(t).model_dump(mode='json') for t in applied_tasks if t],
+                    }
+                    if row.kind == 'split' and result.get('replaced_task_id'):
+                        applied_ev['replaced_task_id'] = result['replaced_task_id']
+                    events.append(applied_ev)
                 secondary_anchor_id = secondary_anchor_id or row.id
         else:
             settled = ai_data.record_proposal_outcome(db, resolved['proposal_id'], outcome)
@@ -253,6 +260,28 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
                 "type": "applied", "proposal_id": prop.id,
                 "tasks": [TaskOut.model_validate(t).model_dump(mode="json") for t in created],
             })
+
+    split_proposal = final.get("split_proposal")
+    if (
+        isinstance(split_proposal, dict)
+        and split_proposal.get("source_task_id")
+        and split_proposal.get("items")
+    ):
+        from services import task_split
+
+        task_split._supersede_pending_splits(db, str(split_proposal["source_task_id"]))
+        proposal = ai_data.create_proposal(
+            db,
+            kind="split",
+            payload=_with_question(dict(split_proposal), eligible=True),
+        )
+        draft_anchor_id = draft_anchor_id or proposal.id
+        events.append({
+            "type": "proposal",
+            "proposal_id": proposal.id,
+            "kind": "split",
+            "payload": split_proposal,
+        })
 
     draft_plan = final.get("draft_plan")
     ingest_card_count = 0
@@ -526,7 +555,7 @@ async def stream_turn_events(message: str, graph):
                         "[chat] 轮完成：%.1fs，出口 %s",
                         _time.perf_counter() - _t0,
                         "、".join(sorted(k for k in (final or {}) if k in (
-                            "final_reply", "draft_plan", "question_plan",
+                            "final_reply", "draft_plan", "split_proposal", "question_plan",
                             "applied_plan", "inbox_items", "delete_plan",
                             "preflight")) or "（空）"))
                     # 滚动上下文压缩（2026-10-20 增）：轮末 fire-and-forget，不占

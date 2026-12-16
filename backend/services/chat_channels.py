@@ -608,6 +608,35 @@ def _channel_cards_text(events: list[dict]) -> str:
             if lines:
                 parts.append("📋 待确认草案：\n" + "\n".join(lines)
                              + "\n\n回复「确认」写入日历；要调整直接说（如「体检改到下午3点」）；回复「算了」取消。")
+        elif e.get("type") == "proposal" and e.get("kind") == "split":
+            payload = e.get("payload") or {}
+            src_title = str(payload.get("source_title") or "").strip()
+            lines = []
+            for i, it in enumerate(payload.get("items") or [], 1):
+                if not isinstance(it, dict):
+                    continue
+                title = str(it.get("title") or "").strip()
+                if not title:
+                    continue
+                when = ""
+                start = it.get("start")
+                if isinstance(start, str) and len(start) >= 16:
+                    try:
+                        when = datetime.fromisoformat(start).strftime("%m-%d %H:%M")
+                    except ValueError:
+                        pass
+                else:
+                    when = "暂无空档·暂入收件箱"
+                dur = it.get("duration")
+                if isinstance(dur, int) and dur:
+                    when += f"（{dur}分钟）"
+                lines.append(f"{i}. {title} {when}".rstrip())
+            if lines:
+                head = f"✂️ 任务拆解草案（原任务：{src_title}）：" if src_title else "✂️ 任务拆解草案："
+                parts.append(
+                    head + "\n" + "\n".join(lines)
+                    + "\n\n回复「确认」替换原任务并写入日历；要调整直接说（如「全排今天」「第 2 步挪到周五上午」）；回复「算了」取消。"
+                )
         elif e.get("type") == "proposal" and e.get("kind") == "delete":
             titles = "、".join(
                 str(t.get("title") or "").strip()
@@ -719,8 +748,12 @@ async def handle_incoming(provider: str, text: str, reply, epoch: int | None = N
     if cards_text:
         body = f"{body}\n\n{cards_text}" if reply_text.strip() else cards_text
     await asyncio.to_thread(reply, body)
-    # 桌面端同步：chat_sync 前端早退只刷会话，不打提示音（用户正在手机聊）
-    workflows.broadcast({"type": "chat_sync", "provider": provider})
+    # 桌面端同步：chat_sync 前端早退只刷会话，不打提示音（用户正在手机聊）；
+    # 若本轮有远程确认落库（applied），透传 tasks_changed=True 驱动桌面刷新画布与小部件
+    sync_payload: dict = {"type": "chat_sync", "provider": provider}
+    if any(e.get("type") == "applied" for e in events):
+        sync_payload["tasks_changed"] = True
+    workflows.broadcast(sync_payload)
     chat_turn.schedule_compaction()
 
 

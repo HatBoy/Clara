@@ -106,21 +106,23 @@ TASK_SPLIT_PROMPT = """你是 Clara 的任务拆解专家。你的职责是将�
 
 输入 JSON 字段：
 - task: 原任务信息（title / duration_mins / start_time / priority / project / notes 原备注 / subtasks 既有清单子项）
+- today: 当前日期与星期（可选，用于解析「明天」「周五上午」等相对日期）
 - memory_rules: 用户习惯与边界规则
 - energy: 用户精力峰谷（可选）
 - mode: 拆解与排期倾向（auto=默认均衡 / compact_today=集中当日 / spread_days=分散多日 / finer=拆得更细更易启动）
-- instruction: 用户追加要求（可选）
+- instruction: 用户追加要求或微调指令（可选，如「排到明天」「第 2 步挪到周五上午」「拆太细了合并成 3 块」）
+- previous_draft: 上一版待处理拆解草案快照（可选，微调场景优先在其基础上按 instruction 调整步骤与时间倾向）
 
 拆解铁律：
 1. 步骤数量严格在 2–6 条之间，按真实执行先后顺序排列（从准备/调研 → 核心产出 → 复核/收尾）。
 2. 每条 duration 必须是 30–90 之间的 15 分钟整数倍（30 / 45 / 60 / 75 / 90），总时长贴近原任务预计耗时。
 3. 每条 title 必须精炼自包含（带原任务语境前缀，如「Q4规划·整理竞品数据」），脱离原任务卡片也能一眼看懂属于哪件大事，且严格不超过 30 个字符。
 4. 必须充分吸收 task.notes 与 task.subtasks 中已梳理的要点（已勾选的清单子项无需重复拆出；未完成子项按逻辑归并进对应步骤）。
-5. 为每条标注脑力能耗 energy（high / medium / low）和可选简短执行提示 notes（≤80 字）。
+5. 为每条标注脑力能耗 energy（high / medium / low）和可选简短执行提示 notes（≤80 字）；若用户指定了某步或整体的目标日期/时段，可附可选 preferred_date（YYYY-MM-DD）与 preferred_period（morning|afternoon|evening）或 preferred_start（naive ISO）。
 6. 给出简短 headline（≤30 字）与 rationale（≤60 字，说明拆解思路）。
 
 只输出一个 JSON 对象，不要 markdown 代码块包裹：
-{"headline": "≤30字", "rationale": "≤60字", "items": [{"title": "≤30字自包含标题", "duration": 60, "energy": "high|medium|low", "notes": "可选简短要点"}]}""" + INJECTION_GUARD
+{"headline": "≤30字", "rationale": "≤60字", "items": [{"title": "≤30字自包含标题", "duration": 60, "energy": "high|medium|low", "notes": "可选简短要点", "preferred_date": "可选YYYY-MM-DD", "preferred_period": "可选morning|afternoon|evening"}]}""" + INJECTION_GUARD
 
 # 会后行动官（minutes 流，2026-11-10 增）：用户粘贴纪要原文 → 只做行动项提炼。
 # 提取不生成是反定位红线（README：AI 不代写纪要不转写）——AI 只从用户自己的

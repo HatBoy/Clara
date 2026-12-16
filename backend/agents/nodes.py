@@ -88,6 +88,16 @@ _PRIORITY_LABELS = {1: "高", 2: "中", 3: "低"}
 # 复查批 A 提常量，改文案只动一处）
 _CHAT_SUMMARY_PREFIX = "（更早对话的脉络摘要，供衔接参考）"
 # 高确信幕僚长（coach）预路由词表（模块级预编译，避免热路径反复编译正则）
+_SPLIT_VERB_RE = re.compile(r"拆解|拆分|分解|拆成|拆一下|帮我拆")
+_SPLIT_REFINE_RE = re.compile(
+    r"第\s*[一二三四五六1-6]\s*[步块条个]"
+    r"|合并成?|再拆|拆细|拆成|拆少|拆多|太细|太粗|太碎|太长|太短"
+    r"|集中.{0,4}(?:今天|当天|明天|一块|一起)|分散.{0,4}(?:多[天日]|几天|排)"
+    r"|全[部都]?.{0,3}(?:排|放|挪|改|搞定|完成)"
+    r"|(?:挪|移|调|改)[到成].{0,8}(?:今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d+\s*[点时分钟块步])"
+    r"|(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条]|最后一步|那[一]?[步块])"
+    r"|每[步块].{0,4}\d+\s*分钟"
+)
 _COACH_HINT_RE = re.compile(
     r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)"
 )
@@ -236,6 +246,7 @@ def confirm_shortcut(state: AgentState) -> dict:
         if state.get("pending") or ai_data.active_pending(db) is not None:
             return {}
         draft = ai_data.active_draft(db)
+        pending_split = ai_data.active_split(db)
         pending_delete = ai_data.active_delete(db)
         if draft is not None:
             if _DRAFT_ACK_RE.match(raw):
@@ -257,6 +268,33 @@ def confirm_shortcut(state: AgentState) -> dict:
                     "resolved_proposal": {"proposal_id": draft["proposal_id"], "item_ids":draft["item_ids"],
                                           "outcome": "rejected"},
                     "final_reply": "好的，草案先撤下，需要时随时再说。",
+                }
+        if pending_split is not None:
+            if _DRAFT_ACK_RE.match(raw):
+                entries = pending_split["items"]
+                titles = "、".join(str(e.get("title") or "").strip()
+                                   for e in entries[:3] if e.get("title"))
+                more = f"等 {len(entries)} 块" if len(entries) > 3 else ""
+                src_title = pending_split.get("source_title") or "原任务"
+                logger.info("[shortcut] 任务拆解确认短路：%d 块替换落库（行 %s）",
+                            len(entries), pending_split["proposal_id"])
+                return {
+                    "resolved_proposal": {
+                        "proposal_id": pending_split["proposal_id"],
+                        "item_ids": pending_split["item_ids"],
+                        "outcome": "accepted",
+                    },
+                    "final_reply": f"已采纳拆解方案：{titles}{more}，已替换「{src_title}」。",
+                }
+            if _DRAFT_DECLINE_RE.match(raw):
+                logger.info("[shortcut] 任务拆解拒绝短路（行 %s）", pending_split["proposal_id"])
+                return {
+                    "resolved_proposal": {
+                        "proposal_id": pending_split["proposal_id"],
+                        "item_ids": pending_split["item_ids"],
+                        "outcome": "rejected",
+                    },
+                    "final_reply": "好的，拆解草案先撤下，原任务保持不变。",
                 }
         if pending_delete is not None:
             if _DELETE_ACK_RE.match(raw):
@@ -337,6 +375,27 @@ def center_router(state: AgentState) -> dict:
         # 规则：危机情绪一律 coach），词表单源在 classifier
         from agents.strategist.classifier import _CRISIS_RE
 
+        # 活跃拆解草案自然语言微调预路由（long-task-split 票 04）：存在未决 split 草案时，
+        # 「全排今天搞定」「第 2 步挪到周五上午」「拆太细了合并成 3 块」优先直达 coach，
+        # 避免被 schedule/qa/delete 抢单
+        active_split = state.get("active_split")
+        if (isinstance(active_split, dict) and active_split.get("source_task_id")
+                and _SPLIT_REFINE_RE.search(raw)
+                and not _PREF_NEG_RE.search(raw)
+                and not _CRISIS_RE.search(raw)):
+            logger.info("[router] 规则预路由 → coach（活跃拆解草案微调，零 LLM）")
+            return _early("coach")
+
+        # 任务拆解预路由（long-task-split 票 04）：拆解强词与时间/排期表达并存时
+        # （如「把大任务拆成几步排到明天」「拆分一下并安排到后天」）必须优先于 schedule / qa
+        # 预路由，避免被普通排期或疑问词「几」抢单
+        if (_SPLIT_VERB_RE.search(raw)
+                and not _DELETE_VERB_RE.search(raw)
+                and not _PREF_NEG_RE.search(raw)
+                and not _CRISIS_RE.search(raw)):
+            logger.info("[router] 规则预路由 → coach（任务拆解，零 LLM）")
+            return _early("coach")
+
         if (_SCHEDULE_VERB_RE.search(raw) and _TIME_HINT_RE.search(raw)
                 and not _QUESTION_RE.search(raw) and not _DELETE_VERB_RE.search(raw)
                 # 长期偏好守卫（2026-11-02 真机三轮）：「以后工作日早上八点之前
@@ -406,6 +465,12 @@ def center_router(state: AgentState) -> dict:
         chat_summary, hist = chat_context(db, recent_k=_PLANNER_HISTORY_K,
                                           exclude=state["user_input"])
     prefixes: list[str] = []
+    active_split = state.get("active_split")
+    if not pending and isinstance(active_split, dict) and active_split.get("source_task_id"):
+        prefixes.append(
+            f"（当前有待确认的任务拆解草案：「{active_split.get('source_title') or ''}」，"
+            f"共 {len(active_split.get('items') or [])} 步；若用户是在调整该拆解方案的步骤、数量或时间分布，请判 coach）"
+        )
     if chat_summary:
         prefixes.append(f"（更早对话摘要，供衔接）\n{chat_summary}")
     if hist:

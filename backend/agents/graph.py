@@ -1107,12 +1107,79 @@ _STRATEGIST_EXITS = ("resolved_proposal", "question_plan", "final_reply",
                      "draft_plan", "preflight", "inbox_items")
 
 
-def strategist_node(state: AgentState) -> dict:
-    """教练分支包装节点（Track B 批 5 翻转）：invoke 幕僚长子图并映射出口键。
+_COACH_NON_SPLIT_RE = re.compile(r"复盘|总结|拖延|写不动|破局|领导|面谈|谈判|拒绝同事|怎么准备")
 
-    同 scheduler_node 先例（invoke 子图单例 + 出口收窄）；入口多一个
-    trigger 键（chat 恒 "chat"，cron 形态由 run_preflight 直调子图不走主图）。
-    coach 分支非流式（json_mode），invoke 阻塞无影响。"""
+
+def strategist_node(state: AgentState) -> dict:
+    """教练分支包装节点（Track B 批 5 翻转；long-task-split 票 04 接入统一拆解与活跃草案微调）：
+    1) 存在活跃未决 split 草案且用户在微调该草案 → 就地生成新版 split 草案替代旧卡；
+    2) 命中库内任务的拆解诉求 → 直走 task_split 产出 kind="split" 替换式草案；
+    3) 其余常规教练场景（含无匹配库内任务的抽象规划）继续走 strategist_app 子图。"""
+    from database import SessionLocal as _SL
+    from services import ai_data, task_split
+
+    raw = (state.get("user_input") or "").strip()
+    if not state.get("pending") and raw:
+        with _SL() as db:
+            active_split = (
+                state.get("active_split")
+                if "active_split" in state
+                else ai_data.active_split(db)
+            )
+            has_split_verb = bool(nodes._SPLIT_VERB_RE.search(raw))
+            matched_new = task_split.match_split_target_task(db, raw) if has_split_verb else None
+
+            # ① 活跃 split 草案自然语言微调（除非用户明确点名拆解另一个不同任务）
+            if (
+                isinstance(active_split, dict)
+                and active_split.get("source_task_id")
+                and (matched_new is None or matched_new.id == active_split["source_task_id"])
+                and not _COACH_NON_SPLIT_RE.search(raw)
+                and (
+                    nodes._SPLIT_REFINE_RE.search(raw)
+                    or has_split_verb
+                    or task_split.infer_split_mode(raw, default="") != ""
+                    or nodes._TIME_HINT_RE.search(raw)
+                )
+            ):
+                nodes._status_emitter()("正在根据你的要求重新调整拆解草案…")
+                next_mode = task_split.infer_split_mode(raw, default="auto")
+                try:
+                    payload, summary = task_split.build_split_plan(
+                        db,
+                        str(active_split["source_task_id"]),
+                        mode=next_mode,
+                        instruction=raw,
+                        previous_items=active_split.get("items") or [],
+                        allow_rule_fallback=False,
+                    )
+                except (KeyError, task_split.TaskSplitConflictError):
+                    return {
+                        "resolved_proposal": {
+                            "proposal_id": active_split["proposal_id"],
+                            "outcome": "ignored",
+                        },
+                        "final_reply": "原任务已变更或已完成，无法继续调整该拆解草案，请刷新查看。",
+                    }
+                except ValueError as exc:
+                    return {"final_reply": f"暂时无法调整该拆解草案：{exc}"}
+                return {"split_proposal": payload, "final_reply": summary}
+
+            # ② 发起新任务拆解（命中库内单次未完成任务 → 统一产出 kind="split" 替换草案）
+            if matched_new is not None:
+                nodes._status_emitter()("正在拆解任务并保序排期…")
+                try:
+                    payload, summary = task_split.build_split_plan(
+                        db,
+                        matched_new.id,
+                        mode=task_split.infer_split_mode(raw, default="auto"),
+                        instruction=raw,
+                        allow_rule_fallback=False,
+                    )
+                except (KeyError, task_split.TaskSplitConflictError, ValueError) as exc:
+                    return {"final_reply": f"暂时无法拆解「{matched_new.title}」：{exc}"}
+                return {"split_proposal": payload, "final_reply": summary}
+
     from agents.strategist import strategist_app  # 延迟 import 防环
 
     result = strategist_app.invoke({
