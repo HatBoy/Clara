@@ -701,20 +701,16 @@ async def _run_hardtask() -> None:
                     "proposal_id": proposal.id,
                 })
                 logger.info("高难协助完成：任务 %s，拆解建议卡 %s", result["task_id"], proposal.id)
-                # 渠道推送拼全文（headline + 带排期拆解块 + 拆解思路 + 远程确认指引）
-                from services.chat_channels import _format_card_line
+                # 渠道推送拼全文（复用 chat_channels 单源格式化：headline + 带排期拆解块 + 思路 + 远程确认指引）
+                from services.chat_channels import format_split_card_text
 
-                lines = [
-                    ln for i, it in enumerate(payload.get("items") or [], 1)
-                    if (ln := _format_card_line(i, it, unscheduled_label="暂无空档·暂入收件箱"))
-                ]
-                push_parts = [f"✂️ {result['headline']}"]
-                if lines:
-                    push_parts.append("\n".join(lines))
-                if payload.get("rationale"):
-                    push_parts.append(f"💡 {payload['rationale']}")
-                push_parts.append("回复「确认」替换原任务并写入日历，或回复「算了」取消。")
-                _fire_push("\n".join(push_parts))
+                push_text = format_split_card_text(
+                    payload,
+                    headline=result["headline"],
+                    include_rationale=True,
+                )
+                if push_text:
+                    _fire_push(push_text)
     except Exception:
         logger.exception("高难协助工作流异常")
 

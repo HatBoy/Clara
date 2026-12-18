@@ -954,8 +954,9 @@ def test_split_replaced_task_excluded_from_nightly_reflection_and_calibrations(c
         assert ai_data.aggregate_deviations(db) == []
         assert time_strategy.weekly_calibrations(db) == []
         # 将当日拆解建议卡置为未决以孤立验证偏差聚类不触发夜间反思 LLM
+        from sqlalchemy import select as sa_select
         from models import Proposal
-        for p in db.query(Proposal).all():
+        for p in db.scalars(sa_select(Proposal)).all():
             p.outcome = None
         db.commit()
         rep = reflection.run_reflection(db)

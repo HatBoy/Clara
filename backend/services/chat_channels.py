@@ -608,6 +608,33 @@ def _format_card_line(
     return f"{idx}. {title} {when}".rstrip()
 
 
+def format_split_card_text(
+    payload: dict,
+    *,
+    headline: str | None = None,
+    include_rationale: bool = False,
+) -> str:
+    """将 kind="split" 草案载荷格式化为渠道文本（远程对话确认与夜间高难推送共用单源）。"""
+    lines = [
+        ln for i, it in enumerate(payload.get("items") or [], 1)
+        if (ln := _format_card_line(i, it, unscheduled_label="暂无空档·暂入收件箱"))
+    ]
+    if not lines:
+        return ""
+    if headline:
+        head = f"✂️ {headline}"
+    else:
+        src_title = str(payload.get("source_title") or "").strip()
+        head = f"✂️ 任务拆解草案（原任务：{src_title}）：" if src_title else "✂️ 任务拆解草案："
+    parts = [head, "\n".join(lines)]
+    if include_rationale and payload.get("rationale"):
+        parts.append(f"💡 {payload['rationale']}")
+    parts.append(
+        "\n回复「确认」替换原任务并写入日历；要调整直接说（如「全排今天」「第 2 步挪到周五上午」）；回复「算了」取消。"
+    )
+    return "\n".join(parts)
+
+
 def _channel_cards_text(events: list[dict]) -> str:
     """远程轮建议卡 → 渠道文本化（2026-10-23 批 2；2026-12-18 增 split）：draft/split/delete 卡
     在渠道没有按钮，把条目内容和对话确认指引拼进回复（图头 confirm_shortcut 消费——回「确认/算了」
@@ -624,18 +651,9 @@ def _channel_cards_text(events: list[dict]) -> str:
                 parts.append("📋 待确认草案：\n" + "\n".join(lines)
                              + "\n\n回复「确认」写入日历；要调整直接说（如「体检改到下午3点」）；回复「算了」取消。")
         elif e.get("type") == "proposal" and e.get("kind") == "split":
-            payload = e.get("payload") or {}
-            src_title = str(payload.get("source_title") or "").strip()
-            lines = [
-                ln for i, it in enumerate(payload.get("items") or [], 1)
-                if (ln := _format_card_line(i, it, unscheduled_label="暂无空档·暂入收件箱"))
-            ]
-            if lines:
-                head = f"✂️ 任务拆解草案（原任务：{src_title}）：" if src_title else "✂️ 任务拆解草案："
-                parts.append(
-                    head + "\n" + "\n".join(lines)
-                    + "\n\n回复「确认」替换原任务并写入日历；要调整直接说（如「全排今天」「第 2 步挪到周五上午」）；回复「算了」取消。"
-                )
+            text = format_split_card_text(e.get("payload") or {})
+            if text:
+                parts.append(text)
         elif e.get("type") == "proposal" and e.get("kind") == "delete":
             titles = "、".join(
                 str(t.get("title") or "").strip()

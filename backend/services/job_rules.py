@@ -55,6 +55,7 @@ def hard_task_score(task, now: datetime) -> float | None:
     if (
         task.start_time is not None
         or getattr(task, "done_at", None) is not None
+        or getattr(task, "replaced_by_split_at", None) is not None
         or getattr(task, "recurrence_rule", None)
         or getattr(task, "parent_id", None) is not None
     ):

@@ -724,7 +724,8 @@ def build_split_plan(
         if proj is not None and not proj.is_deleted:
             proj_name = proj.name
 
-    orig_duration = tasks_svc._task_dur(task) or 120
+    actual_duration = tasks_svc._task_dur(task) or None
+    fallback_duration = actual_duration or 120
     default_priority = task.priority or 2
     fallback_rule = False
     normalized: list[dict] = []
@@ -743,7 +744,7 @@ def build_split_plan(
             "today": f"{now.date().isoformat()} 周{weekday_cn}",
             "task": {
                 "title": task.title,
-                "duration_mins": orig_duration,
+                "duration_mins": actual_duration,
                 "start_time": task.start_time.isoformat(timespec="minutes") if task.start_time else None,
                 "end_time": task.end_time.isoformat(timespec="minutes") if task.end_time else None,
                 "priority": default_priority,
@@ -819,7 +820,7 @@ def build_split_plan(
             raise TaskSplitUnavailableError(unavailable_msg or "任务拆解生成失败，请稍后重试")
         fallback_rule = True
         normalized = _build_rule_fallback_items(
-            task.title, orig_duration, mode=effective_mode, default_priority=default_priority,
+            task.title, fallback_duration, mode=effective_mode, default_priority=default_priority,
         )
         headline = f"按规则将「{task.title}」均分为 {len(normalized)} 块"[:TITLE_MAX_LEN]
         rationale = (
@@ -900,7 +901,7 @@ def build_split_plan(
         "source_title": task.title,
         "source_start": task.start_time.isoformat(timespec="seconds") if task.start_time else None,
         "source_end": task.end_time.isoformat(timespec="seconds") if task.end_time else None,
-        "source_duration": orig_duration,
+        "source_duration": actual_duration,
         "source_project_id": task.project_id,
         "source_project_name": proj_name,
         "source_priority": task.priority or 2,

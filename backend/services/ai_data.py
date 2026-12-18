@@ -249,6 +249,14 @@ def prune_behavior_events(db: Session, *, days: int = 90) -> int:
 _DEVIATION_MIN_COUNT = 3
 
 
+def active_unreplaced_task_clause():
+    """统计/节奏查询单源谓词：仅计入活跃且未被任务拆解替代的任务行。"""
+    from sqlalchemy import and_
+    from models import Task
+
+    return and_(Task.is_deleted.is_(False), Task.replaced_by_split_at.is_(None))
+
+
 def behavior_event_not_replaced_by_split():
     """排除关联任务已被任务拆解替代（replaced_by_split_at IS NOT NULL）的行为事件。
     使用 NOT EXISTS 天然放行 task_id IS NULL 的事件，并直接命中 tasks.id 主键索引。"""

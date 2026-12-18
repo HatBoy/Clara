@@ -324,11 +324,22 @@ def test_run_hardtask_llm_skip_silent(monkeypatch):
     _use_test_db(monkeypatch)
     _activate_model()
     with TestingSessionLocal() as db:
-        db.add(Task(title="写周报", duration_mins=120))
+        # 未填时长但高优：传给 LLM 的 duration_mins 应为 None（不伪造 120m 干扰 skip 判断）
+        db.add(Task(title="审批报销", priority=1, duration_mins=None))
         db.commit()
     import services.workflows as wf
-    monkeypatch.setattr(llm_svc, "call_llm", lambda *a, **kw: json.dumps({"skip": True}))
+
+    seen_duration = []
+
+    def _fake_skip(messages, **kw):
+        user_obj = json.loads(messages[-1]["content"])
+        seen_duration.append(user_obj["task"]["duration_mins"])
+        assert user_obj["allow_skip"] is True
+        return json.dumps({"skip": True})
+
+    monkeypatch.setattr(llm_svc, "call_llm", _fake_skip)
     asyncio.run(wf._run_hardtask())
+    assert seen_duration == [None]
     with TestingSessionLocal() as db:
         assert ai_data.list_proposals(db) == []
 

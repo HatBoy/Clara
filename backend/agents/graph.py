@@ -1218,19 +1218,12 @@ def run_hard_task(db: Session, task_id: str) -> dict | None:
     LLM 调用数 0-1。
     """
     from datetime import datetime as _dt
-    from models import Task
-    from services import task_split
+    from services import task_split, tasks as tasks_svc
     from services.job_rules import hard_task_score
     from services.llm import NoActiveModelError
 
-    task = db.get(Task, task_id)
-    if (
-        task is None
-        or task.is_deleted
-        or task.done_at is not None
-        or task.replaced_by_split_at is not None
-        or hard_task_score(task, _dt.now()) is None
-    ):
+    task = tasks_svc.get_task(db, task_id)
+    if task is None or hard_task_score(task, _dt.now()) is None:
         return None
     try:
         payload, summary = task_split.build_split_plan(

@@ -45,6 +45,7 @@ from sqlalchemy.orm import Session
 from models import (BehaviorEvent, EpisodicFact, Project, Proposal, StatsMessage,
                     StatsReport, Task)
 from services.ai_data import (
+    active_unreplaced_task_clause,
     adoption_stats,
     aggregate_deviations,
     behavior_event_not_replaced_by_split,
@@ -320,8 +321,7 @@ def _calculate_habits(db: Session, lo: datetime, hi: datetime) -> dict:
 
     # 1. 完成任务时段分析（待办+日程，按星期几+时段聚合）
     done_rows = list(db.scalars(select(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.done_at.is_not(None),
         Task.done_at >= lo, Task.done_at < hi,
     )))
@@ -391,14 +391,12 @@ def _calculate_habits(db: Session, lo: datetime, hi: datetime) -> dict:
     priority_completion = {}
     for pri_val, pri_key in [(1, "high"), (2, "medium"), (3, "low")]:
         created = db.scalar(select(func.count()).select_from(Task).where(
-            Task.is_deleted.is_(False),
-            Task.replaced_by_split_at.is_(None),
+            active_unreplaced_task_clause(),
             Task.priority == pri_val,
             Task.created_at >= lo, Task.created_at < hi,
         )) or 0
         done = db.scalar(select(func.count()).select_from(Task).where(
-            Task.is_deleted.is_(False),
-            Task.replaced_by_split_at.is_(None),
+            active_unreplaced_task_clause(),
             Task.priority == pri_val,
             Task.done_at.is_not(None),
             Task.done_at >= lo, Task.done_at < hi,
@@ -459,8 +457,7 @@ def _period_buckets(db: Session, days: int, periods: int = 4) -> list[dict]:
     buckets = [dict(done=0, created=0, held=0, mins=0) for _ in range(periods)]
 
     done_rows = db.scalars(select(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.start_time.is_(None),
         Task.done_at.is_not(None),
         Task.done_at >= wide_lo, Task.done_at < lo,
@@ -471,8 +468,7 @@ def _period_buckets(db: Session, days: int, periods: int = 4) -> list[dict]:
             buckets[i]["done"] += 1
 
     created_rows = db.scalars(select(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.start_time.is_(None),
         Task.created_at >= wide_lo, Task.created_at < lo,
     ))
@@ -561,8 +557,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     # 只经 BehaviorEvent 进洞察不作 KPI）
     prev_lo = lo - (hi - lo)
     done_rows_all = list(db.scalars(select(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.done_at.is_not(None),
         Task.done_at >= prev_lo, Task.done_at < hi,
     )))
@@ -574,8 +569,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     # 新增待办 = 窗口内创建 ∧ 当前仍是待办形态（与完成待办对称排除排期项——
     # 出身待办不可判：create_task 带时间即置 ever_scheduled）
     todos_created = db.scalar(select(func.count()).select_from(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.start_time.is_(None),
         Task.created_at >= lo, Task.created_at < hi,
     )) or 0
@@ -601,8 +595,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     # 口径对齐收件箱视图（2026-11-17 修复）：未排期未完成且**未归属项目**——
     # 与侧栏「收件箱」徽标/收件箱页一致（归属项目的待办在项目页，不算收件箱）
     inbox_backlog = db.scalar(select(func.count()).select_from(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.start_time.is_(None), Task.done_at.is_(None),
         Task.project_id.is_(None),
     )) or 0

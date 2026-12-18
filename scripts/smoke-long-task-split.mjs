@@ -257,6 +257,7 @@ async function main() {
   let backendProc = null;
   let viteProc = null;
   let browser = null;
+  let passed = false;
 
   try {
     fakeLlm = await startFakeLlmServer();
@@ -442,7 +443,23 @@ async function main() {
       (await newSplitCard.locator(".copilot-split-pill.active").textContent())?.includes("分散多日"),
       "快捷重算后「分散多日」未激活",
     );
-    console.log("[6/7] 草案卡（完整日期时段/30字上限）、Before/After 幽灵对照与快捷重算通过 ✓");
+    // 验证快捷重算后的跨日日期时段与画布新版幽灵预览块已实时刷新
+    const recomputedMetas = await newSplitCard.locator(".copilot-proposal-item-meta").allTextContents();
+    assert(recomputedMetas.length === 3 && recomputedMetas.some((m) => m.includes("后天")), `快捷重算后未出现后天排期：${recomputedMetas.join(", ")}`);
+    await newSplitCard.locator(".copilot-split-item-btn").first().click();
+    await page.locator(".timeline-event.ghost").filter({ hasText: "分散·调研与资料整理" }).waitFor({
+      state: "visible",
+      timeout: 8000,
+    });
+    // 切回原大任务所在日（明天），随后验证采纳会自动跨日跳转到首块所在日（后天）
+    const prevDayBtn = page.locator(".schedule-date-nav button").first();
+    await prevDayBtn.click();
+    await page.waitForFunction(
+      (want) => (document.querySelector(".schedule-date")?.textContent || "").trim() === want,
+      dateBeforeAccept,
+      { timeout: 8000 },
+    );
+    console.log("[6/7] 草案卡（完整日期时段/30字上限）、Before/After 幽灵对照与快捷重算画布预览更新通过 ✓");
 
     // —— Step E: 采纳替换、自动跳转首块日期、清幽灵块、撤销条 ——
     await newSplitCard.getByRole("button", { name: "采纳" }).click();
@@ -455,13 +472,17 @@ async function main() {
     assert((await page.locator(".timeline-event.ghost").count()) === 0, "采纳后画布仍残留幽灵块");
     assert((await page.locator(".timeline-event.card.ghost-replacing").count()) === 0, "采纳后仍残留待替换态");
 
-    // 自动跨日跳转到首块日期（明天 -> 后天）且首块显现在画布上
+    // 自动跨日跳转到首块日期（明天 -> 后天），且该日两块拆解任务块均显现在画布上
     const dateAfterAccept = (await page.locator(".schedule-date").first().textContent())?.trim() || "";
     assert(
       dateAfterAccept !== dateBeforeAccept,
       `采纳后未自动跨日跳转到首块日期（操作前=${dateBeforeAccept}，操作后=${dateAfterAccept}）`,
     );
     await page.locator(".timeline-event.card").filter({ hasText: "分散·调研与资料整理" }).waitFor({
+      state: "visible",
+      timeout: 8000,
+    });
+    await page.locator(".timeline-event.card").filter({ hasText: "分散·撰写核心方案" }).waitFor({
       state: "visible",
       timeout: 8000,
     });
@@ -479,31 +500,39 @@ async function main() {
     await page.locator(".schedule-date").first().click();
     await page.keyboard.press("Control+z");
     await page.waitForFunction(
-      async () => {
-        const res = await fetch("http://127.0.0.1:8000/api/tasks");
+      async (baseUrl) => {
+        const res = await fetch(`${baseUrl}/api/tasks`);
         const list = await res.json();
         return list.some((t) => t.title === "年度产品规划方案") && !list.some((t) => t.title.startsWith("分散·"));
       },
-      null,
+      BACKEND_URL,
       { timeout: 10000 },
     );
 
     assert(pageErrors.length === 0, `页面存在未捕获异常：${pageErrors.join("; ")}`);
+    passed = true;
     console.log("[7/7] 采纳原子替换、跨日跳转首块、清幽灵块与 Ctrl+Z 原子恢复原大任务全绿 ✓");
   } finally {
     if (browser) await browser.close().catch(() => {});
     await killTree(viteProc);
     await killTree(backendProc);
     if (fakeLlm) await new Promise((r) => fakeLlm.server.close(r));
-    backendLogStream.end();
-    fs.rmSync(tmpDir, { recursive: true, force: true });
+    await new Promise((r) => backendLogStream.end(r));
+    const devWalAfter = fileMtime(devWalPath);
+    if (devWalBefore !== devWalAfter) {
+      console.error(`隔离校验失败：开发库 clara.db-wal mtime 发生变化（${devWalBefore} -> ${devWalAfter}）`);
+      process.exitCode = 1;
+    }
+    if (passed) {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    } else {
+      console.error(`后端日志已保留：${backendLogPath}\n--- 后端尾部输出 ---\n${backendTail.text()}`);
+    }
   }
 
-  const devWalAfter = fileMtime(devWalPath);
-  assert(
-    devWalBefore === devWalAfter,
-    `开发库 clara.db-wal mtime 发生变化（${devWalBefore} -> ${devWalAfter}），隔离失败！`,
-  );
+  if (process.exitCode && process.exitCode !== 0) {
+    throw new Error("开发库隔离校验失败");
+  }
   console.log("ALL E2E CHECKS PASSED (dev DB untouched).");
 }
 

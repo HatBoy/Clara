@@ -1146,11 +1146,12 @@ def execution_rhythm(db: Session, *, window_days: int = 14) -> dict:
     - top_deferred = reschedule_count 降序 top3（「这件事一直被挤」的清单），
       条目带 priority（统计域「要事霸占拖延榜」行为推断的证据源）。
     planned_count=0 时 rate/avg 均 None，注入端提示词层据实降级。"""
+    from services.ai_data import active_unreplaced_task_clause
+
     day0 = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     lo = day0 - timedelta(days=window_days)
     rows = list(db.scalars(select(Task).where(
-        Task.is_deleted.is_(False),
-        Task.replaced_by_split_at.is_(None),
+        active_unreplaced_task_clause(),
         Task.start_time.is_not(None),
         Task.start_time >= lo, Task.start_time < day0,
     )))
