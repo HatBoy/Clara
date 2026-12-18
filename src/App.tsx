@@ -1301,6 +1301,31 @@ function App() {
 
   // —— AI 排期草案（阶段二）：幽灵方块驱动与采纳落库 ——
 
+  // 拆解采纳反馈文案单源（卡片按钮与对话快捷确认共享）：块数 + 日期跨度 + 暂入收件箱数
+  const showSplitUndoBar = useCallback(
+    (totalCount: number, scheduledStarts: string[]) => {
+      const sorted = [...scheduledStarts].sort((a, b) => a.localeCompare(b));
+      const inboxN = totalCount - sorted.length;
+      const todayEpoch = epochDayOf(new Date());
+      let spanPart = "";
+      if (sorted.length > 0) {
+        const firstDay = formatRelativeDay(sorted[0], todayEpoch);
+        const lastDay = formatRelativeDay(sorted[sorted.length - 1], todayEpoch);
+        spanPart = firstDay === lastDay ? firstDay : `${firstDay} – ${lastDay}`;
+      }
+      const detailParts = [
+        spanPart,
+        inboxN > 0 ? `含 ${inboxN} 块暂入收件箱` : "",
+      ].filter(Boolean);
+      const summaryLabel = `已拆解为 ${totalCount} 个任务块${detailParts.length ? `（${detailParts.join(" · ")}）` : ""}`;
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      setHasUndoStack(true);
+      setUndoHint({ label: summaryLabel });
+      undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
+    },
+    [],
+  );
+
   // 建任务、改期、删除、拆解替换和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
   const handleDecide = useCallback(
     async (id: string, items: ProposalDecision[]) => {
@@ -1323,25 +1348,10 @@ function App() {
                 Boolean(r.scheduled && r.task_id && r.start_time),
             )
             .sort((a, b) => a.start_time.localeCompare(b.start_time));
-          const inboxN = accepted.length - scheduled.length;
-          const todayEpoch = epochDayOf(new Date());
-          let spanPart = "";
-          if (scheduled.length > 0) {
-            const firstDay = formatRelativeDay(scheduled[0].start_time, todayEpoch);
-            const lastDay = formatRelativeDay(
-              scheduled[scheduled.length - 1].start_time,
-              todayEpoch,
-            );
-            spanPart = firstDay === lastDay ? firstDay : `${firstDay} – ${lastDay}`;
-          }
-          const detailParts = [spanPart, inboxN > 0 ? `含 ${inboxN} 块暂入收件箱` : ""].filter(
-            Boolean,
+          showSplitUndoBar(
+            accepted.length,
+            scheduled.map((r) => r.start_time),
           );
-          const summaryLabel = `已拆解为 ${accepted.length} 个任务块${detailParts.length ? `（${detailParts.join(" · ")}）` : ""}`;
-          if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-          setHasUndoStack(true);
-          setUndoHint({ label: summaryLabel });
-          undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
           if (scheduled.length > 0) {
             dispatchCanvasJump(scheduled[0].start_time, {
               taskId: scheduled[0].task_id,
@@ -1355,7 +1365,7 @@ function App() {
         setAiRefreshKey((k) => k + 1);
       }
     },
-    [reloadTasks],
+    [reloadTasks, showSplitUndoBar],
   );
 
   const handleSuggestDrop = useCallback(
@@ -1441,13 +1451,16 @@ function App() {
         if (frontend.length) upsertTasks(frontend);
         reloadTasks();
         notifyPeer("main", { kind: "reload" });
-        refreshUndo();
-        const firstScheduled = apiTasks
+        const scheduled = apiTasks
           .filter((t): t is ApiTask & { start_time: string } => Boolean(t.start_time))
-          .sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
-        if (firstScheduled) {
-          dispatchCanvasJump(firstScheduled.start_time, {
-            taskId: firstScheduled.id,
+          .sort((a, b) => a.start_time.localeCompare(b.start_time));
+        showSplitUndoBar(
+          apiTasks.length,
+          scheduled.map((t) => t.start_time),
+        );
+        if (scheduled.length > 0) {
+          dispatchCanvasJump(scheduled[0].start_time, {
+            taskId: scheduled[0].id,
             onlyIfDifferentDay: true,
           });
         }
@@ -1473,7 +1486,7 @@ function App() {
         }
       }
     },
-    [projectNameById, upsertTasks, reloadTasks, refreshUndo, maybePromptLongTask],
+    [projectNameById, upsertTasks, reloadTasks, showSplitUndoBar, maybePromptLongTask],
   );
 
   // 一次提交整份选择；未勾选是跳过，不是拒绝数据源。

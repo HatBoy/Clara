@@ -48,7 +48,7 @@ from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy.orm import Session
 
 from agents import nodes
-from agents.common import bump_day_load
+from agents.common import bump_day_load, status_emitter
 from agents.parsing import is_int as _is_int, loads_obj as _loads_obj
 from agents.prompts import MERGE_PROMPT, SOURCE_DIGEST_PROMPT
 from agents.state import AgentState
@@ -1126,7 +1126,7 @@ def strategist_node(state: AgentState) -> dict:
                 if "active_split" in state
                 else ai_data.active_split(db)
             )
-            has_split_verb = bool(nodes._SPLIT_VERB_RE.search(raw))
+            has_split_verb = nodes.is_split_verb(raw)
             matched_new = task_split.match_split_target_task(db, raw) if has_split_verb else None
 
             # ① 活跃 split 草案自然语言微调（除非用户明确点名拆解另一个不同任务）
@@ -1136,13 +1136,13 @@ def strategist_node(state: AgentState) -> dict:
                 and (matched_new is None or matched_new.id == active_split["source_task_id"])
                 and not _COACH_NON_SPLIT_RE.search(raw)
                 and (
-                    nodes._SPLIT_REFINE_RE.search(raw)
+                    nodes.is_split_refinement(raw)
                     or has_split_verb
                     or task_split.infer_split_mode(raw, default="") != ""
-                    or nodes._TIME_HINT_RE.search(raw)
+                    or nodes.has_time_hint(raw)
                 )
             ):
-                nodes._status_emitter()("正在根据你的要求重新调整拆解草案…")
+                status_emitter()("正在根据你的要求重新调整拆解草案…")
                 next_mode = task_split.infer_split_mode(raw, default="auto")
                 try:
                     payload, summary = task_split.build_split_plan(
@@ -1151,6 +1151,7 @@ def strategist_node(state: AgentState) -> dict:
                         mode=next_mode,
                         instruction=raw,
                         previous_items=active_split.get("items") or [],
+                        previous_mode=active_split.get("mode") or "auto",
                         allow_rule_fallback=False,
                     )
                 except (KeyError, task_split.TaskSplitConflictError):
@@ -1167,7 +1168,7 @@ def strategist_node(state: AgentState) -> dict:
 
             # ② 发起新任务拆解（命中库内单次未完成任务 → 统一产出 kind="split" 替换草案）
             if matched_new is not None:
-                nodes._status_emitter()("正在拆解任务并保序排期…")
+                status_emitter()("正在拆解任务并保序排期…")
                 try:
                     payload, summary = task_split.build_split_plan(
                         db,

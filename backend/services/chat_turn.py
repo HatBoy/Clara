@@ -269,7 +269,7 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     ):
         from services import task_split
 
-        task_split._supersede_pending_splits(db, str(split_proposal["source_task_id"]))
+        task_split.supersede_pending_splits(db, str(split_proposal["source_task_id"]))
         proposal = ai_data.create_proposal(
             db,
             kind="split",

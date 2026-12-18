@@ -89,18 +89,39 @@ _PRIORITY_LABELS = {1: "高", 2: "中", 3: "低"}
 _CHAT_SUMMARY_PREFIX = "（更早对话的脉络摘要，供衔接参考）"
 # 高确信幕僚长（coach）预路由词表（模块级预编译，避免热路径反复编译正则）
 _SPLIT_VERB_RE = re.compile(r"拆解|拆分|分解|拆成|拆一下|帮我拆")
+_SPLIT_QA_GUARD_RE = re.compile(r"(?:拆解后|拆出来|拆好的|拆完后|拆出的).{0,10}(?:什么|哪|多少|吗|呢|有没有|有哪些)")
+_STEP_REMOVE_RE = re.compile(
+    r"(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
+)
 _SPLIT_REFINE_RE = re.compile(
     r"第\s*[一二三四五六1-6]\s*[步块条个]"
     r"|合并成?|再拆|拆细|拆成|拆少|拆多|太细|太粗|太碎|太长|太短"
     r"|集中.{0,4}(?:今天|当天|明天|一块|一起)|分散.{0,4}(?:多[天日]|几天|排)"
     r"|全[部都]?.{0,3}(?:排|放|挪|改|搞定|完成)"
-    r"|(?:挪|移|调|改)[到成].{0,8}(?:今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d+\s*[点时分钟块步])"
-    r"|(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条]|最后一步|那[一]?[步块])"
+    r"|(?:挪|移|调|改)[到成在].{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d+\s*[点时分钟块步])"
+    r"|^(?:帮我|请你?|麻烦)?(?:排到|排在|安排到|安排在|放到).{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上)"
+    r"|(?:今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]).{0,3}(?:排完|搞定|做完)"
+    r"|(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
     r"|每[步块].{0,4}\d+\s*分钟"
 )
 _COACH_HINT_RE = re.compile(
     r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)"
 )
+
+
+def is_split_verb(text: str) -> bool:
+    """判定原话是否包含明确任务拆解强词（排除已拆解结果的纯查询问句）。"""
+    return bool(_SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text))
+
+
+def is_split_refinement(text: str) -> bool:
+    """判定原话是否命中活跃拆解草案的自然语言微调模式。"""
+    return bool(_SPLIT_REFINE_RE.search(text))
+
+
+def has_time_hint(text: str) -> bool:
+    """判定原话是否包含时间/日期线索。"""
+    return bool(_TIME_HINT_RE.search(text))
 
 
 
@@ -376,12 +397,12 @@ def center_router(state: AgentState) -> dict:
         from agents.strategist.classifier import _CRISIS_RE
 
         # 活跃拆解草案自然语言微调预路由（long-task-split 票 04）：存在未决 split 草案时，
-        # 「全排今天搞定」「第 2 步挪到周五上午」「拆太细了合并成 3 块」优先直达 coach，
-        # 避免被 schedule/qa/delete 抢单
+        # 「全排今天搞定」「第 2 步挪到周五上午」「拆太细了合并成 3 块」「不要最后一步」优先直达 coach，
+        # 避免被 schedule/qa/delete 抢单（步骤剔除句豁免 _PREF_NEG_RE 中的「不要」）
         active_split = state.get("active_split")
         if (isinstance(active_split, dict) and active_split.get("source_task_id")
-                and _SPLIT_REFINE_RE.search(raw)
-                and not _PREF_NEG_RE.search(raw)
+                and is_split_refinement(raw)
+                and (not _PREF_NEG_RE.search(raw) or _STEP_REMOVE_RE.search(raw))
                 and not _CRISIS_RE.search(raw)):
             logger.info("[router] 规则预路由 → coach（活跃拆解草案微调，零 LLM）")
             return _early("coach")
@@ -389,7 +410,7 @@ def center_router(state: AgentState) -> dict:
         # 任务拆解预路由（long-task-split 票 04）：拆解强词与时间/排期表达并存时
         # （如「把大任务拆成几步排到明天」「拆分一下并安排到后天」）必须优先于 schedule / qa
         # 预路由，避免被普通排期或疑问词「几」抢单
-        if (_SPLIT_VERB_RE.search(raw)
+        if (is_split_verb(raw)
                 and not _DELETE_VERB_RE.search(raw)
                 and not _PREF_NEG_RE.search(raw)
                 and not _CRISIS_RE.search(raw)):
@@ -468,8 +489,8 @@ def center_router(state: AgentState) -> dict:
     active_split = state.get("active_split")
     if not pending and isinstance(active_split, dict) and active_split.get("source_task_id"):
         prefixes.append(
-            f"（当前有待确认的任务拆解草案：「{active_split.get('source_title') or ''}」，"
-            f"共 {len(active_split.get('items') or [])} 步；若用户是在调整该拆解方案的步骤、数量或时间分布，请判 coach）"
+            f"（当前待确认任务拆解草案：「{active_split.get('source_title') or ''}」，"
+            f"共 {len(active_split.get('items') or [])} 步）"
         )
     if chat_summary:
         prefixes.append(f"（更早对话摘要，供衔接）\n{chat_summary}")

@@ -185,6 +185,8 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
   if (proposal.kind === "question") return null;
 
   const payload = proposal.payload ?? {};
+  const sourceTaskId =
+    typeof payload.source_task_id === "string" ? payload.source_task_id : null;
   const draftItems =
     proposal.kind === "schedule" && Array.isArray(payload.draft_plan)
       ? (payload.draft_plan as DraftPlanItem[])
@@ -383,7 +385,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           {typeof payload.rationale === "string" && payload.rationale && (
             <p className="copilot-proposal-note">{payload.rationale}</p>
           )}
-          {pending && typeof payload.source_task_id === "string" && onRecomputeSplit && (
+          {pending && sourceTaskId && onRecomputeSplit && (
             <div className="copilot-split-pills" role="group" aria-label="快捷重算拆解节奏">
               {SPLIT_QUICK_PILLS.map((pill) => {
                 const isActive = payload.mode === pill.mode;
@@ -395,7 +397,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                     className={`copilot-split-pill${isActive ? " active" : ""}`}
                     aria-pressed={isActive}
                     disabled={busy}
-                    onClick={() => void triggerRecompute(payload.source_task_id as string, pill.mode)}
+                    onClick={() => void triggerRecompute(sourceTaskId, pill.mode)}
                   >
                     {isLoading ? "重算中…" : pill.label}
                   </button>
@@ -1026,6 +1028,11 @@ function CopilotPanel({
       .then((rows) => setModelReady(rows.some((m) => m.is_active)))
       .catch(() => {});
 
+  const mountSplitGhost = (prop: AiProposal) => {
+    const sd = splitProposalToDraft(prop);
+    onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+  };
+
   // 重拉会话历史 / 建议列表（挂载、发送收尾、工作流广播递增 refreshKey 三处复用）
   const draftIdRef = useRef<string | null>(draft?.proposalId ?? null);
   useEffect(() => {
@@ -1042,18 +1049,27 @@ function CopilotPanel({
       if (activeDraftId) {
         const matched = rows.find((r) => r.id === activeDraftId);
         if (matched && matched.outcome !== null) {
-          // 旧 split 草案被快捷重算/对话微调置 ignored 后，立即接管新版活跃拆解草案的画布幽灵块
-          if (latestSplit) {
-            const sd = splitProposalToDraft(latestSplit);
-            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
-          } else {
-            onDiscardDraft();
-          }
+          // 仅当同原任务的 split 草案被重算/微调置为 ignored 时自动接管新版幽灵块；
+          // 已采纳或已拒绝（含远程渠道结算）一律清除幽灵，绝不误挂其他任务的未决草案
+          const matchedSourceId =
+            matched.kind === "split" && typeof matched.payload?.source_task_id === "string"
+              ? matched.payload.source_task_id
+              : null;
+          const replacement =
+            matched.outcome === "ignored" && matchedSourceId
+              ? rows.find(
+                  (r) =>
+                    r.kind === "split" &&
+                    r.outcome === null &&
+                    r.payload?.source_task_id === matchedSourceId,
+                )
+              : undefined;
+          if (replacement) mountSplitGhost(replacement);
+          else onDiscardDraft();
         }
       } else if (latestSplit) {
         // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
-        const sd = splitProposalToDraft(latestSplit);
-        onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+        mountSplitGhost(latestSplit);
       }
     }).catch(() => {});
   };
@@ -1289,8 +1305,7 @@ function CopilotPanel({
             resolved_at: null,
           };
           if (nextProp.kind === "split") {
-            const sd = splitProposalToDraft(nextProp);
-            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+            mountSplitGhost(nextProp);
           }
           const srcTaskId =
             nextProp.kind === "split" && typeof ev.payload?.source_task_id === "string"
@@ -1565,8 +1580,7 @@ function CopilotPanel({
                           onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
                           onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
                           onPreviewSplitItem={(item) => {
-                            const sd = splitProposalToDraft(linked);
-                            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+                            mountSplitGhost(linked);
                             if (item.start) {
                               dispatchCanvasJump(item.start, { ghostTitle: item.title });
                             }

@@ -581,56 +581,55 @@ def render_channel_markdown(text: str, has_cards: bool = False) -> str:
     return body
 
 
+def _format_card_line(
+    idx: int,
+    item: dict,
+    *,
+    unscheduled_label: str = "",
+) -> str | None:
+    """将单条排期/拆解草案项格式化为渠道纯文本行。"""
+    if not isinstance(item, dict):
+        return None
+    title = str(item.get("title") or "").strip()
+    if not title:
+        return None
+    when = ""
+    start = item.get("start")
+    if isinstance(start, str) and len(start) >= 16:
+        try:
+            when = datetime.fromisoformat(start).strftime("%m-%d %H:%M")
+        except ValueError:
+            pass
+    elif unscheduled_label:
+        when = unscheduled_label
+    dur = item.get("duration")
+    if isinstance(dur, int) and dur:
+        when += f"（{dur}分钟）"
+    return f"{idx}. {title} {when}".rstrip()
+
+
 def _channel_cards_text(events: list[dict]) -> str:
-    """远程轮建议卡 → 渠道文本化（2026-10-23 批 2）：draft/delete 卡在渠道没有
-    按钮，把条目内容和对话确认指引拼进回复（图头 confirm_shortcut 消费——
-    回「确认/算了」即采纳/撤下，与桌面点卡片等价）。applied 已落库无需引导；
-    inbox/preflight 采纳语义在桌面端，走泛化尾注不在此处理。纯函数测试直测。"""
+    """远程轮建议卡 → 渠道文本化（2026-10-23 批 2；2026-12-18 增 split）：draft/split/delete 卡
+    在渠道没有按钮，把条目内容和对话确认指引拼进回复（图头 confirm_shortcut 消费——回「确认/算了」
+    即采纳/撤下，与桌面点卡片等价）。applied 已落库无需引导；inbox/preflight 采纳语义在桌面端，
+    走泛化尾注不在此处理。纯函数测试直测。"""
     parts: list[str] = []
     for e in events:
         if e.get("type") == "draft":
-            lines = []
-            for i, d in enumerate(e.get("draft_plan") or [], 1):
-                title = str(d.get("title") or "").strip()
-                if not title:
-                    continue
-                when = ""
-                start = d.get("start")
-                if isinstance(start, str) and len(start) >= 16:
-                    try:
-                        when = datetime.fromisoformat(start).strftime("%m-%d %H:%M")
-                    except ValueError:
-                        pass
-                dur = d.get("duration")
-                if isinstance(dur, int) and dur:
-                    when += f"（{dur}分钟）"
-                lines.append(f"{i}. {title} {when}".rstrip())
+            lines = [
+                ln for i, d in enumerate(e.get("draft_plan") or [], 1)
+                if (ln := _format_card_line(i, d))
+            ]
             if lines:
                 parts.append("📋 待确认草案：\n" + "\n".join(lines)
                              + "\n\n回复「确认」写入日历；要调整直接说（如「体检改到下午3点」）；回复「算了」取消。")
         elif e.get("type") == "proposal" and e.get("kind") == "split":
             payload = e.get("payload") or {}
             src_title = str(payload.get("source_title") or "").strip()
-            lines = []
-            for i, it in enumerate(payload.get("items") or [], 1):
-                if not isinstance(it, dict):
-                    continue
-                title = str(it.get("title") or "").strip()
-                if not title:
-                    continue
-                when = ""
-                start = it.get("start")
-                if isinstance(start, str) and len(start) >= 16:
-                    try:
-                        when = datetime.fromisoformat(start).strftime("%m-%d %H:%M")
-                    except ValueError:
-                        pass
-                else:
-                    when = "暂无空档·暂入收件箱"
-                dur = it.get("duration")
-                if isinstance(dur, int) and dur:
-                    when += f"（{dur}分钟）"
-                lines.append(f"{i}. {title} {when}".rstrip())
+            lines = [
+                ln for i, it in enumerate(payload.get("items") or [], 1)
+                if (ln := _format_card_line(i, it, unscheduled_label="暂无空档·暂入收件箱"))
+            ]
             if lines:
                 head = f"✂️ 任务拆解草案（原任务：{src_title}）：" if src_title else "✂️ 任务拆解草案："
                 parts.append(

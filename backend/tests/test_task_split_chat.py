@@ -554,4 +554,107 @@ def test_desktop_chat_shortcut_confirm_stale_split_returns_conflict_with_zero_wr
         assert db.scalars(sa_select(Task).where(Task.split_from_id == tid)).all() == []
 
 
+# —— 切片 5（审查收口回归）：边界微调、截止日、防劫持与逾期任务匹配 ————————————
+
+
+def test_refinement_edge_cases_earlier_step1_multistep_deadline_and_guards(client, monkeypatch):
+    """覆盖双轴审查发现的全部边界：
+    1) 首步可提前到原未来排期之前 + 同分句多步覆盖（「第 1 步和第 2 步都挪到明天上午」）；
+    2) 截止日约束（「全排在后天前」）限制最晚排期日；
+    3) 「不要最后一步」「排到明天下午吧」「重新拆解一下」不误判偏好/排期/无关任务，且 previous_draft.mode 传旧草案原模式；
+    4) 逾期未完成任务对话拆解可命中，已拆解结果查询问句不误入拆解预路由。"""
+    from agents.nodes import center_router
+    from agents.prompts import ROUTER_PROMPT, TASK_SPLIT_PROMPT
+    from services import llm as llm_svc
+
+    _activate_model()
+    orig_start = _day_at(4, 9, 0)
+    with TestingSessionLocal() as db:
+        settings_svc.update_settings(db, SettingsUpdate(
+            calendar_start_min=480,
+            calendar_end_min=1320,
+            lunch_enabled=False,
+            work_minutes_per_day=360,
+        ))
+        src = tasks.create_task(db, TaskCreate(
+            title="设计新版权限系统",
+            start_time=orig_start,
+            end_time=orig_start + timedelta(minutes=180),
+            duration_mins=180,
+            priority=1,
+        ))
+        # 故意放入干扰任务，验证「重新拆解一下」不会被「重新整理报销单」劫持
+        tasks.create_task(db, TaskCreate(title="重新整理报销单", duration_mins=60))
+        overdue = tasks.create_task(db, TaskCreate(
+            title="补写上月复盘材料",
+            start_time=_day_at(-2, 10, 0),
+            end_time=_day_at(-2, 13, 0),
+            duration_mins=180,
+        ))
+        tid, overdue_id = src.id, overdue.id
+
+    captured_reqs: list[dict] = []
+
+    def fake_split_llm(messages, **kwargs):
+        assert TASK_SPLIT_PROMPT[:20] in messages[0]["content"]
+        req = json.loads(messages[-1]["content"])
+        captured_reqs.append(req)
+        return json.dumps({
+            "headline": "权限系统三步走",
+            "rationale": "按边界要求调整",
+            "items": [
+                {"title": "权限·梳理角色模型", "duration": 60},
+                {"title": "权限·编写鉴权中间件", "duration": 60},
+                {"title": "权限·补充回归测试", "duration": 60},
+            ],
+        }, ensure_ascii=False)
+
+    monkeypatch.setattr(llm_svc, "call_llm", fake_split_llm)
+
+    # 先以 compact_today 生成活跃草案，用于校验后续微调透传 previous_draft.mode == "compact_today"
+    client.post(f"/api/tasks/{tid}/split", json={"mode": "compact_today"})
+
+    # 1. 同分句多步提前到原未来排期（day+4）之前：「第 1 步和第 2 步都挪到明天上午」
+    ev1 = _stream_chat(client, "第 1 步和第 2 步都挪到明天上午")
+    p1 = next(e for e in ev1 if e.get("type") == "proposal" and e.get("kind") == "split")
+    tomorrow = (datetime.now() + timedelta(days=1)).date()
+    s1 = [datetime.fromisoformat(it["start"]) for it in p1["payload"]["items"]]
+    assert s1[0].date() == tomorrow and s1[0].hour < 12
+    assert s1[1].date() == tomorrow and s1[1].hour < 12
+    assert captured_reqs[-1]["previous_draft"]["mode"] == "compact_today"
+
+    # 2. 截止日约束：「全排在后天前」→ 全部落在 <= day+2
+    ev2 = _stream_chat(client, "全排在后天前")
+    p2 = next(e for e in ev2 if e.get("type") == "proposal" and e.get("kind") == "split")
+    day2 = (datetime.now() + timedelta(days=2)).date()
+    for it in p2["payload"]["items"]:
+        assert it["start"] is not None
+        assert datetime.fromisoformat(it["start"]).date() <= day2
+
+    # 3. 活跃草案下「不要最后一步」「排到明天下午吧」「重新拆解一下」均留在当前原任务微调
+    for phrase in ("不要最后一步", "排到明天下午吧", "重新拆解一下"):
+        ev = _stream_chat(client, phrase)
+        prop_ev = next((e for e in ev if e.get("type") == "proposal" and e.get("kind") == "split"), None)
+        assert prop_ev is not None, f"微调语「{phrase}」未生成新版 split 草案：{ev}"
+        assert prop_ev["payload"]["source_task_id"] == tid
+
+    # 4. 逾期未完成任务对话拆解同样命中统一 kind="split"
+    ev_overdue = _stream_chat(client, "把补写上月复盘材料拆成几步排到明天")
+    p_overdue = next((e for e in ev_overdue if e.get("type") == "proposal" and e.get("kind") == "split"), None)
+    assert p_overdue is not None and p_overdue["payload"]["source_task_id"] == overdue_id
+
+    # 5. 已拆解结果纯查询问句不误入拆解预路由
+    router_hits: list[str] = []
+
+    def fake_router(messages, **kwargs):
+        assert ROUTER_PROMPT[:20] in messages[0]["content"]
+        router_hits.append(messages[-1]["content"])
+        return json.dumps({"intent": "qa", "reason": "查询"})
+
+    monkeypatch.setattr(llm_svc, "call_llm", fake_router)
+    assert center_router({"user_input": "拆解后的任务有哪些？", "pending": None}) == {"intent": "qa"}
+    assert len(router_hits) == 0 or router_hits[-1]  # 走 qa 预路由或 LLM qa 均可，绝不判 coach
+
+
+
 

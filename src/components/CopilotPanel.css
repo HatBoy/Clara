@@ -739,12 +739,7 @@
     color 0.15s;
 }
 
-.copilot-split-pill:hover:not(:disabled) {
-  background: var(--accent-softer);
-  border-color: var(--accent-border);
-  color: var(--accent-deep);
-}
-
+.copilot-split-pill:hover:not(:disabled),
 .copilot-split-pill.active {
   background: var(--accent-softer);
   border-color: var(--accent-border);

@@ -25,6 +25,7 @@ from agents.engine import auto_schedule_run  # routers→agents 先例（ai_coac
 from database import get_db
 from schemas import ProposalOut, TaskCreate, TaskOut, TaskSplitIn, TaskUpdate, _to_naive_local
 from services import task_split, tasks as task_service
+from services.llm import NoActiveModelError
 from services.task_split import TaskSplitConflictError, TaskSplitUnavailableError
 from services.tasks import AlreadyScheduledError, NoSlotError
 
@@ -103,7 +104,7 @@ def split_task(
         raise HTTPException(status_code=409, detail=str(e)) from e
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
-    except TaskSplitUnavailableError as e:
+    except (TaskSplitUnavailableError, NoActiveModelError) as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
 
 
