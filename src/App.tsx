@@ -85,6 +85,7 @@ import {
   splitTask,
   type ProposalDecision,
   type DraftPlanItem,
+  type SplitMode,
 } from "./lib/ai";
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "./lib/settings";
 import {
@@ -545,7 +546,7 @@ function App() {
   useEffect(() => {
     const es = new EventSource(`${API_BASE}/api/ai/stream`);
     es.onmessage = (e) => {
-      let ev: { type?: string; headline?: string };
+      let ev: { type?: string; headline?: string; tasks_changed?: boolean };
       try {
         ev = JSON.parse(e.data);
       } catch {
@@ -586,9 +587,8 @@ function App() {
       // 端任何提示都是噪音，2026-10-23 口径不变）
       setAiRefreshKey((k) => k + 1);
       if (!copilotVisibleRef.current) setAiUnread((n) => n + 1);
-      // 采集轮直落收件箱的任务实时可见（2026-11-04 真机批）：trusted 直通建的
-      // 任务此前只靠用户切页/写操作触发重拉才出现——ingest 事件显式重拉任务
-      if (ev.type === "ingest") {
+      // 采集轮直落与远程渠道确认落库（含 split 原子替换）实时同步画布与桌面小部件
+      if (ev.type === "ingest" || (ev.type === "chat_sync" && ev.tasks_changed)) {
         reloadTasks();
         notifyPeer("main", { kind: "reload" });
       }
@@ -1130,17 +1130,20 @@ function App() {
     [projectNameById, upsertTasks, refreshUndo],
   );
 
-  // 手动触发任务拆解（ADR-0002）：收件箱待办卡与日历详情浮层共用——生成 split 草案卡后
-  // 立即展开/聚焦右栏日程助手、挂载画布幽灵预览块与原任务降淡虚线「待替换」态
-  const handleSplitTask = useCallback(async (taskId: string): Promise<void> => {
-    const proposal = await splitTask(taskId);
-    setLongTaskPrompt((p) => (p?.taskId === taskId ? null : p));
-    setAiDraft(splitProposalToDraft(proposal));
-    setActiveView("schedule");
-    setActiveProject(null);
-    setRightCollapsed(false);
-    setAiRefreshKey((k) => k + 1);
-  }, []);
+  // 手动触发 / 快捷重算任务拆解（ADR-0002）：收件箱待办卡、日历详情浮层与右栏拆解卡
+  // 快捷胶囊共用——生成新版 split 草案卡后立即展开右栏、更新画布幽灵预览块与原任务待替换态
+  const handleSplitTask = useCallback(
+    async (taskId: string, mode?: SplitMode): Promise<void> => {
+      const proposal = await splitTask(taskId, mode ? { mode } : undefined);
+      setLongTaskPrompt((p) => (p?.taskId === taskId ? null : p));
+      setAiDraft(splitProposalToDraft(proposal));
+      setActiveView("schedule");
+      setActiveProject(null);
+      setRightCollapsed(false);
+      setAiRefreshKey((k) => k + 1);
+    },
+    [],
+  );
 
   // 长任务轻提醒胶囊交互：帮我拆解（清零连续拒绝计数并复用核心拆解链路）/ 不用了 / 自动淡出 / 一键静音
   const handlePromptSplit = () => {
@@ -1421,10 +1424,10 @@ function App() {
     [],
   );
 
-  // chat 的 applied 事件（快录直落 / 对话快捷确认）：任务已由后端写库，这里立即
-  // 清除对应草案的旧幽灵预览块，再转换 + upsert + 通知桌面小部件同步刷新
+  // chat 的 applied 事件（快录直落 / 对话快捷确认，含 split 原子替换）：任务已由后端写库，
+  // 立即清除对应旧幽灵；若为 split 替换则同步移除原任务、刷新画布/小部件与撤销条并跨日跳转首块
   const handleAppliedEvent = useCallback(
-    (apiTasks: ApiTask[], proposalId?: string) => {
+    (apiTasks: ApiTask[], proposalId?: string, replacedTaskId?: string | null) => {
       setAiDraft((prev) =>
         prev && (!proposalId || prev.proposalId === proposalId) ? null : prev,
       );
@@ -1432,6 +1435,24 @@ function App() {
         taskStore.getSnapshot().tasks.map((t) => [t.id, t]),
       );
       const frontend = apiTasks.map((t) => toFrontendTask(t, projectNameById));
+      if (replacedTaskId) {
+        setAiDraft(null);
+        taskStore.mapTasks((list) => list.filter((t) => t.id !== replacedTaskId));
+        if (frontend.length) upsertTasks(frontend);
+        reloadTasks();
+        notifyPeer("main", { kind: "reload" });
+        refreshUndo();
+        const firstScheduled = apiTasks
+          .filter((t): t is ApiTask & { start_time: string } => Boolean(t.start_time))
+          .sort((a, b) => a.start_time.localeCompare(b.start_time))[0];
+        if (firstScheduled) {
+          dispatchCanvasJump(firstScheduled.start_time, {
+            taskId: firstScheduled.id,
+            onlyIfDifferentDay: true,
+          });
+        }
+        return;
+      }
       if (!frontend.length) {
         notifyPeer("main", { kind: "reload" });
         return;
@@ -1452,7 +1473,7 @@ function App() {
         }
       }
     },
-    [projectNameById, upsertTasks, maybePromptLongTask],
+    [projectNameById, upsertTasks, reloadTasks, refreshUndo, maybePromptLongTask],
   );
 
   // 一次提交整份选择；未勾选是跳过，不是拒绝数据源。
@@ -1891,6 +1912,7 @@ function App() {
           onDraft={handleDraftEvent}
           onDecide={handleDecide}
           onApplied={handleAppliedEvent}
+          onRecomputeSplit={handleSplitTask}
           // 采集轮收尾（ingest_done 帧）：卡在数据源页对话框零卡片，递增钥匙刷
           // 数据源徽标/面板——chat 轮出卡不递增的既有纪律只对对话框内可见卡成立
           onIngestDone={ingestDone}

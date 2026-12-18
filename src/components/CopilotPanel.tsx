@@ -20,6 +20,7 @@ import {
   type DraftPlanItem,
   type EvidenceEntry,
   type InboxItem,
+  type SplitMode,
   type SplitPlanItem,
 } from "../lib/ai";
 import { epochDayOf, fetchModels, formatRelativeDay, type ApiTask } from "../lib/api";
@@ -113,11 +114,20 @@ const REPORT_KINDS = new Set(["preflight", "brief", "prep"]);
 // 条目确认卡（2026-11-11 三件套统一批；2026-12-12 增 split 替换式拆解草案卡）
 const EDITABLE_KINDS = new Set(["schedule", "split", "inbox", "hardtask", "minutes"]);
 
-function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onConfigureModel, onInviteSubmit }: {
+// 拆解草案卡快捷重算胶囊（long-task-split 票 04）
+const SPLIT_QUICK_PILLS: { mode: SplitMode; label: string }[] = [
+  { mode: "compact_today", label: "集中今天" },
+  { mode: "spread_days", label: "分散多日" },
+  { mode: "finer", label: "再拆细一点" },
+];
+
+function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onRecomputeSplit, onConfigureModel, onInviteSubmit }: {
   proposal: AiProposal;
   onDecision: (items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => Promise<boolean>;
   onPreviewDay: (items: DraftPlanItem[], day: string) => void;
   onPreviewSplitItem?: (item: SplitPlanItem) => void;
+  // 快捷重算胶囊回调（按对应 mode 重新生成 split 草案并作废旧卡）
+  onRecomputeSplit?: (taskId: string, mode: SplitMode) => Promise<void>;
   // 规则兜底分块轻提示的「去配置」直达入口（配置模型后解锁按内容语义智能拆解）
   onConfigureModel?: () => void;
   // 邀请卡补记提交（minutes_invite 专属，批 3）：纪要原文直提 → 新 minutes 卡；
@@ -145,6 +155,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
   const [inviteError, setInviteError] = useState<string | null>(null);
   const pending = proposal.outcome === null;
   const [busy, setBusy] = useState(false);
+  const [recomputingMode, setRecomputingMode] = useState<SplitMode | null>(null);
   const busyRef = useRef(false);
   const submit = async (items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => {
     if (busyRef.current) return false;
@@ -152,6 +163,18 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
     setBusy(true);
     try { return await onDecision(items, emptyOutcome, reason); }
     finally { busyRef.current = false; setBusy(false); }
+  };
+  const triggerRecompute = async (taskId: string, mode: SplitMode) => {
+    if (busyRef.current || !onRecomputeSplit) return;
+    busyRef.current = true;
+    setBusy(true);
+    setRecomputingMode(mode);
+    try { await onRecomputeSplit(taskId, mode); }
+    finally {
+      busyRef.current = false;
+      setBusy(false);
+      setRecomputingMode(null);
+    }
   };
   const all = (action: "accept" | "reject" | "inbox", reason?: string) =>
     submit(proposal.item_ids.map(item_id => ({item_id, action, reason})), action === "reject" ? "rejected" : "accepted", reason);
@@ -359,6 +382,26 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           )}
           {typeof payload.rationale === "string" && payload.rationale && (
             <p className="copilot-proposal-note">{payload.rationale}</p>
+          )}
+          {pending && typeof payload.source_task_id === "string" && onRecomputeSplit && (
+            <div className="copilot-split-pills" role="group" aria-label="快捷重算拆解节奏">
+              {SPLIT_QUICK_PILLS.map((pill) => {
+                const isActive = payload.mode === pill.mode;
+                const isLoading = recomputingMode === pill.mode;
+                return (
+                  <button
+                    key={pill.mode}
+                    type="button"
+                    className={`copilot-split-pill${isActive ? " active" : ""}`}
+                    aria-pressed={isActive}
+                    disabled={busy}
+                    onClick={() => void triggerRecompute(payload.source_task_id as string, pill.mode)}
+                  >
+                    {isLoading ? "重算中…" : pill.label}
+                  </button>
+                );
+              })}
+            </div>
           )}
           <ul className="copilot-proposal-items">
             {splitItems.map((item, i) => {
@@ -881,6 +924,7 @@ function CopilotPanel({
   onDraft,
   onDecide,
   onApplied,
+  onRecomputeSplit,
   onIngestDone,
   onBulk,
   refreshKey = 0,
@@ -906,9 +950,11 @@ function CopilotPanel({
     replacingTaskId?: string | null,
   ) => void;
   onDecide: (id: string, items: ProposalDecision[]) => Promise<DecisionResult>;
-  // 快录直落 / 对话快捷确认（applied 帧）：origin=user 或快捷确认已由后端写库，直通 App
-  // 刷画布、清对应旧幽灵并同步小部件——不入面板本地列表（finally 重拉纠偏）
-  onApplied: (tasks: ApiTask[], proposalId?: string) => void;
+  // 快录直落 / 对话快捷确认（applied 帧，含 split 原子替换的 replacedTaskId）：
+  // 后端已写库，直通 App 刷画布、清旧幽灵并同步小部件
+  onApplied: (tasks: ApiTask[], proposalId?: string, replacedTaskId?: string | null) => void;
+  // 拆解草案卡快捷重算胶囊回调
+  onRecomputeSplit?: (taskId: string, mode: SplitMode) => Promise<void>;
   // 采集轮完成（ingest_done 帧，2026-10-25 功能边界）：建议卡只落数据源页，
   // 对话框零卡片——App 递增 aiRefreshKey 刷数据源徽标/面板（不弹通知）
   onIngestDone?: () => void;
@@ -992,16 +1038,22 @@ function CopilotPanel({
       if (gen !== proposalRead.current) return;
       setProposals(rows);
       const activeDraftId = draftIdRef.current;
+      const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
       if (activeDraftId) {
         const matched = rows.find((r) => r.id === activeDraftId);
-        if (matched && matched.outcome !== null) onDiscardDraft();
-      } else {
-        // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
-        const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
-        if (latestSplit) {
-          const sd = splitProposalToDraft(latestSplit);
-          onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+        if (matched && matched.outcome !== null) {
+          // 旧 split 草案被快捷重算/对话微调置 ignored 后，立即接管新版活跃拆解草案的画布幽灵块
+          if (latestSplit) {
+            const sd = splitProposalToDraft(latestSplit);
+            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+          } else {
+            onDiscardDraft();
+          }
         }
+      } else if (latestSplit) {
+        // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
+        const sd = splitProposalToDraft(latestSplit);
+        onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
       }
     }).catch(() => {});
   };
@@ -1226,22 +1278,38 @@ function CopilotPanel({
             ...prev,
           ]);
         } else if (ev.type === "proposal") {
+          const nextProp: AiProposal = {
+            id: ev.proposal_id,
+            item_ids: ev.item_ids,
+            settled_count: 0,
+            kind: ev.kind as AiProposal["kind"],
+            payload: ev.payload,
+            outcome: null,
+            created_at: "",
+            resolved_at: null,
+          };
+          if (nextProp.kind === "split") {
+            const sd = splitProposalToDraft(nextProp);
+            onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
+          }
+          const srcTaskId =
+            nextProp.kind === "split" && typeof ev.payload?.source_task_id === "string"
+              ? ev.payload.source_task_id
+              : null;
           setProposals((prev) => [
-            {
-              id: ev.proposal_id,
-              item_ids: ev.item_ids,
-              settled_count: 0,
-              kind: ev.kind as AiProposal["kind"],
-              payload: ev.payload,
-              outcome: null,
-              created_at: "",
-              resolved_at: null,
-            },
-            ...prev,
+            nextProp,
+            ...prev.map((row) =>
+              srcTaskId &&
+              row.kind === "split" &&
+              row.outcome === null &&
+              row.payload?.source_task_id === srcTaskId
+                ? { ...row, outcome: "ignored" as const }
+                : row,
+            ),
           ]);
         } else if (ev.type === "applied") {
-          // 快录直落 / 对话快捷确认：任务已由后端写库，直通 App 刷画布、清旧幽灵并同步小部件
-          onApplied(ev.tasks, ev.proposal_id);
+          // 快录直落 / 对话快捷确认（含 split 原子替换）：任务已由后端写库，直通 App 刷画布、清旧幽灵并同步小部件
+          onApplied(ev.tasks, ev.proposal_id, ev.replaced_task_id);
         } else if (ev.type === "ingest_done") {
           // 采集轮收尾：卡在数据源页（面板零卡片），上抛 App 刷数据源徽标/面板
           onIngestDone?.();
@@ -1300,6 +1368,18 @@ function CopilotPanel({
       setStreamNotice((e as {status?:number}).status === 409 ? "建议已由其他操作变更，正在刷新。" : "未收到结算回执，请核对结果后重试，不会重复写入。");
       refreshAll();
       return false;
+    }
+  };
+
+  const recomputeSplit = async (taskId: string, mode: SplitMode) => {
+    if (!onRecomputeSplit) return;
+    setStreamNotice("");
+    try {
+      await onRecomputeSplit(taskId, mode);
+    } catch (e) {
+      const detail = (e as { detail?: string }).detail;
+      setStreamNotice(detail ? `重新拆解失败：${detail}` : "重新拆解失败，请刷新后重试。");
+      refreshAll();
     }
   };
 
@@ -1491,6 +1571,7 @@ function CopilotPanel({
                               dispatchCanvasJump(item.start, { ghostTitle: item.title });
                             }
                           }}
+                          onRecomputeSplit={onRecomputeSplit ? recomputeSplit : undefined}
                           onConfigureModel={() => onOpenSettings(aiEnabled ? "model" : "agent")}
                           onInviteSubmit={(text) => submitInviteMinutes(linked, text)}
                         />

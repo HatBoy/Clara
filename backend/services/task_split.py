@@ -282,18 +282,21 @@ def _parse_date_period_hint(text: str, now: datetime) -> tuple[date | None, str 
 
 def _extract_step_overrides(
     instruction: str | None, now: datetime,
-) -> dict[int, tuple[date | None, str | None]]:
-    """提取指令中针对具体步骤（如「第 2 步挪到周五上午」）的日期与时段覆盖。"""
+) -> dict[int, tuple[date | None, str | None, int | None]]:
+    """提取指令中针对具体步骤（如「第 2 步挪到周五上午」）的日期、时段与星期覆盖。"""
     if not instruction:
         return {}
-    out: dict[int, tuple[date | None, str | None]] = {}
+    out: dict[int, tuple[date | None, str | None, int | None]] = {}
     for m in _STEP_CLAUSE_RE.finditer(instruction):
         step_no = _STEP_NUM_CHARS.get(m.group(1))
         if not step_no:
             continue
-        d, p = _parse_date_period_hint(m.group(2), now)
+        clause = m.group(2)
+        d, p = _parse_date_period_hint(clause, now)
+        wm = _WEEKDAY_HINT_RE.search(clause)
+        wd = _WEEKDAY_CHARS[wm.group(2)] if (wm and not clause[wm.end(): wm.end() + 1].startswith("前")) else None
         if d is not None or p is not None:
-            out[step_no - 1] = (d, p)
+            out[step_no - 1] = (d, p, wd)
     return out
 
 
@@ -417,10 +420,14 @@ def _schedule_split_items(
     for it in items:
         pd = it.get("preferred_date")
         if isinstance(pd, date) and now.date() <= pd <= max_pref_day:
-            for offset in range(3):
-                cand_d = pd + timedelta(days=offset)
-                if cand_d <= max_pref_day:
-                    horizon_dates.add(cand_d)
+            candidates_d = [pd]
+            if isinstance(it.get("preferred_weekday"), int) and pd + timedelta(days=7) <= max_pref_day:
+                candidates_d.append(pd + timedelta(days=7))
+            for base_d in candidates_d:
+                for offset in range(3):
+                    cand_d = base_d + timedelta(days=offset)
+                    if cand_d <= max_pref_day:
+                        horizon_dates.add(cand_d)
 
     busy_acc = list(env.busy)
     day_load = day_busy_minutes(env.busy) if env.day_budget is not None else None
@@ -509,6 +516,16 @@ def _schedule_split_items(
         pref_date = item.get("preferred_date")
         pref_period = item.get("preferred_period")
         pref_start = item.get("preferred_start")
+        pref_wd = item.get("preferred_weekday")
+        if (
+            isinstance(pref_date, date)
+            and isinstance(pref_wd, int)
+            and pref_date < not_before.date()
+        ):
+            delta = (pref_wd - not_before.date().weekday()) % 7
+            rolled = not_before.date() + timedelta(days=delta)
+            if rolled <= max_pref_day:
+                pref_date = rolled
         if isinstance(pref_date, date) and pref_date >= not_before.date() and pref_date in valid_dates:
             p_lo, p_hi = _period_bounds(pref_period, env.day_start_min, env.day_end_min, env.lunch)
             pref_floor = (
@@ -733,24 +750,31 @@ def build_split_plan(
 
     # 确定性解析自然语言中的单步/全局目标日期与时段提示（作为 LLM 未显式给 preferred_date 时的可靠兜底）
     step_overrides = _extract_step_overrides(instruction, now)
-    for idx_ov, (ov_date, ov_period) in step_overrides.items():
+    for idx_ov, (ov_date, ov_period, ov_wd) in step_overrides.items():
         if 0 <= idx_ov < len(normalized):
             if ov_date is not None and "preferred_date" not in normalized[idx_ov]:
                 normalized[idx_ov]["preferred_date"] = ov_date
             if ov_period is not None and "preferred_period" not in normalized[idx_ov]:
                 normalized[idx_ov]["preferred_period"] = ov_period
+            if ov_wd is not None and "preferred_weekday" not in normalized[idx_ov]:
+                normalized[idx_ov]["preferred_weekday"] = ov_wd
 
     target_date: date | None = None
     target_period: str | None = None
     if instruction and not step_overrides:
         target_date, target_period = _parse_date_period_hint(instruction, now)
 
-    # 关键：找槽前精确排除原大任务自身占用的忙碌区间，并确保忙碌窗口覆盖所有目标日期
+    # 关键：找槽前精确排除原大任务自身占用的忙碌区间，并确保忙碌窗口覆盖所有目标日期（含跨周星期顺延）
     days_fwd = SLOT_MAX_DAYS + 2
     anchor_dates = [d for d in [
         task.start_time.date() if task.start_time else None,
         target_date,
         *(it.get("preferred_date") for it in normalized if isinstance(it.get("preferred_date"), date)),
+        *(
+            it["preferred_date"] + timedelta(days=7)
+            for it in normalized
+            if isinstance(it.get("preferred_date"), date) and isinstance(it.get("preferred_weekday"), int)
+        ),
     ] if d is not None and d > now.date()]
     if anchor_dates:
         max_ahead = (max(anchor_dates) - now.date()).days

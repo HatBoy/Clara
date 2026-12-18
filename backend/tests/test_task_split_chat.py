@@ -322,9 +322,11 @@ def test_active_split_nl_refinement_replaces_card_in_place_and_honors_instructio
 
 def test_active_split_does_not_hijack_unrelated_qa(client, monkeypatch):
     """活跃 split 草案期间问「今天有什么安排？」照常走 QA，且不破坏活跃拆解草案锚点。"""
+    import agents.nodes as nodes_mod
     from agents.prompts import QA_PROMPT, TASK_SPLIT_PROMPT
     from services import llm as llm_svc
 
+    monkeypatch.setattr(nodes_mod, "SessionLocal", TestingSessionLocal)
     _activate_model()
     with TestingSessionLocal() as db:
         src = tasks.create_task(db, TaskCreate(title="年度复盘报告", duration_mins=180))

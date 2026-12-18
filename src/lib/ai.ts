@@ -359,7 +359,7 @@ export type ChatEvent =
   | { type: "reply"; content: string } // final_reply 整段（权威文本，替换 delta 累积）
   | { type: "draft"; item_ids: string[]; proposal_id: string; draft_plan: DraftPlanItem[] } // 幽灵方块草案
   | { type: "proposal"; item_ids: string[]; proposal_id: string; kind: string; payload: Record<string, unknown> }
-  | { type: "applied"; proposal_id: string; tasks: ApiTask[] } // 快录直落（origin=user 已写库，App 侧直通画布）
+  | { type: "applied"; proposal_id: string; tasks: ApiTask[]; replaced_task_id?: string | null } // 快录直落 / 对话快捷确认（含 split 替换原任务 ID）
   | { type: "ingest_done"; count: number } // 采集轮收尾（2026-10-25 功能边界）：卡只落数据源页，App 刷徽标
   | { type: "bulk"; item_ids: string[]; proposal_id: string; draft_plan: DraftPlanItem[] } // 批量排期草案（功能边界批）：App 开弹窗清单确认，对话框零草案卡
   | { type: "done" }
