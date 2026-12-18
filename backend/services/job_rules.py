@@ -47,17 +47,26 @@ def is_important_meeting(task) -> bool:
 
 
 def hard_task_score(task, now: datetime) -> float | None:
-    """高难任务判定 + 滞留权重：未排期（start_time 空）才有资格；不命中
-    （时长 ≥90 ∨ priority≤1 ∨ 关键词）返回 None。权重 = 滞留天数 +
-    reschedule_count（改期一次≈多拖一天，量纲折算）+ ever_scheduled 计 0.5
+    """高难任务判定 + 滞留权重：未排期（start_time 空）且未完成、非重复单次任务才有资格；
+    收紧边界（long-task-split 票 05）：明确标注 <90 分钟的短任务一律跳过，仅命中
+    （duration_mins ≥90 ∨（duration_mins is None ∧（priority≤1 ∨ 复杂关键词）））返回权重；
+    权重 = 滞留天数 + reschedule_count（改期一次≈多拖一天，量纲折算）+ ever_scheduled 计 0.5
     （排过又拖回的沉没成本）——每晚取最高 1 条，权重即"最该被协助"的排序。"""
-    if task.start_time is not None:
+    if (
+        task.start_time is not None
+        or getattr(task, "done_at", None) is not None
+        or getattr(task, "recurrence_rule", None)
+        or getattr(task, "parent_id", None) is not None
+    ):
         return None
-    hit = (
-        (task.duration_mins or 0) >= LONG_MEETING_MINS
-        or (task.priority or 3) <= 1
-        or _HARD_KEYWORDS.search(task.title or "")
-    )
+    dur = getattr(task, "duration_mins", None)
+    if dur is not None:
+        hit = dur >= LONG_MEETING_MINS
+    else:
+        hit = bool(
+            (task.priority or 3) <= 1
+            or _HARD_KEYWORDS.search(task.title or "")
+        )
     if not hit:
         return None
     score = (now - task.created_at).days + (task.reschedule_count or 0)

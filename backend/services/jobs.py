@@ -158,7 +158,7 @@ def list_jobs(db: Session) -> list[dict]:
         {
             "key": "hardtask",
             "title": "高难协助",
-            "desc": "每晚挑一件滞留最久的未排期难任务（时长 ≥90 分钟 / 优先级高 / 标题含方案、设计、报告等），给出分解步骤与建议。",
+            "desc": "每晚挑一件滞留最久的未排期难任务（时长 ≥90 分钟，或未填时长且高优/含方案、设计、报告等），生成带排期的替换式任务拆解草案。",
             "enabled": settings.hardtask_enabled,
             "requires_ai": True,
             "time_min": settings.nightly_start_min,

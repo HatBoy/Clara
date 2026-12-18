@@ -63,6 +63,10 @@ class TaskSplitUnavailableError(RuntimeError):
     """AI 不可用或 LLM 拆解生成失败 → router 翻译为 503。"""
 
 
+class TaskSplitSkippedError(ValueError):
+    """AI 在夜间高难协助自动扫描（allow_skip=True）下判定该任务无需拆解，应静默跳过。"""
+
+
 def _snap_duration(raw: object, default: int = 60) -> int:
     """将时长钳制到 [30, 90] 并归整到 15 分钟粒度。"""
     try:
@@ -691,6 +695,7 @@ def build_split_plan(
     previous_items: list[dict] | None = None,
     previous_mode: str | None = None,
     allow_rule_fallback: bool = True,
+    allow_skip: bool = False,
 ) -> tuple[dict, str]:
     """生成拆解草案载荷与助手摘要（不写 Proposal / Message，供直接端点与对话流共用）。"""
     task = tasks_svc.get_task(db, task_id)
@@ -751,6 +756,8 @@ def build_split_plan(
         }
         if energy is not None:
             user_payload["energy"] = energy
+        if allow_skip:
+            user_payload["allow_skip"] = True
         if instruction:
             user_payload["instruction"] = instruction
         if previous_items:
@@ -789,6 +796,8 @@ def build_split_plan(
         if raw is not None:
             parsed = loads_obj(raw)
             if isinstance(parsed, dict):
+                if allow_skip and parsed.get("skip") is True:
+                    raise TaskSplitSkippedError("AI 判定该任务无需拆解")
                 normalized = _normalize_items(
                     parsed.get("items"),
                     source_title=task.title,

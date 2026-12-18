@@ -1150,6 +1150,7 @@ def execution_rhythm(db: Session, *, window_days: int = 14) -> dict:
     lo = day0 - timedelta(days=window_days)
     rows = list(db.scalars(select(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.start_time.is_not(None),
         Task.start_time >= lo, Task.start_time < day0,
     )))

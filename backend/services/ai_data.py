@@ -249,16 +249,33 @@ def prune_behavior_events(db: Session, *, days: int = 90) -> int:
 _DEVIATION_MIN_COUNT = 3
 
 
+def behavior_event_not_replaced_by_split():
+    """排除关联任务已被任务拆解替代（replaced_by_split_at IS NOT NULL）的行为事件。
+    使用 NOT EXISTS 天然放行 task_id IS NULL 的事件，并直接命中 tasks.id 主键索引。"""
+    from sqlalchemy import exists
+    from models import BehaviorEvent, Task
+
+    return ~exists(
+        select(Task.id).where(
+            Task.id == BehaviorEvent.task_id,
+            Task.replaced_by_split_at.is_not(None),
+        )
+    )
+
+
 def aggregate_deviations(db: Session, *, days: int = 14) -> list[dict]:
     """行为偏差聚类（夜间反思①步取数，批 7 纯规则零 LLM）：behavior_events 按
     (kind, weekday, period) 分桶，同簇 count ≥3 出 {kind, weekday, period,
     count, avg_delta, samples}——喂给 REFLECT 作证据素材（规则文本由 LLM 归纳，
-    聚类只管计数）。窗口 14 天与 execution_rhythm 同口径。"""
+    聚类只管计数）。窗口 14 天与 execution_rhythm 同口径；统一排除已被任务拆解
+    替代的原大任务历史事件。"""
     from models import BehaviorEvent
 
     cutoff = datetime.now() - timedelta(days=days)
     rows = db.scalars(select(BehaviorEvent).where(
-        BehaviorEvent.created_at >= cutoff)).all()
+        BehaviorEvent.created_at >= cutoff,
+        behavior_event_not_replaced_by_split(),
+    )).all()
     buckets: dict[tuple, list[BehaviorEvent]] = {}
     for ev in rows:
         ctx = ev.context or {}

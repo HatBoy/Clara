@@ -1211,39 +1211,51 @@ def _route_shortcut(state: AgentState) -> str:
 
 
 def run_hard_task(db: Session, task_id: str) -> dict | None:
-    """高难协助入口（workflows hardtask 流消费，签名冻结）：规则层复核资格
-    （认领与执行间任务可能刚被排期/删除）→ 不符静默 None → build_hardtask_brief
-    单次调用产分解步骤 → skip/解析失败 None（调用方静默零卡）。LLM 调用数 0-1。
+    """高难协助入口（workflows hardtask 流消费，签名冻结；2026-12-18 票 05 收编至
+    统一 task_split 服务）：规则层复核资格（认领与执行间任务可能刚被排期/完成/删除）
+    → 不符静默 None → task_split.build_split_plan(allow_rule_fallback=False, allow_skip=True)
+    产出带排期的替换式拆解草案载荷 → skip/不可用/解析失败返回 None（调用方静默零卡）。
+    LLM 调用数 0-1。
     """
     from datetime import datetime as _dt
     from models import Task
+    from services import task_split
     from services.job_rules import hard_task_score
+    from services.llm import NoActiveModelError
 
     task = db.get(Task, task_id)
-    if task is None or task.is_deleted or hard_task_score(task, _dt.now()) is None:
+    if (
+        task is None
+        or task.is_deleted
+        or task.done_at is not None
+        or task.replaced_by_split_at is not None
+        or hard_task_score(task, _dt.now()) is None
+    ):
         return None
-    payload = {
+    try:
+        payload, summary = task_split.build_split_plan(
+            db,
+            task.id,
+            mode="auto",
+            allow_rule_fallback=False,
+            allow_skip=True,
+        )
+    except (
+        task_split.TaskSplitSkippedError,
+        task_split.TaskSplitUnavailableError,
+        task_split.TaskSplitConflictError,
+        NoActiveModelError,
+        KeyError,
+        ValueError,
+    ):
+        return None
+    payload = {**payload, "workflow_source": "hardtask"}
+    return {
         "task_id": task.id,
         "title": task.title,
-        "duration_mins": task.duration_mins,
-        "priority": task.priority,
-        "notes": (task.notes or "").strip()[:60],
-        "created_at": task.created_at.date().isoformat(),
-        "reschedule_count": task.reschedule_count,
-    }
-    # 注入上下文单源（2026-11-17 架构批 1）：core 传 build 双段渲染，
-    # 顺序约束收在 ai_data.injected_rules（原 9 处配方逐字拷贝收敛）
-    from services.ai_data import injected_rules
-
-    inj = injected_rules(db)
-    parsed = nodes.build_hardtask_brief(payload, inj.all, _dt.now().date().isoformat(),
-                                        core_rules=inj.core)
-    if parsed is None:
-        return None
-    return {
-        "task_id": task.id, "title": task.title,
-        "headline": parsed["headline"], "steps": parsed["steps"],
-        "advice": parsed["advice"],
+        "headline": payload["headline"],
+        "payload": payload,
+        "summary": summary,
     }
 
 

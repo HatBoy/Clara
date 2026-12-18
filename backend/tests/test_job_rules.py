@@ -91,6 +91,18 @@ def test_hard_score_three_hit_branches():
     assert hard_task_score(_clone(title="写调研报告"), now) is not None
 
 
+def test_hard_score_skips_explicit_short_tasks():
+    # 明确标注 < 90 分钟的短任务即使高优或命中复杂关键词也跳过；89m 跳过、90m 命中
+    now = datetime.now()
+    assert hard_task_score(_clone(duration_mins=30, priority=1), now) is None
+    assert hard_task_score(_clone(duration_mins=60, title="写调研方案"), now) is None
+    assert hard_task_score(_clone(duration_mins=89, priority=1, title="年度规划报告"), now) is None
+    assert hard_task_score(_clone(duration_mins=90, priority=3, title="普通长活"), now) is not None
+    # 已完成或重复任务不进高难候选
+    assert hard_task_score(_clone(duration_mins=120, done_at=now), now) is None
+    assert hard_task_score(_clone(duration_mins=120, recurrence_rule="FREQ=DAILY"), now) is None
+
+
 def test_hard_score_weights():
     # 权重 = 滞留天数 + reschedule_count，ever_scheduled 加 0.5
     now = datetime.now()

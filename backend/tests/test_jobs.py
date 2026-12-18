@@ -228,41 +228,80 @@ def test_claim_custom_briefs_hit_and_idempotent(monkeypatch):
 # —— 工作流 runner ——————————————————————————————————————————————————————————
 
 
-def test_run_hardtask_builds_proposal(monkeypatch):
+def test_run_hardtask_builds_split_proposal_and_replaces_on_accept(client: TestClient, monkeypatch):
+    """夜间高难协助接入统一拆解服务：产出带排期的 kind='split' 草案卡，
+    次日采纳原子替换原未排期大任务并将拆解任务块按期落上日历。"""
+    import json
+
+    from services import llm as llm_svc
+
     _use_test_db(monkeypatch)
     _activate_model()
     with TestingSessionLocal() as db:
-        t = Task(title="写调研方案", duration_mins=120)
+        t = Task(title="写调研方案", duration_mins=180, priority=1, notes="覆盖竞品与成本")
         db.add(t)
         db.commit()
         db.refresh(t)
         tid = t.id
 
-    def _fake_build(payload, rules, today_iso, **kw):  # **kw 吸收批 3 core_rules
-        assert payload["task_id"] == tid
-        return {"headline": "先定调研范围", "steps": ["列问题清单", "找两份参考"],
-                "advice": "上午头脑清醒时先列大纲。"}
+    def _fake_llm(messages, **kw):
+        user_obj = json.loads(messages[-1]["content"])
+        assert user_obj["allow_skip"] is True
+        assert user_obj["task"]["title"] == "写调研方案"
+        return json.dumps({
+            "headline": "将「写调研方案」拆为 2 步",
+            "rationale": "先整理竞品资料再撰写正文",
+            "items": [
+                {"title": "调研方案·整理竞品数据", "duration": 60, "energy": "high"},
+                {"title": "调研方案·撰写初稿正文", "duration": 90, "energy": "high"},
+            ],
+        }, ensure_ascii=False)
 
-    import agents.nodes as nodes
     import services.workflows as wf
-    monkeypatch.setattr(nodes, "build_hardtask_brief", _fake_build)
+    monkeypatch.setattr(llm_svc, "call_llm", _fake_llm)
+    monkeypatch.setattr(wf, "_catchup_silent", lambda *_a, **_kw: False)
     q = wf.subscribe()
     try:
         asyncio.run(wf._run_hardtask())
         event = q.get_nowait()
-        assert event["type"] == "hardtask" and event["headline"] == "先定调研范围"
+        assert event["type"] == "hardtask" and "写调研方案" in event["headline"]
     finally:
         wf.unsubscribe(q)
     with TestingSessionLocal() as db:
         proposals = ai_data.list_proposals(db, unresolved_only=True)
-        assert len(proposals) == 1 and proposals[0].kind == "hardtask"
-        assert proposals[0].payload["steps"] == ["列问题清单", "找两份参考"]
-        assert proposals[0].payload["task_id"] == tid
+        assert len(proposals) == 1 and proposals[0].kind == "split"
+        prop = proposals[0]
+        assert prop.payload["source_task_id"] == tid
+        assert len(prop.payload["items"]) == 2
+        assert all(it.get("start") for it in prop.payload["items"])
+        pid = prop.id
+
+    # 用户次日在右栏采纳：原子替换原未排期大任务，拆解块按期落上日历
+    resp = client.get("/api/ai/proposals")
+    target = next(p for p in resp.json() if p["id"] == pid)
+    cmds = [{"item_id": iid, "action": "accept"} for iid in target["item_ids"]]
+    decide = client.post(f"/api/ai/proposals/{pid}/decide", json={"items": cmds})
+    assert decide.status_code == 200
+    body = decide.json()
+    assert body["replaced_task_id"] == tid
+    assert len(body["receipts"]) == 2 and all(r["scheduled"] for r in body["receipts"])
+    with TestingSessionLocal() as db:
+        orig = db.get(Task, tid)
+        assert orig is not None and orig.is_deleted is True
+        assert orig.replaced_by_split_at is not None
+        for r in body["receipts"]:
+            blk = db.get(Task, r["task_id"])
+            assert blk is not None and blk.is_deleted is False
+            assert blk.start_time is not None and blk.split_from_id == tid
 
 
 def test_run_hardtask_no_candidate_silent(monkeypatch):
     _use_test_db(monkeypatch)
     _activate_model()
+    with TestingSessionLocal() as db:
+        # 明确标注 < 90m 的短任务即使高优+复杂词也不被选中
+        db.add(Task(title="写调研方案", duration_mins=45, priority=1))
+        db.commit()
     import services.workflows as wf
     called = []
     monkeypatch.setattr(wf, "_load_agent", lambda *a: lambda db, tid: called.append(tid))
@@ -278,17 +317,59 @@ def test_run_hardtask_no_candidate_silent(monkeypatch):
 
 
 def test_run_hardtask_llm_skip_silent(monkeypatch):
+    import json
+
+    from services import llm as llm_svc
+
     _use_test_db(monkeypatch)
     _activate_model()
     with TestingSessionLocal() as db:
         db.add(Task(title="写周报", duration_mins=120))
         db.commit()
-    import agents.nodes as nodes
     import services.workflows as wf
-    monkeypatch.setattr(nodes, "build_hardtask_brief", lambda *a, **kw: None)  # LLM skip
+    monkeypatch.setattr(llm_svc, "call_llm", lambda *a, **kw: json.dumps({"skip": True}))
     asyncio.run(wf._run_hardtask())
     with TestingSessionLocal() as db:
         assert ai_data.list_proposals(db) == []
+
+
+def test_run_hardtask_catchup_silent_creates_split_without_broadcast_or_push(monkeypatch):
+    """补账轮静默纪律：建 split 建议卡与消息，但既不广播也不推渠道。"""
+    import json
+
+    from services import llm as llm_svc
+
+    _use_test_db(monkeypatch)
+    _activate_model()
+    with TestingSessionLocal() as db:
+        db.add(Task(title="架构重构方案", duration_mins=180))
+        db.commit()
+    pushed: list = []
+    import services.workflows as wf
+    monkeypatch.setattr(wf, "_fire_push", pushed.append)
+    monkeypatch.setattr(wf, "_catchup_silent", lambda *_a, **_kw: True)
+    monkeypatch.setattr(
+        llm_svc,
+        "call_llm",
+        lambda *a, **kw: json.dumps({
+            "headline": "拆解架构重构方案",
+            "rationale": "按模块分步推进",
+            "items": [
+                {"title": "重构·梳理核心接口", "duration": 60, "energy": "high"},
+                {"title": "重构·迁移核心实现", "duration": 90, "energy": "high"},
+            ],
+        }, ensure_ascii=False),
+    )
+    q = wf.subscribe()
+    try:
+        asyncio.run(wf._run_hardtask())
+        assert q.qsize() == 0
+    finally:
+        wf.unsubscribe(q)
+    assert pushed == []
+    with TestingSessionLocal() as db:
+        proposals = ai_data.list_proposals(db, unresolved_only=True)
+        assert len(proposals) == 1 and proposals[0].kind == "split"
 
 
 def test_run_hardtask_skips_without_model(monkeypatch):
@@ -373,12 +454,16 @@ def test_run_morning_fires_push(monkeypatch):
 
 
 def test_run_hardtask_push_full_text(monkeypatch):
-    """高难协助挂点：渠道推送拼全文（headline + 步骤 + 💡 建议——卡片细节
-    渠道端看不到，只推标题等于没推）。"""
+    """高难协助挂点：渠道推送带排期的拆解草案全文与远程确认指引。"""
+    import json
+
+    from services import llm as llm_svc
+
     _use_test_db(monkeypatch)
     _activate_model()
     pushed: list = []
     monkeypatch.setattr(workflows, "_fire_push", pushed.append)
+    monkeypatch.setattr(workflows, "_catchup_silent", lambda *_a, **_kw: False)
     with TestingSessionLocal() as db:
         t = Task(title="写调研方案", duration_mins=120)
         db.add(t)
@@ -386,15 +471,26 @@ def test_run_hardtask_push_full_text(monkeypatch):
         db.refresh(t)
         tid = t.id
 
-    import agents.nodes as nodes
-
-    monkeypatch.setattr(nodes, "build_hardtask_brief", lambda *a, **kw: {  # kw 吸收批 3 core_rules
-        "headline": "先定调研范围", "steps": ["列问题清单", "找两份参考"],
-        "advice": "上午头脑清醒时先列大纲。"})
+    monkeypatch.setattr(
+        llm_svc,
+        "call_llm",
+        lambda *a, **kw: json.dumps({
+            "headline": "先定调研范围",
+            "rationale": "上午头脑清醒时先列大纲。",
+            "items": [
+                {"title": "调研·列问题清单", "duration": 60, "energy": "high"},
+                {"title": "调研·找两份参考", "duration": 60, "energy": "medium"},
+            ],
+        }, ensure_ascii=False),
+    )
     asyncio.run(workflows._run_hardtask())
-    assert pushed == ["先定调研范围\n1. 列问题清单\n2. 找两份参考\n"
-                      "💡 上午头脑清醒时先列大纲。"]
-    assert tid  # 建卡主链路不受推送挂点影响（pushed 已证流程走完）
+    assert len(pushed) == 1
+    msg = pushed[0]
+    assert "先定调研范围" in msg
+    assert "调研·列问题清单" in msg and "调研·找两份参考" in msg
+    assert "上午头脑清醒时先列大纲。" in msg
+    assert "确认" in msg
+    assert tid
 
 
 def test_run_meeting_prep_payload_carries_history(client: TestClient, monkeypatch):

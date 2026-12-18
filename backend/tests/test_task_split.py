@@ -804,4 +804,162 @@ def test_split_rule_fallback_when_no_active_model_scales_chunks_across_durations
             assert it["title"].startswith(f"系统梳理-{mins}")
 
 
+# —— 票 05：统计聚合 / 周月报 / 健康度 / 精力画像 / 夜间反思免拆解替换惩罚 ——————
+
+
+def test_split_replaced_task_excluded_from_stats_health_report_and_energy(client, monkeypatch):
+    """被任务拆解替代的原大任务（replaced_by_split_at 非空）不计入取消/放弃或拖延惩罚，
+    健康度 rhythm、拖延热力图、精力画像与周报均排除原大任务历史事件，由拆解任务块承担执行统计。"""
+    from models import BehaviorEvent
+    from services import llm as llm_svc, stats as stats_svc
+
+    now = datetime.now().replace(second=0, microsecond=0)
+    past_slot = (now - timedelta(days=1)).replace(hour=10, minute=0)
+    with TestingSessionLocal() as db:
+        src = tasks.create_task(db, TaskCreate(
+            title="大型年度战略方案",
+            duration_mins=180,
+            priority=1,
+            start_time=now + timedelta(days=1),
+            end_time=now + timedelta(days=1, minutes=180),
+        ))
+        tid = src.id
+        # 模拟原大任务被拆解前曾经历 3 次拖延改期与 1 次退回收件箱
+        for i in range(3):
+            db.add(BehaviorEvent(
+                task_id=tid,
+                kind="reschedule",
+                prev_start=past_slot + timedelta(hours=i),
+                new_start=past_slot + timedelta(hours=i + 1),
+                created_at=now - timedelta(hours=i + 1),
+                context={"weekday": "周一", "period": "上午"},
+            ))
+        db.add(BehaviorEvent(
+            task_id=tid,
+            kind="unschedule",
+            prev_start=past_slot,
+            created_at=now - timedelta(hours=4),
+            context={"weekday": "周一", "period": "上午"},
+        ))
+        # 对照：一个真实普通被放弃的无关任务事件（应保留在统计内，证明只排除 split 替换原任务）
+        other = tasks.create_task(db, TaskCreate(title="普通临时任务", duration_mins=30))
+        other_id = other.id
+        db.add(BehaviorEvent(
+            task_id=other_id,
+            kind="done",
+            prev_start=past_slot,
+            created_at=now - timedelta(hours=2),
+        ))
+        db.commit()
+
+    # 走真实拆解 + 原子采纳替换原大任务（无模型时走规则分块，零内部 mock）
+    split_resp = client.post(f"/api/tasks/{tid}/split", json={})
+    assert split_resp.status_code == 201, split_resp.text
+    prop = split_resp.json()
+    dec = client.post(f"/api/ai/proposals/{prop['id']}/decide", json={
+        "items": [{"item_id": iid, "action": "accept"} for iid in prop["item_ids"]],
+    })
+    assert dec.status_code == 200, dec.text
+    created_ids = [r["task_id"] for r in dec.json()["receipts"]]
+    assert len(created_ids) >= 2
+
+    # 将其中一个拆解任务块标记为昨天已完成，验证实际落地拆解块正常进入执行与完成统计
+    with TestingSessionLocal() as db:
+        blk = db.get(Task, created_ids[0])
+        assert blk is not None
+        blk.start_time = past_slot
+        blk.end_time = past_slot + timedelta(minutes=blk.duration_mins or 60)
+        blk.done_at = past_slot + timedelta(minutes=blk.duration_mins or 60)
+        db.commit()
+
+        summary = stats_svc.stats_summary(db, days=30)
+        assert summary["behavior"]["reschedules"] == 0
+        assert summary["health"]["dimensions"]["rhythm"] == 100
+        assert summary["habits"]["defer_slot"] is None
+        assert sum(sum(row) for row in summary["habits"]["heatmap_defer"]) == 0
+        assert all(d["title"] != "大型年度战略方案" for d in summary["rhythm"]["top_deferred"])
+        assert summary["overview"]["events_held"] >= 1
+        assert summary["habits"]["priority_completion"]["high"]["done"] >= 1
+
+        # 精力画像中仅保留有效事件，排除原大任务的 reschedule/unschedule
+        energy = stats_svc.energy_profile(db, days=30)
+        assert energy["sample_count"] == 1
+        assert sum(s["defer"] for s in energy["slots"]) == 0
+
+        # 周报生成注入上下文也不含被拆解原任务的拖延/偏差惩罚
+        captured: list[str] = []
+
+        def _fake_report_llm(messages, **kw):
+            captured.append(messages[-1]["content"])
+            return "【总评】本周节奏稳定。\n\n## 概述\n完成良好。\n\n## 建议\n- 保持拆解节奏。"
+
+        monkeypatch.setattr(stats_svc, "call_llm", _fake_report_llm)
+        monkeypatch.setattr(llm_svc, "call_llm", _fake_report_llm)
+        report = stats_svc.generate_report(db, "week")
+        assert report is not None
+        assert captured
+        assert '"reschedules": 0' in captured[0]
+        assert '"deviations": []' in captured[0]
+
+
+def test_split_replaced_task_excluded_from_nightly_reflection_and_calibrations(client):
+    """夜间反思（aggregate_deviations / run_reflection）与周估时校准统一排除已被拆解替换的原大任务。"""
+    from agents import reflection
+    from models import BehaviorEvent
+    from services import ai_data, time_strategy
+
+    now = datetime.now().replace(second=0, microsecond=0)
+    with TestingSessionLocal() as db:
+        src = tasks.create_task(db, TaskCreate(
+            title="复杂系统设计文档",
+            duration_mins=240,
+            priority=1,
+        ))
+        tid = src.id
+        # 制造满足偏差聚类门槛（≥3 次、跨 3 个工作日）的 reschedule 与 resize 事件
+        workdays: list[datetime] = []
+        cursor = now - timedelta(days=1)
+        while len(workdays) < 3:
+            if cursor.weekday() < 5:
+                workdays.append(cursor)
+            cursor -= timedelta(days=1)
+        for ev_at in workdays:
+            db.add(BehaviorEvent(
+                task_id=tid,
+                kind="reschedule",
+                prev_start=ev_at.replace(hour=9, minute=0),
+                new_start=ev_at.replace(hour=14, minute=0),
+                created_at=ev_at,
+                context={"weekday": "周一", "period": "上午"},
+            ))
+            db.add(BehaviorEvent(
+                task_id=tid,
+                kind="resize",
+                planned_min=60,
+                delta_min=30,
+                created_at=ev_at,
+            ))
+        db.commit()
+        assert len(ai_data.aggregate_deviations(db)) == 2
+        assert len(time_strategy.weekly_calibrations(db)) == 1
+
+    # 执行拆解并采纳替换原任务
+    prop = client.post(f"/api/tasks/{tid}/split", json={}).json()
+    dec = client.post(f"/api/ai/proposals/{prop['id']}/decide", json={
+        "items": [{"item_id": iid, "action": "accept"} for iid in prop["item_ids"]],
+    })
+    assert dec.status_code == 200, dec.text
+
+    with TestingSessionLocal() as db:
+        assert ai_data.aggregate_deviations(db) == []
+        assert time_strategy.weekly_calibrations(db) == []
+        # 将当日拆解建议卡置为未决以孤立验证偏差聚类不触发夜间反思 LLM
+        from models import Proposal
+        for p in db.query(Proposal).all():
+            p.outcome = None
+        db.commit()
+        rep = reflection.run_reflection(db)
+        assert rep.skipped is True
+
+
 

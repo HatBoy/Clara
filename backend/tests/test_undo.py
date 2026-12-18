@@ -71,10 +71,24 @@ def test_undo_soft_delete_restores_task(client: TestClient, seeded_db):
     assert client.get(f"/api/tasks/{target['id']}").status_code == 200
 
 
+def _series_instance_date(series_id: str) -> str:
+    """动态取重复系列自基准日起的首个真实实例日，避免硬编码日期随系统时间过期。"""
+    from datetime import timedelta
+    from services.tasks import expand_occurrences
+
+    with TestingSessionLocal() as db:
+        row = db.get(Task, series_id)
+        assert row is not None and row.start_time is not None
+        lo = row.start_time.replace(hour=0, minute=0, second=0, microsecond=0)
+        occs = expand_occurrences(row, lo, lo + timedelta(days=35))
+        assert occs, f"系列 {series_id} 未来 35 天无展开实例"
+        return occs[0].date().isoformat()
+
+
 def test_undo_series_this_removes_materialized_exception(client: TestClient, seeded_db):
     tasks = client.get("/api/tasks").json()
     series = next(t for t in tasks if t["recurrence_rule"])
-    date = "2026-12-07"  # 周一：seed 英语课实例日
+    date = _series_instance_date(series["id"])
     res = client.patch(f"/api/tasks/{series['id']}",
                        params={"mode": "this", "date": date},
                        json={"notes": "临时改动"})
@@ -93,7 +107,7 @@ def test_undo_series_delete_this_removes_tombstone(client: TestClient, seeded_db
     # 但实例仍缺）。挖空集回空 = 实例复活。
     tasks = client.get("/api/tasks").json()
     series = next(t for t in tasks if t["recurrence_rule"])
-    date = "2026-12-07"  # 周一：seed 英语课实例日
+    date = _series_instance_date(series["id"])
     assert client.delete(f"/api/tasks/{series['id']}",
                          params={"mode": "this", "date": date}).status_code == 204
     got = client.get(f"/api/tasks/{series['id']}").json()
@@ -110,7 +124,7 @@ def test_undo_series_delete_this_repeat_keeps_tombstone(client: TestClient, seed
     # 第一次的墓碑行。
     tasks = client.get("/api/tasks").json()
     series = next(t for t in tasks if t["recurrence_rule"])
-    date = "2026-12-07"
+    date = _series_instance_date(series["id"])
     client.delete(f"/api/tasks/{series['id']}", params={"mode": "this", "date": date})
     client.delete(f"/api/tasks/{series['id']}", params={"mode": "this", "date": date})
     _undo(client)  # 撤销第二次删除（无新建行）

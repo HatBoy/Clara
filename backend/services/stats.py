@@ -47,6 +47,7 @@ from models import (BehaviorEvent, EpisodicFact, Project, Proposal, StatsMessage
 from services.ai_data import (
     adoption_stats,
     aggregate_deviations,
+    behavior_event_not_replaced_by_split,
     format_memory_lines,
     list_memory_rules,
 )
@@ -320,6 +321,7 @@ def _calculate_habits(db: Session, lo: datetime, hi: datetime) -> dict:
     # 1. 完成任务时段分析（待办+日程，按星期几+时段聚合）
     done_rows = list(db.scalars(select(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.done_at.is_not(None),
         Task.done_at >= lo, Task.done_at < hi,
     )))
@@ -340,10 +342,11 @@ def _calculate_habits(db: Session, lo: datetime, hi: datetime) -> dict:
         period = "上午" if h < 12 else "下午" if h < 18 else "晚上"
         best_slot = f"{weekday_names[wd]}{period}（完成 {best_key[1]} 项）"
 
-    # 2. 改期事件时段分析（拖延高发期）
+    # 2. 改期事件时段分析（拖延高发期；排除已被任务拆解替代的原大任务）
     reschedule_events = list(db.scalars(select(BehaviorEvent).where(
         BehaviorEvent.kind == "reschedule",
         BehaviorEvent.created_at >= lo, BehaviorEvent.created_at < hi,
+        behavior_event_not_replaced_by_split(),
     )))
 
     weekday_hour_defer = {}
@@ -389,11 +392,13 @@ def _calculate_habits(db: Session, lo: datetime, hi: datetime) -> dict:
     for pri_val, pri_key in [(1, "high"), (2, "medium"), (3, "low")]:
         created = db.scalar(select(func.count()).select_from(Task).where(
             Task.is_deleted.is_(False),
+            Task.replaced_by_split_at.is_(None),
             Task.priority == pri_val,
             Task.created_at >= lo, Task.created_at < hi,
         )) or 0
         done = db.scalar(select(func.count()).select_from(Task).where(
             Task.is_deleted.is_(False),
+            Task.replaced_by_split_at.is_(None),
             Task.priority == pri_val,
             Task.done_at.is_not(None),
             Task.done_at >= lo, Task.done_at < hi,
@@ -455,6 +460,7 @@ def _period_buckets(db: Session, days: int, periods: int = 4) -> list[dict]:
 
     done_rows = db.scalars(select(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.start_time.is_(None),
         Task.done_at.is_not(None),
         Task.done_at >= wide_lo, Task.done_at < lo,
@@ -466,6 +472,7 @@ def _period_buckets(db: Session, days: int, periods: int = 4) -> list[dict]:
 
     created_rows = db.scalars(select(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.start_time.is_(None),
         Task.created_at >= wide_lo, Task.created_at < lo,
     ))
@@ -555,6 +562,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     prev_lo = lo - (hi - lo)
     done_rows_all = list(db.scalars(select(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.done_at.is_not(None),
         Task.done_at >= prev_lo, Task.done_at < hi,
     )))
@@ -567,6 +575,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     # 出身待办不可判：create_task 带时间即置 ever_scheduled）
     todos_created = db.scalar(select(func.count()).select_from(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.start_time.is_(None),
         Task.created_at >= lo, Task.created_at < hi,
     )) or 0
@@ -593,6 +602,7 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     # 与侧栏「收件箱」徽标/收件箱页一致（归属项目的待办在项目页，不算收件箱）
     inbox_backlog = db.scalar(select(func.count()).select_from(Task).where(
         Task.is_deleted.is_(False),
+        Task.replaced_by_split_at.is_(None),
         Task.start_time.is_(None), Task.done_at.is_(None),
         Task.project_id.is_(None),
     )) or 0
@@ -655,9 +665,11 @@ def stats_summary(db: Session, *, days: int = 30, lo: datetime | None = None,
     }
 
     # 行为洞察：改期/取消事件量与偏差（done 事件的 delta_min = 实际-计划——
-    # BehaviorEvent 是历史真值快照，不受 duration 不变式重算影响）
+    # BehaviorEvent 是历史真值快照，不受 duration 不变式重算影响；
+    # 统一排除已被任务拆解替代的原大任务历史事件，免取消/拖延惩罚）
     events = list(db.scalars(select(BehaviorEvent).where(
         BehaviorEvent.created_at >= lo, BehaviorEvent.created_at < hi,
+        behavior_event_not_replaced_by_split(),
     )))
     reschedules = sum(1 for e in events if e.kind == "reschedule")
     done_deltas = [e.delta_min for e in events
@@ -1527,8 +1539,10 @@ def _energy_derive(db: Session, days: int) -> tuple:
     数据源：BehaviorEvent 的完成/改期事件按实例原时刻落 (weekday, hour) 桶；
     分数 = 完成 / (完成 + 改期)（样本 ≥3 才给分）；总样本 ≥8 才给峰谷。"""
     since = datetime.now() - timedelta(days=days)
-    evs = list(db.scalars(
-        select(BehaviorEvent).where(BehaviorEvent.created_at >= since)))
+    evs = list(db.scalars(select(BehaviorEvent).where(
+        BehaviorEvent.created_at >= since,
+        behavior_event_not_replaced_by_split(),
+    )))
     buckets: dict[tuple[int, int], dict] = {}
     for e in evs:
         if e.kind == "done":

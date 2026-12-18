@@ -106,6 +106,7 @@ def nightly_focus_note(db, draft, tomorrow):
 def weekly_calibrations(db: Session, *, now=None):
     now = now or datetime.now()
     rows = db.execute(select(BehaviorEvent, Task.title).join(Task, Task.id == BehaviorEvent.task_id).where(
+        Task.replaced_by_split_at.is_(None),
         BehaviorEvent.created_at >= now - timedelta(days=7), BehaviorEvent.created_at <= now,
         BehaviorEvent.kind == 'resize', BehaviorEvent.planned_min.is_not(None)))
     groups = defaultdict(lambda: defaultdict(list))

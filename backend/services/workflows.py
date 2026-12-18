@@ -656,10 +656,12 @@ async def _run_minutes_invite() -> None:
 
 
 async def _run_hardtask() -> None:
-    """高难协助（2026-10-20 增）：报点后规则层挑一件滞留最久的未排期难任务
-    （pick_hard_task，零候选零 LLM 静默）→ run_hard_task 产分解步骤 →
-    kind="hardtask" 建议卡 + 面板消息 + hardtask 广播；采纳逐条入收件箱
-    （前端既有管线）。降级矩阵同会前准备。"""
+    """高难协助（2026-10-20 增；2026-12-18 票 05 收编至统一任务拆解服务）：
+    报点后规则层挑一件滞留最久的未排期难任务（pick_hard_task，跳过明确 <90m 短任务，
+    零候选零 LLM 静默）→ run_hard_task 调用 task_split 产出带排期的替换式拆解草案 →
+    作废同任务旧未决 split 卡 → 落 kind="split" 建议卡 + 面板消息 + hardtask 广播；
+    用户次日在右栏助手或远程渠道采纳时原子替换原未排期大任务并将拆解任务块落上日历。
+    保留每日至多 1 条、AI 判 skip 静默与补账静默纪律。"""
     try:
         with SessionLocal() as db:
             settings = get_settings(db)
@@ -681,15 +683,16 @@ async def _run_hardtask() -> None:
         if not result:
             logger.info("高难协助：LLM skip 或解析失败，静默收场")
             return
+        payload = result["payload"]
+        summary = result.get("summary") or payload.get("headline") or ""
         with SessionLocal() as db:
-            proposal = create_proposal(db, kind="hardtask", payload={
-                "task_id": result["task_id"], "title": result["title"],
-                "headline": result["headline"], "steps": result["steps"],
-                "advice": result["advice"]})
-            append_message(db, role="assistant",
-                           content=result["headline"], proposal_id=proposal.id)
+            from services.task_split import supersede_pending_splits
+
+            supersede_pending_splits(db, payload["source_task_id"])
+            proposal = create_proposal(db, kind="split", payload=payload)
+            append_message(db, role="assistant", content=summary, proposal_id=proposal.id)
             if _catchup_silent(report_min):
-                logger.info("高难协助完成（补账轮静默）：任务 %s，建议卡 %s",
+                logger.info("高难协助完成（补账轮静默）：任务 %s，拆解建议卡 %s",
                             result["task_id"], proposal.id)
             else:
                 broadcast({
@@ -697,14 +700,21 @@ async def _run_hardtask() -> None:
                     "headline": result["headline"],
                     "proposal_id": proposal.id,
                 })
-                logger.info("高难协助完成：任务 %s，建议卡 %s", result["task_id"], proposal.id)
-                # 渠道推送拼全文（headline + 步骤 + 建议——卡片细节渠道端看不到）
-                push_text = "\n".join(
-                    [result["headline"]]
-                    + [f"{i}. {s}" for i, s in enumerate(result["steps"], 1)]
-                    + ([f"💡 {result['advice']}"] if result.get("advice") else [])
-                )
-                _fire_push(push_text)
+                logger.info("高难协助完成：任务 %s，拆解建议卡 %s", result["task_id"], proposal.id)
+                # 渠道推送拼全文（headline + 带排期拆解块 + 拆解思路 + 远程确认指引）
+                from services.chat_channels import _format_card_line
+
+                lines = [
+                    ln for i, it in enumerate(payload.get("items") or [], 1)
+                    if (ln := _format_card_line(i, it, unscheduled_label="暂无空档·暂入收件箱"))
+                ]
+                push_parts = [f"✂️ {result['headline']}"]
+                if lines:
+                    push_parts.append("\n".join(lines))
+                if payload.get("rationale"):
+                    push_parts.append(f"💡 {payload['rationale']}")
+                push_parts.append("回复「确认」替换原任务并写入日历，或回复「算了」取消。")
+                _fire_push("\n".join(push_parts))
     except Exception:
         logger.exception("高难协助工作流异常")
 
