@@ -91,10 +91,19 @@ export default function SubtaskList({
           ) : (
             <span
               className="subtask-title"
+              role="button"
+              tabIndex={0}
               title="点击编辑"
               onClick={() => {
                 setEditIdx(i);
                 setEditDraft(it.title);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  setEditIdx(i);
+                  setEditDraft(it.title);
+                }
               }}
             >
               {it.title}

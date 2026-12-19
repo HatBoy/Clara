@@ -879,8 +879,12 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 
 .inbox-todo-repeat-bar-value {
   flex: 1;
+  min-width: 0;
   text-align: left;
   color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .inbox-todo-repeat-bar-value.muted {

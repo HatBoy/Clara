@@ -50,7 +50,7 @@
   padding: 0;
   cursor: pointer;
   flex-shrink: 0;
-  color: #fff;
+  color: var(--on-green);
   transition:
     background 0.15s,
     border-color 0.15s;

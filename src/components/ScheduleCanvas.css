@@ -1,5 +1,6 @@
 /* 中栏 · 日程画布（flex:1，设计稿宽 700） */
 .schedule {
+  position: relative; /* 约束 .focus-preview-note 等绝对定位提示条在中栏内（不劫持 fixed 子弹层） */
   flex: 1;
   min-width: 0;
   display: flex;
@@ -22,6 +23,8 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 /* 顶对齐（非垂直居中）：左日期块与右翻页器列同构两行（主行/按钮 26px + gap 5 + 辅助行），
@@ -142,6 +145,7 @@
 .schedule-load-count {
   font-size: 10.5px;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 分段进度条（固定长度 120px）：高/中/低优先级耗时依次填充，颜色与 prio-* 色条
@@ -158,7 +162,7 @@
 }
 
 .schedule-load-bar.over {
-  border-color: rgba(239, 68, 68, 0.4);
+  border-color: var(--danger-over-border);
 }
 
 .schedule-load-seg {
@@ -187,6 +191,7 @@
   font-size: 10.5px;
   font-weight: 500;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .schedule-load-text.warn {
@@ -352,7 +357,7 @@
   justify-content: center;
   border-radius: 999px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1;
@@ -441,6 +446,7 @@
   text-align: right;
   font-size: 10.5px;
   color: var(--tick-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .timeline-grid {
@@ -592,27 +598,158 @@
   padding: 0 4px;
 }
 
-/* 详情浮层：全天开关 + 起止日期输入（止 = 最后一天，含当日） */
+/* 详情浮层：全天开关（F22：标准 32×18 Toggle 开关，左缘与其他行齐平） */
 .schedule-detail-allday {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 4px 12px 2px;
+  justify-content: space-between;
+  padding: 2px 0;
 }
 
-.schedule-detail-allday-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.schedule-detail-allday-label {
   font-size: 12px;
   color: var(--text-secondary);
-  cursor: pointer;
-  user-select: none;
 }
 
-.schedule-detail-allday-toggle input {
-  accent-color: var(--accent);
+.schedule-detail-switch {
+  position: relative;
+  width: 32px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 999px;
+  background: var(--toggle-track);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s;
+}
+
+.schedule-detail-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+  transition: transform 0.15s;
+}
+
+.schedule-detail-switch.on {
+  background: var(--accent);
+}
+
+.schedule-detail-switch.on::after {
+  transform: translateX(14px);
+}
+
+.schedule-detail-switch:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.schedule-detail-series-hint {
   margin: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--glass-track);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* 详情浮层底栏精简（F18）：纪要带字轻钮 + 「更多」弹出菜单 */
+.schedule-detail-footer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.schedule-detail-footer-btn:hover {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.schedule-detail-footer-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.schedule-detail-more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.schedule-detail-more-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  right: 0;
+  z-index: 35;
+  min-width: 136px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--shadow-pop), var(--glass-rim);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.schedule-detail-more-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-body);
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.schedule-detail-more-opt:hover:not(:disabled) {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.schedule-detail-more-opt:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.schedule-detail-more-opt:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px;
+}
+
+/* WhenPicker 内嵌确认条（仅日历浮层传入 onConfirm 时渲染，F18） */
+.inbox-todo-when-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--grid-line);
 }
 
 /* 已过时段的日程整体降淡（文字/按钮弱化，优先级色条保留原色仅变浅） */
@@ -620,11 +757,21 @@
   opacity: 0.6;
 }
 
-/* 已完成（详情浮层标记 / 提醒 Toast 按钮）：与 .past 平行的状态类——整卡降淡同
-   past，完成信号由右上角绿对号承担（2026-10-22 修订：替代标题删除线，更醒目且
-   不与项目名重叠——两者同组并排）；优先级色条保留原色同 past 惯例 */
+/* 已完成（详情浮层标记 / 提醒 Toast 按钮）：柔和删除线 + 弱化左色条，
+   与「已过未完成」（保留鲜明色条 + 完整标题）拉开一眼可辨的视觉层级（F17） */
 .timeline-event.done {
   opacity: 0.6;
+}
+
+.timeline-event.done .timeline-event-title,
+.timeline-event.done .timeline-event-compact-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-muted);
+  color: var(--text-secondary);
+}
+
+.timeline-event.card.done::before {
+  opacity: 0.45;
 }
 
 .timeline-event-title-right {
@@ -695,6 +842,11 @@
   border-color: var(--scrim-soft);
 }
 
+.timeline-event.card:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 /* 拖动中：浮到最上层并加投影，其余卡片不动，松手后整体重排
    （box-shadow 整体覆写，rim 高光在此重组） */
 .timeline-event.card.dragging {
@@ -732,6 +884,41 @@
   background: var(--border);
   opacity: 0;
   transform: translateX(-50%);
+}
+
+/* 短日程卡紧凑单行档（F11：<=30m 含 15m 破冰块，防 padding 溢出与色条消失） */
+.timeline-event.card.short {
+  flex-direction: row;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 7px;
+  overflow: hidden;
+}
+
+.timeline-event.card.short::before {
+  top: 3px;
+  bottom: 3px;
+}
+
+.timeline-event.card.short .timeline-event-title-row {
+  flex: 1;
+  min-width: 0;
+}
+
+.timeline-event.card.short .timeline-event-title {
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.timeline-event.card.short .timeline-event-meta {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.timeline-event.card.short .timeline-event-resize {
+  height: 5px;
 }
 
 .timeline-event.card:hover .timeline-event-resize::after,
@@ -776,6 +963,10 @@
   gap: 5px;
   font-size: 12px;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* 午休建议块：共用卡片盒子，虚线 + 有色玻璃（毛玻璃改版：半透明绿 tint） */
@@ -856,6 +1047,11 @@
   font-size: 10.5px;
   font-weight: 600;
   color: var(--danger);
+  font-variant-numeric: tabular-nums;
+  background: var(--glass-canvas);
+  border-radius: 3px;
+  padding-right: 2px;
+  z-index: 4;
 }
 
 /* ===== 周视图 ===== */
@@ -1095,6 +1291,23 @@
   cursor: pointer;
 }
 
+.month-date-num {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.month-date-num:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 /* 农历小字（节气/节日/农历月名/日名同一表现）：更小更浅，今天格随数字 accent 但农历保持辅助灰 */
 .month-date-lunar {
   font-size: 9px;
@@ -1323,13 +1536,29 @@
   color: var(--green);
 }
 
+.schedule-detail:focus {
+  outline: none;
+}
+
 .schedule-detail-title {
-  margin: 0;
-  padding-right: 58px; /* 给右上角顶栏两钮让位（22×2 + 间距 + 边距，2026-10-22 调整） */
+  margin: 0 0 0 -4px;
+  padding: 2px 58px 2px 4px;
+  border-radius: 6px;
   font-size: 14.5px;
   font-weight: 600;
   line-height: 1.5;
   color: var(--text-emphasis);
+  cursor: text;
+  transition: background 0.15s;
+}
+
+.schedule-detail-title:hover {
+  background: var(--grid-line);
+}
+
+.schedule-detail-title:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 内联标题编辑：复刻标题字号字重避免切换跳版（口径同 .inbox-todo-title-input） */
@@ -1555,7 +1784,7 @@
 .schedule-detail-minutes-done.on {
   border-color: var(--green);
   background: var(--green);
-  color: #fff;
+  color: var(--on-green);
 }
 
 .schedule-detail-minutes-done:hover {
@@ -1581,10 +1810,11 @@
   bottom: 8px;
   z-index: 2;
   padding: 12px;
-  background: var(--glass-card);
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: var(--shadow-detail);
+  box-shadow: var(--shadow-pop), var(--glass-rim);
 }
 
 .schedule-detail-apply-message {
@@ -1669,7 +1899,8 @@
   align-items: center;
   gap: 6px;
   width: 100%;
-  padding: 5px 8px;
+  height: 28px; /* 与右侧 WhenPicker 药丸等高对齐 */
+  padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 7px;
   background: transparent;
@@ -1698,8 +1929,12 @@
 
 .schedule-detail-repeat-bar-value {
   flex: 1;
+  min-width: 0;
   text-align: left;
   color: var(--accent);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .schedule-detail-repeat-bar-value.muted {
@@ -2025,10 +2260,11 @@
   z-index: 40; /* 压过详情浮层 30 与拖动卡 10 */
   width: 240px;
   padding: 12px;
-  background: var(--glass-card);
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
   border: 1px solid var(--border);
   border-radius: 10px;
-  box-shadow: var(--shadow-detail);
+  box-shadow: var(--shadow-pop), var(--glass-rim);
 }
 
 .series-scope-title {
@@ -2062,13 +2298,14 @@
   color: var(--accent);
 }
 
-.series-scope-btn.solid {
+.series-scope-btn.primary {
   border-color: var(--accent-border);
+  background: var(--accent-softer);
   color: var(--accent-deep);
 }
 
-.series-scope-btn.solid:hover {
-  background: var(--accent-softer);
+.series-scope-btn.primary:hover {
+  background: var(--accent-border);
 }
 
 .series-scope-cancel {
@@ -2101,7 +2338,7 @@
   border-radius: 8px;
   /* 票 14 收编令牌：原硬编码 #d64545 亮暗两态死值，暗色自动换浅红 */
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   font-size: 10px;
   font-weight: 600;
   line-height: 16px;
@@ -2118,8 +2355,8 @@
   gap: 6px;
   padding: 2px 8px;
   border-radius: 6px;
-  border: 1px dashed rgba(127, 127, 127, 0.45);
-  background: rgba(127, 140, 160, 0.12);
+  border: 1px dashed var(--virtual-block-border);
+  background: var(--virtual-block-bg);
   color: var(--text-muted); /* 票 14 收编：原 var(--text-3, #8a8a92) 孤儿变量回退，暗色下死灰不随主题 */
   font-size: 11px;
   pointer-events: none;
@@ -2152,23 +2389,129 @@
 }
 
 .virtual-block-close:hover {
-  background: rgba(127, 127, 127, 0.18);
+  background: var(--virtual-block-hover);
 }
 
 .focus-preview-note {
   position: absolute;
   z-index: 20;
-  inset-inline: 12%;
-  top: 4rem;
+  inset-inline: 20px;
+  top: 12px;
   padding: 8px 12px;
-  border-radius: 8px;
-  /* 票 14 收编：原 var(--text) 未定义变量 + var(--surface, white) 冗余回退 */
+  border-radius: 10px;
+  border: 1px solid var(--border);
   color: var(--text-primary);
-  background: var(--surface);
-  box-shadow: 0 2px 12px #0002;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--shadow-pop), var(--glass-rim);
   pointer-events: none;
   text-align: center;
-  font-size: 13px;
+  font-size: 12.5px;
+}
+
+/* 跨栏拖入落点预览（F4 + F6）：日/周时间轴虚线占位块 + 月/议程目标高亮 */
+.timeline-drop-preview {
+  position: absolute;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1.5px dashed var(--accent-border);
+  background: var(--ghost-glass);
+  color: var(--accent-deep);
+  font-size: 11.5px;
+  font-weight: 500;
+  pointer-events: none;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-drop-preview.week {
+  border-radius: 8px;
+  padding: 2px 5px;
+  font-size: 10.5px;
+}
+
+.timeline-drop-preview.conflict {
+  border-color: var(--danger);
+  background: var(--danger-tint);
+  color: var(--danger-deep);
+}
+
+.timeline-drop-preview-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.month-cell.drop-target {
+  background: var(--accent-softer);
+  box-shadow: inset 0 0 0 1.5px var(--accent-border);
+}
+
+.agenda-day.drop-target {
+  border-color: var(--accent-border);
+  background: var(--accent-softer);
+}
+
+/* 轴外越界日程折叠提示条（F12） */
+.schedule-range-overflow {
+  margin: 4px 20px 6px 64px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.schedule-range-overflow-btn {
+  align-self: flex-start;
+  border: 1px dashed var(--border);
+  border-radius: 999px;
+  padding: 2px 10px;
+  background: var(--glass-track);
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.schedule-range-overflow-btn:hover {
+  background: var(--grid-line);
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
+.schedule-range-overflow-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.schedule-range-overflow-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--glass-card);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.schedule-range-overflow-item:hover {
+  border-color: var(--accent-border);
+}
+
+.schedule-range-overflow-time {
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ===== 票 14 日历微调批 · 键盘焦点态一族收口 =====
@@ -2182,8 +2525,6 @@
 .schedule-filter-chip-x:focus-visible,
 .schedule-expand-btn:focus-visible,
 .week-head-col:focus-visible,
-.agenda-day-head:focus-visible,
-.agenda-row:focus-visible,
 .schedule-detail-topbar button:focus-visible,
 .schedule-detail-repeat-bar:focus-visible,
 .schedule-detail-repeat-option:focus-visible,
@@ -2194,9 +2535,20 @@
 .schedule-detail-apply-cancel:focus-visible,
 .series-scope-btn:focus-visible,
 .series-scope-cancel:focus-visible,
-.virtual-block-close:focus-visible {
+.virtual-block-close:focus-visible,
+.month-more-pill:focus-visible,
+.schedule-range-overflow-btn:focus-visible,
+.schedule-range-overflow-item:focus-visible,
+.schedule-filter-empty-btn:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
+}
+
+/* 议程日头/行位于 overflow:hidden 的 .agenda-day 内，改用内缩焦点环防裁剪（F28） */
+.agenda-day-head:focus-visible,
+.agenda-row:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px;
 }
 
 /* —— Batch 3 UI/UX 精修（幽灵对照 / 视口外草案定位） —— */
@@ -2249,10 +2601,77 @@
 .schedule-ghost-jump {
   margin-top: 8px;
   align-self: flex-start;
+  max-width: 100%;
   height: 26px;
   padding: 0 11px;
   border-radius: 999px;
   font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 月视图溢出 +N 项尾标与 AI 草案微标（F10 / F15） */
+.month-more-pill {
+  position: absolute;
+  left: 5px;
+  height: 18px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 5px;
+  background: var(--glass-track);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 18px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.month-more-pill:hover {
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+}
+
+.month-draft-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  border: 1px solid var(--accent);
+  background: var(--accent-softer);
+  flex-shrink: 0;
+  align-self: center;
+}
+
+/* 项目筛选态当日无安排轻提示（F23） */
+.schedule-filter-empty {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 20px 6px 64px;
+  padding: 5px 12px;
+  border: 1px dashed var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-size: 12px;
+}
+
+.schedule-filter-empty-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 1px 8px;
+  background: var(--glass-card);
+  color: var(--accent-deep);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.schedule-filter-empty-btn:hover {
+  background: var(--surface);
 }
 
 /* —— Batch 4 高价值微创新（全走 tokens.css 亮暗令牌与全局按钮族） —— */
@@ -2279,6 +2698,11 @@
 .schedule-energy-rail.low {
   background: var(--text-muted);
   opacity: 0.3;
+}
+
+html[data-theme="dark"] .schedule-energy-rail.low {
+  background: var(--text-secondary);
+  opacity: 0.38;
 }
 
 .schedule-energy-rail:hover {
@@ -2435,18 +2859,17 @@
 }
 
 .schedule-detail-project-menu {
-  position: absolute;
-  top: calc(100% + 4px);
-  right: 0;
-  z-index: 12;
+  position: fixed;
+  z-index: 60;
   min-width: 128px;
   max-height: 180px;
   overflow-y: auto;
   padding: 4px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 10px;
   background: var(--glass-pop);
-  box-shadow: var(--shadow-detail);
+  backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--shadow-pop), var(--glass-rim);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -2551,11 +2974,25 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 6px 0 8px;
-  padding: 7px 9px;
+  margin: 4px 0 6px;
+  padding: 6px 8px;
   border: 1px solid var(--warn-border);
   border-radius: 8px;
   background: var(--warn-tint);
   font-size: 11.5px;
+  line-height: 1.4;
   color: var(--text-secondary);
+}
+
+.schedule-detail-icebreak > span {
+  flex: 1;
+  min-width: 0;
+}
+
+.schedule-detail-icebreak .empty-state-btn {
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  white-space: nowrap;
 }

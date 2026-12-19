@@ -1304,9 +1304,14 @@ function InboxPanel({
                               />
                               <span
                                 className={`inbox-todo-repeat-bar-value${draft.recurrence ? "" : " muted"}`}
+                                title={
+                                  todo.isException
+                                    ? "重复系列的单次例外，不支持修改重复规则"
+                                    : undefined
+                                }
                               >
                                 {todo.isException
-                                  ? "重复系列的单次例外"
+                                  ? "单次例外"
                                   : draft.recurrence
                                     ? // weekly 收起态不列周几（列了显示不下拉伸药丸），
                                       // 只显「每周」；选了哪些天见面板圆钮（2026-10-26）

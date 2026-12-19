@@ -1760,6 +1760,16 @@ function App() {
     if (activeView === "project") return <Folder size={15} strokeWidth={2} />;
     return undefined;
   }, [activeView]);
+  const expandLabel = useMemo(() => {
+    if (activeView === "inbox") return "展开收件箱";
+    if (activeView === "datasource") return "展开数据源";
+    if (activeView === "project") return "展开项目任务";
+    return "展开日程助手";
+  }, [activeView]);
+  const handleJumpToDrafts = useCallback(() => {
+    setActiveView("schedule");
+    setRightCollapsed(false);
+  }, []);
   // AI 草案幽灵方块（原为 JSX 内联 map，每渲染新数组打穿画布 memo）
   const ghostEvents = useMemo(
     () =>
@@ -1875,6 +1885,8 @@ function App() {
         // 点击仍展开——面板渲染「AI 助手已关闭」引导卡直达设置页
         expandDisabled={activeView === "schedule" && !settings.aiEnabled}
         expandIcon={expandIcon}
+        expandLabel={expandLabel}
+        onJumpToDrafts={handleJumpToDrafts}
         // 已排期任务（统一数据源的子集）与排期写回回调；详情浮层的项目取色与字段编辑/删除回调；
         // 设置（时间轴区间/每日工时/午休块）驱动刻度、拖拽 clamp、负载基准与建议块
         events={scheduledEvents}

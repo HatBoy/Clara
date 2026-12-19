@@ -48,16 +48,22 @@ export default function SeriesScopeAsk({
   const top = Math.min(Math.max(y, 12), Math.max(window.innerHeight - 220, 12));
 
   return (
-    <div ref={ref} className="series-scope-ask" style={{ left, top }} role="dialog">
+    <div
+      ref={ref}
+      className="series-scope-ask"
+      style={{ left, top }}
+      role="dialog"
+      aria-label={title}
+    >
       <p className="series-scope-title">{title}</p>
-      <button type="button" className="series-scope-btn" onClick={() => onPick("this")}>
-        仅此日程
+      <button type="button" className="series-scope-btn primary" onClick={() => onPick("this")}>
+        仅本次
       </button>
       <button type="button" className="series-scope-btn" onClick={() => onPick("following")}>
-        此日程及后续
+        本次及后续
       </button>
-      <button type="button" className="series-scope-btn solid" onClick={() => onPick("all")}>
-        所有日程
+      <button type="button" className="series-scope-btn" onClick={() => onPick("all")}>
+        全部日程
       </button>
       <button type="button" className="series-scope-cancel" onClick={onCancel}>
         取消

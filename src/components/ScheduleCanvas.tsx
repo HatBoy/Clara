@@ -13,7 +13,6 @@ import type {
   ReactNode,
 } from "react";
 import {
-  CalendarSync,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -23,6 +22,7 @@ import {
   Flag,
   Inbox,
   ListTree,
+  MoreHorizontal,
   NotebookPen,
   Repeat,
   Sparkles,
@@ -106,14 +106,22 @@ const detailPickValue = (t: ScheduledTask) => {
 export const dayLoadTone = (
   events: ScheduledTask[],
   workHours: number,
-): "green" | "orange" | "red" => {
+): "idle" | "green" | "orange" | "red" => {
   let total = 0;
   for (const e of events) {
     if (e.allDay) continue;
     total += (e.end ?? e.start + 1) - e.start;
   }
+  if (total === 0) return "idle";
   const rate = total / workHours;
   return rate > 0.8 ? "red" : rate > 0.5 ? "orange" : "green";
+};
+
+const loadToneText: Record<"idle" | "green" | "orange" | "red", string> = {
+  idle: "无安排",
+  green: "负载健康",
+  orange: "负载偏紧",
+  red: "负载偏高",
 };
 
 // 全天/跨天行的覆盖天数：end 为跨整天数×24（后端归一），空 = 单日
@@ -217,6 +225,14 @@ const weekLaneRight = ({
 }) =>
   `calc(100% * ${columns - 1 - column} / ${columns}${column < columns - 1 ? " + 2px" : ""})`;
 
+function dayLabelOfOffset(dayOffset: number): string {
+  if (dayOffset === 1) return "明日";
+  if (dayOffset === 0) return "今日";
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
+}
+
 // 统一构造专注块熔断提示载荷（拖拽松手与新建/拖入检测共用）
 function buildFocusAlert(
   taskId: string,
@@ -226,16 +242,7 @@ function buildFocusAlert(
   after: number,
   alternative: string | null,
 ) {
-  let dayLabel: string;
-  if (dayOffset === 1) {
-    dayLabel = "明日";
-  } else if (dayOffset === 0) {
-    dayLabel = "今日";
-  } else {
-    const d = new Date();
-    d.setDate(d.getDate() + dayOffset);
-    dayLabel = `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
-  }
+  const dayLabel = dayLabelOfOffset(dayOffset);
   return {
     taskId,
     dayOffset,
@@ -410,9 +417,11 @@ function ScheduleCanvas({
   // 收件箱/项目页展开的是收件箱面板，与 AI 无关，不置灰
   expandDisabled,
   expandIcon,
+  expandLabel,
   // 助手未读徽标（2026-11-04 通知分轨）：AI 产物走收件箱轨，入口按钮计数提示
   //（>0 渲染角标，展开面板由 App 清零）
   expandBadge,
+  onJumpToDrafts,
   events,
   settings,
   onScheduleChange,
@@ -440,7 +449,9 @@ function ScheduleCanvas({
   onExpandCopilot?: () => void;
   expandDisabled?: boolean;
   expandIcon?: ReactNode;
+  expandLabel?: string;
   expandBadge?: number;
+  onJumpToDrafts?: () => void;
   events: ScheduledTask[];
   settings: Settings;
   onScheduleChange: (
@@ -702,10 +713,39 @@ function ScheduleCanvas({
     () => dayEvents.filter((e) => !e.allDay),
     [dayEvents],
   );
+  // 轴外越界日程分流（F12）：完全落在 [START, END] 之外的日程不强行 clamp 压扁成 0px 残影，
+  // 改为在时间轴顶部/底部以轻量折叠提示条呈现，点击仍可打开详情浮层
+  const { dayInRange, beforeRangeEvents, afterRangeEvents } = useMemo(() => {
+    const inRange: ScheduledTask[] = [];
+    const before: ScheduledTask[] = [];
+    const after: ScheduledTask[] = [];
+    for (const e of dayTimeline) {
+      const end = e.end ?? e.start + 1;
+      if (end <= START) before.push(e);
+      else if (e.start >= END) after.push(e);
+      else inRange.push(e);
+    }
+    return {
+      dayInRange: inRange,
+      beforeRangeEvents: before,
+      afterRangeEvents: after,
+    };
+  }, [dayTimeline, START, END]);
+  const [rangeTipExpanded, setRangeTipExpanded] = useState<{
+    before: boolean;
+    after: boolean;
+  }>({ before: false, after: false });
   // —— Batch 4 微创新：提案 1（生物钟精力轨道 + 拖拽红线边界透镜）——
   const [energyProfile, setEnergyProfile] = useState<EnergyProfile | null>(null);
   const [memoryRules, setMemoryRules] = useState<AiMemoryRule[]>([]);
   const [todoHovering, setTodoHovering] = useState(false);
+  // 跨栏拖入预览（F4 + F6）：日/周给虚线占位块与冲突检测，月/议程给目标格高亮
+  const [dropPreview, setDropPreview] = useState<{
+    view: "day" | "week" | "month" | "agenda";
+    offset: number;
+    start?: number;
+    duration?: number;
+  } | null>(null);
   useEffect(() => {
     let alive = true;
     fetchEnergyProfile(30)
@@ -829,8 +869,8 @@ function ScheduleCanvas({
   }, [ghosts, viewMode, viewedOffset, viewedDate]);
   const lanes = useMemo(
     () =>
-      assignLanes([...(lunch ? [lunch] : []), ...dayTimeline, ...dayGhosts]),
-    [lunch, dayTimeline, dayGhosts],
+      assignLanes([...(lunch ? [lunch] : []), ...dayInRange, ...dayGhosts]),
+    [lunch, dayInRange, dayGhosts],
   );
   const lunchLane = lunch ? lanes.get(lunch) : undefined;
   const dayBars = useMemo(
@@ -927,9 +967,19 @@ function ScheduleCanvas({
     () => weekOffsets.map((offset) => allDayOn(offset)),
     [weekOffsets, allDayOn],
   );
+  const weekDayGhosts = useMemo(
+    () =>
+      weekOffsets.map((offset) =>
+        (ghosts ?? []).filter((g) => g.dateOffset === offset),
+      ),
+    [weekOffsets, ghosts],
+  );
   const weekLanes = useMemo(
-    () => weekDayEvents.map((dayEvents) => assignLanes(dayEvents)),
-    [weekDayEvents],
+    () =>
+      weekDayEvents.map((dayEvents, i) =>
+        assignLanes([...dayEvents, ...weekDayGhosts[i]]),
+      ),
+    [weekDayEvents, weekDayGhosts],
   );
   // 周头列元数据（票 04）：日期 + 农历/休班角标 + 负载灯档位（全量口径）——
   // 拖拽等高频重渲染不再重复 7 次农历换算与全量收集
@@ -996,7 +1046,7 @@ function ScheduleCanvas({
     viewedDate.getMonth() === agendaEndDate.getMonth()
       ? `${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日 – ${agendaEndDate.getDate()}日`
       : `${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日 – ${agendaEndDate.getMonth() + 1}月${agendaEndDate.getDate()}日`;
-  const agendaSub = `日程 · ${AGENDA_DAYS} 天`;
+  const agendaSub = `议程 · ${AGENDA_DAYS} 天`;
   // 议程日卡派生（票 04 memo）：日期/农历/休班/负载灯（全量口径）+ 条目行
   //（全天条置顶 + 钟点条按开始时刻排序，同原渲染内派生口径）一次算齐缓存
   const agendaDays = useMemo(
@@ -1138,6 +1188,20 @@ function ScheduleCanvas({
   const skipTitleBlur = useRef(false);
   // 浮层根节点：document 点外关闭时判断落点是否在浮层内
   const detailRef = useRef<HTMLDivElement>(null);
+  const lastFocusedRef = useRef<HTMLElement | null>(null);
+  // 浮层打开时记下焦点源并移入浮层，关闭时归还焦点（F28 键盘/读屏闭环）
+  useEffect(() => {
+    if (detail) {
+      if (!lastFocusedRef.current && document.activeElement instanceof HTMLElement) {
+        lastFocusedRef.current = document.activeElement;
+      }
+      detailRef.current?.focus({ preventScroll: true });
+    } else if (lastFocusedRef.current) {
+      const el = lastFocusedRef.current;
+      lastFocusedRef.current = null;
+      if (el.isConnected) el.focus({ preventScroll: true });
+    }
+  }, [detail]);
   // 重复规则面板展开态（每次打开浮层默认收起）
   const [recurrenceOpen, setRecurrenceOpen] = useState(false);
   // 时间编辑行（2026-11-11 四处统一批）：WhenPicker 药丸开合 + 改期草稿
@@ -1175,10 +1239,40 @@ function ScheduleCanvas({
   const [minutesError, setMinutesError] = useState<string | null>(null);
   const minutesAbortRef = useRef<AbortController | null>(null);
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [projectMenuPos, setProjectMenuPos] = useState<{
+    left: number;
+    top: number;
+  } | null>(null);
+  const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   useEffect(() => {
     setProjectMenuOpen(false);
+    setProjectMenuPos(null);
+    setMoreMenuOpen(false);
     setSplitError(null);
   }, [detail?.id, detail?.offset]);
+  // 浮层内子菜单（项目下拉 / 底栏更多）点外即收（F21）
+  useEffect(() => {
+    if (!projectMenuOpen && !moreMenuOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement;
+      if (
+        projectMenuOpen &&
+        !target.closest(
+          ".schedule-detail-project-menu, .schedule-detail-project-btn",
+        )
+      ) {
+        setProjectMenuOpen(false);
+      }
+      if (
+        moreMenuOpen &&
+        !target.closest(".schedule-detail-more-menu, .schedule-detail-more-btn")
+      ) {
+        setMoreMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [projectMenuOpen, moreMenuOpen]);
   useEffect(() => {
     return () => minutesAbortRef.current?.abort();
   }, []);
@@ -1406,10 +1500,12 @@ function ScheduleCanvas({
             durationHours: durHours,
             ...v,
           };
-          if (v.before !== v.after)
+          if (v.before !== v.after) {
+            const targetLabel = dayLabelOfOffset(targetOffset);
             setFocusTip(
-              `目标日最长连续空档：${v.before} → ${v.after} 分钟${v.last_focus ? " · 明天最后一段完整专注时间将消失" : ""}${v.alternative ? `，可改到 ${v.alternative}` : ""}`,
+              `目标日最长连续空档：${v.before} → ${v.after} 分钟${v.last_focus ? ` · ${targetLabel}最后一段完整专注时间将消失` : ""}${v.alternative ? `，可改到 ${v.alternative}` : ""}`,
             );
+          }
         })
         .catch(() => {});
     }, 140);
@@ -1804,24 +1900,32 @@ function ScheduleCanvas({
     dateOffset: number,
     start: number,
   ) => {
+    const end = todo.minutes ? start + todo.minutes / 60 : undefined;
     if (todo.suggest && onSuggestDrop) {
       void onSuggestDrop(todo, dateOffset, start);
+      checkFocusBreaker(todo.id, dateOffset, start, end);
       return;
     }
-    const end = todo.minutes ? start + todo.minutes / 60 : undefined;
     onScheduleChange(todo.id, dateOffset, start, end);
     checkFocusBreaker(todo.id, dateOffset, start, end);
   };
 
   // 日/周视图落点 → 时刻：反用 y(hour) 公式，吸附 15 分钟、clamp 在时间轴内
   // （无耗时按占 1 小时计，与卡片拖动的 clamp 口径一致）
-  const hourFromY = (clientY: number, rectTop: number, todo: DraggedTodo) => {
+  const hourFromY = (clientY: number, rectTop: number, todo: { minutes?: number | null }) => {
     const dur = todo.minutes ? todo.minutes / 60 : 1;
-    const snapped = Math.round(
-      ((START + (clientY - rectTop) / HOUR_HEIGHT) * 4) / 4,
-    );
+    const snapped =
+      Math.round((START + (clientY - rectTop) / HOUR_HEIGHT) * 4) / 4;
     return Math.min(Math.max(snapped, START), Math.max(END - dur, START));
   };
+
+  // 外部拖入冲突检测（F6，全量口径）：判定目标区间 [start, end) 是否与该日已有日程相交
+  const dropConflictCount = (offset: number, start: number, end: number) =>
+    allOccurrencesOn(offset).filter((ev) => {
+      if (ev.allDay) return false;
+      const evEnd = ev.end ?? ev.start + 1;
+      return start < evEnd && ev.start < end;
+    }).length;
 
   // 月视图落点 → 时刻（无时间轴，智能放置）：该日无日程排时间轴起点；
   // 已有日程则排到最晚结束（无 end 按 start+1）后半小时，再 clamp 不顶出时间轴末端。
@@ -1980,14 +2084,18 @@ function ScheduleCanvas({
     const top = Math.min(Math.max(y(start), 0), axisHeight);
     const bottom = Math.min(Math.max(y(end), 0), axisHeight);
     const narrow = columns >= 3 || opts.forceNarrow === true;
+    const isShort = !opts.compact && end - start <= 0.5;
     return (
       <div
         key={event.id}
-        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
+        role="button"
+        tabIndex={0}
+        aria-label={`${event.title}，${event.allDay ? "全天" : `${fmtTime(start)}${event.end ? `至${fmtTime(end)}` : ""}`}，${{ high: "高", medium: "中", low: "低" }[event.priority]}优先级${event.done ? "，已完成" : ""}`}
+        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
         style={{
           ...(opts.compact
             ? { top: opts.compact.top, height: opts.compact.height }
-            : { top: top + 4, height: Math.max(0, bottom - top - 8) }),
+            : { top: top + 4, height: Math.max(isShort ? 20 : 0, bottom - top - 8) }),
           left: opts.left,
           right: opts.right,
         }}
@@ -1996,6 +2104,16 @@ function ScheduleCanvas({
         onPointerMove={onCardPointerMove}
         onPointerUp={onCardPointerUp}
         onPointerCancel={onCardPointerUp}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openDetail(
+              event.id,
+              event.dateOffset,
+              e.currentTarget.getBoundingClientRect(),
+            );
+          }
+        }}
       >
         {conflict && (
           <span className="schedule-conflict-badge">{conflictCount}</span>
@@ -2090,8 +2208,14 @@ function ScheduleCanvas({
             >
               <span className="week-head-weekday">
                 周{WEEKDAY_NAMES[(i + 1) % 7]}
-                {/* 每日负载指示灯：该列所有日程总耗时/每日工时分档（绿/橙/红） */}
-                <i className={`week-head-dot ${head.loadTone}`} />
+                {/* 每日负载指示灯（F3）：0h 空日不亮绿点，有日程按耗时分档 + title 说明 */}
+                {head.loadTone !== "idle" && (
+                  <i
+                    className={`week-head-dot ${head.loadTone}`}
+                    title={loadToneText[head.loadTone]}
+                    aria-label={loadToneText[head.loadTone]}
+                  />
+                )}
               </span>
               <span className="week-head-date">
                 {head.date.getDate()}
@@ -2180,15 +2304,29 @@ function ScheduleCanvas({
           className="week-columns"
           onDragOver={(e) => {
             onTodoDragOver(e);
-            if (isTodoDrag(e) && !todoHovering) setTodoHovering(true);
+            if (!isTodoDrag(e)) return;
+            if (!todoHovering) setTodoHovering(true);
+            const col = (e.target as HTMLElement).closest(".week-col");
+            if (!col || !col.parentElement) return;
+            const idx = Array.from(col.parentElement.children).indexOf(col);
+            if (idx < 0 || idx >= weekOffsets.length) return;
+            const offset = weekOffsets[idx];
+            const start = hourFromY(e.clientY, col.getBoundingClientRect().top, {});
+            setDropPreview((prev) =>
+              prev && prev.view === "week" && prev.offset === offset && prev.start === start
+                ? prev
+                : { view: "week", offset, start, duration: 1 },
+            );
           }}
           onDragLeave={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
               setTodoHovering(false);
+              setDropPreview(null);
             }
           }}
           onDrop={(e) => {
             setTodoHovering(false);
+            setDropPreview(null);
             const todo = parseTodoDrag(e);
             if (!todo) return;
             e.preventDefault();
@@ -2275,17 +2413,17 @@ function ScheduleCanvas({
                   isPast: (endHour) => isPastOnDay(offset, endHour),
                 });
               })}
-              {(ghosts ?? [])
-                .filter((g) => g.dateOffset === offset)
-                .map((ghost, gi) => (
+              {weekDayGhosts[i].map((ghost, gi) => {
+                const lane = weekLanes[i].get(ghost);
+                return (
                   <div
                     key={`wghost-${offset}-${gi}`}
                     className={`timeline-event ghost week-ghost${highlightedGhostKey === `${ghost.dateOffset}:${ghost.title}` ? " ghost-highlight" : ""}`}
                     style={{
                       top: y(ghost.start),
                       height: Math.max(24, y(ghost.end) - y(ghost.start)),
-                      left: 2,
-                      right: 2,
+                      left: lane ? weekLaneLeft(lane) : 2,
+                      right: lane ? weekLaneRight(lane) : 2,
                     }}
                     title={`${ghost.title} · ${fmtTime(ghost.start)}（${ghost.kind === "split" ? "拆解预览" : "AI 草案"}）`}
                   >
@@ -2294,7 +2432,8 @@ function ScheduleCanvas({
                       {fmtTime(ghost.start)} · {ghost.kind === "split" ? "拆解" : ghost.taskId ? "改期" : "草案"}
                     </span>
                   </div>
-                ))}
+                );
+              })}
               {weekVirtualBlocks[i].map((b) => (
                 <div
                   key={b.key}
@@ -2310,6 +2449,29 @@ function ScheduleCanvas({
                   <span className="virtual-block-title">{b.title}</span>
                 </div>
               ))}
+              {dropPreview?.view === "week" &&
+                dropPreview.offset === offset &&
+                typeof dropPreview.start === "number" && (() => {
+                  const pStart = dropPreview.start;
+                  const pEnd = Math.min(END, pStart + (dropPreview.duration ?? 1));
+                  const conflicts = dropConflictCount(offset, pStart, pEnd);
+                  return (
+                    <div
+                      className={`timeline-drop-preview week${conflicts > 0 ? " conflict" : ""}`}
+                      style={{
+                        top: y(pStart) + 2,
+                        height: Math.max(20, y(pEnd) - y(pStart) - 4),
+                        left: 2,
+                        right: 2,
+                      }}
+                    >
+                      <span className="timeline-drop-preview-label">
+                        {fmtTime(pStart)}
+                        {conflicts > 0 ? ` · 冲突${conflicts}` : ""}
+                      </span>
+                    </div>
+                  );
+                })()}
             </div>
           ))}
         </div>
@@ -2332,8 +2494,27 @@ function ScheduleCanvas({
       </div>
       <div
         className="month-grid"
-        onDragOver={onTodoDragOver}
+        onDragOver={(e) => {
+          onTodoDragOver(e);
+          if (!isTodoDrag(e)) return;
+          const cell = (e.target as HTMLElement).closest(".month-cell");
+          if (!cell || !cell.parentElement) return;
+          const idx = Array.from(cell.parentElement.children).indexOf(cell);
+          if (idx < 0 || idx >= monthCells.length) return;
+          const offset = monthCells[idx].offset;
+          setDropPreview((prev) =>
+            prev && prev.view === "month" && prev.offset === offset
+              ? prev
+              : { view: "month", offset },
+          );
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDropPreview(null);
+          }
+        }}
         onDrop={(e) => {
+          setDropPreview(null);
           const todo = parseTodoDrag(e);
           if (!todo) return;
           e.preventDefault();
@@ -2353,6 +2534,10 @@ function ScheduleCanvas({
           <div
             key={cell.offset}
             className={`month-cell${cell.inMonth ? "" : " out"}${cell.isToday ? " today" : ""}${
+              dropPreview?.view === "month" && dropPreview.offset === cell.offset
+                ? " drop-target"
+                : ""
+            }${
               drag &&
               cell.events.some(
                 (ev) =>
@@ -2368,10 +2553,30 @@ function ScheduleCanvas({
             }}
           >
             <span className="month-date">
-              <span className="month-date-num">{cell.date.getDate()}</span>
+              <button
+                type="button"
+                className="month-date-num"
+                aria-label={`查看 ${cell.date.getMonth() + 1}月${cell.date.getDate()}日 日视图`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setViewedDate(cell.date);
+                  setViewMode("day");
+                }}
+              >
+                {cell.date.getDate()}
+              </button>
               <span className="month-date-lunar">{cell.lunar}</span>
-              {/* 每日负载指示灯：该格所有日程总耗时/每日工时分档（绿/橙/红） */}
-              <i className={`month-date-dot ${cell.loadTone}`} />
+              {/* 每日负载指示灯（F3）：0h 空日留白不铺绿点 */}
+              {cell.loadTone !== "idle" && (
+                <i
+                  className={`month-date-dot ${cell.loadTone}`}
+                  title={loadToneText[cell.loadTone]}
+                  aria-label={loadToneText[cell.loadTone]}
+                />
+              )}
+              {(ghosts ?? []).some((g) => g.dateOffset === cell.offset) && (
+                <span className="month-draft-dot" title="此日有 AI 排期草案" />
+              )}
             </span>
             {cell.mark && (
               <span
@@ -2380,31 +2585,60 @@ function ScheduleCanvas({
                 {cell.mark}
               </span>
             )}
-            {cell.events.map((event, idx) => {
-              // 跨格拖动中：卡片 DOM 留源格（保 pointer capture，同周视图跨天技巧），
-              // 由 dayShift 反解列/行偏移，按格宽/高 % 平移视觉跨格；同系列多实例只平移被拖实例
-              const dayShift =
-                drag?.eventId === event.id && drag.sourceOffset === cell.offset
-                  ? drag!.dayShift
-                  : 0;
-              const colShift = dayShift ? ((i + dayShift) % 7) - (i % 7) : 0;
-              const rowShift = dayShift
-                ? Math.floor((i + dayShift) / 7) - Math.floor(i / 7)
-                : 0;
-              return renderEventCard(event, {
-                column: 0,
-                columns: 1,
-                compact: {
-                  top: rowShift
-                    ? `calc(${MONTH_DATE_H + idx * (MONTH_CARD_H + MONTH_CARD_GAP)}px + ${rowShift * 100}%)`
-                    : MONTH_DATE_H + idx * (MONTH_CARD_H + MONTH_CARD_GAP),
-                  height: MONTH_CARD_H,
-                },
-                left: colShift ? `calc(5px + ${colShift * 100}%)` : "5px",
-                right: colShift ? `calc(5px - ${colShift * 100}%)` : "5px",
-                isPast: (endHour) => isPastOnDay(cell.offset, endHour),
-              });
-            })}
+            {(() => {
+              const MAX_VISIBLE = 3;
+              const overflow = cell.events.length > MAX_VISIBLE;
+              const visibleEvents = overflow
+                ? cell.events.slice(0, MAX_VISIBLE - 1)
+                : cell.events;
+              const hiddenCount = cell.events.length - visibleEvents.length;
+              return (
+                <>
+                  {visibleEvents.map((event, idx) => {
+                    const dayShift =
+                      drag?.eventId === event.id && drag.sourceOffset === cell.offset
+                        ? drag!.dayShift
+                        : 0;
+                    const colShift = dayShift ? ((i + dayShift) % 7) - (i % 7) : 0;
+                    const rowShift = dayShift
+                      ? Math.floor((i + dayShift) / 7) - Math.floor(i / 7)
+                      : 0;
+                    return renderEventCard(event, {
+                      column: 0,
+                      columns: 1,
+                      compact: {
+                        top: rowShift
+                          ? `calc(${MONTH_DATE_H + idx * (MONTH_CARD_H + MONTH_CARD_GAP)}px + ${rowShift * 100}%)`
+                          : MONTH_DATE_H + idx * (MONTH_CARD_H + MONTH_CARD_GAP),
+                        height: MONTH_CARD_H,
+                      },
+                      left: colShift ? `calc(5px + ${colShift * 100}%)` : "5px",
+                      right: colShift ? `calc(5px - ${colShift * 100}%)` : "5px",
+                      isPast: (endHour) => isPastOnDay(cell.offset, endHour),
+                    });
+                  })}
+                  {hiddenCount > 0 && (
+                    <button
+                      type="button"
+                      className="month-more-pill"
+                      style={{
+                        top:
+                          MONTH_DATE_H +
+                          visibleEvents.length * (MONTH_CARD_H + MONTH_CARD_GAP),
+                      }}
+                      title={`还有 ${hiddenCount} 项日程，点击查看该日`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setViewedDate(cell.date);
+                        setViewMode("day");
+                      }}
+                    >
+                      +{hiddenCount} 项
+                    </button>
+                  )}
+                </>
+              );
+            })()}
           </div>
         ))}
       </div>
@@ -2422,8 +2656,27 @@ function ScheduleCanvas({
   const renderAgendaView = () => (
     <div
       className="agenda-list"
-      onDragOver={onTodoDragOver}
+      onDragOver={(e) => {
+        onTodoDragOver(e);
+        if (!isTodoDrag(e)) return;
+        const day = (e.target as HTMLElement).closest(".agenda-day");
+        if (!day || !day.parentElement) return;
+        const idx = Array.from(day.parentElement.children).indexOf(day);
+        if (idx < 0 || idx >= agendaDays.length) return;
+        const offset = agendaDays[idx].offset;
+        setDropPreview((prev) =>
+          prev && prev.view === "agenda" && prev.offset === offset
+            ? prev
+            : { view: "agenda", offset },
+        );
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+          setDropPreview(null);
+        }
+      }}
       onDrop={(e) => {
+        setDropPreview(null);
         const todo = parseTodoDrag(e);
         if (!todo) return;
         e.preventDefault();
@@ -2465,7 +2718,7 @@ function ScheduleCanvas({
       {agendaDays.map(({ date, offset, label, mark, rows, loadTone }) => (
         <div
           key={offset}
-          className={`agenda-day${offset === 0 ? " today" : ""}${rows.length === 0 ? " empty" : ""}`}
+          className={`agenda-day${offset === 0 ? " today" : ""}${rows.length === 0 ? " empty" : ""}${dropPreview?.view === "agenda" && dropPreview.offset === offset ? " drop-target" : ""}`}
         >
           {/* 日头点击跳该日日视图（2026-11-12 点击对齐批：条目详情浮层化后，
                 "深入这一天"的路径由日头接管） */}
@@ -2493,9 +2746,17 @@ function ScheduleCanvas({
               )}
             </span>
             <span className="agenda-day-lunar">{label}</span>
-            {/* 负载灯：口径同周/月视图（dayLoadTone 内已排除全天行）；
-                  全量数据源（同负载指示器——容量信号不随项目筛选变） */}
-            <i className={`week-head-dot ${loadTone}`} />
+            {/* 负载灯（F3）：0h 空日不亮绿点 */}
+            {loadTone !== "idle" && (
+              <i
+                className={`week-head-dot ${loadTone}`}
+                title={loadToneText[loadTone]}
+                aria-label={loadToneText[loadTone]}
+              />
+            )}
+            {(ghosts ?? []).some((g) => g.dateOffset === offset) && (
+              <span className="month-draft-dot" title="此日有 AI 排期草案" />
+            )}
             {rows.length === 0 && (
               <span className="agenda-day-none">暂无安排</span>
             )}
@@ -2596,7 +2857,11 @@ function ScheduleCanvas({
         closeDetail(true);
       }
     };
-    const onScroll = () => closeDetail(true, true);
+    const onScroll = () => {
+      // 有未决重复系列编辑时拦截滚轮强制关闭，避免误触滚轮静默丢稿（F21）
+      if (pendingEdit) return;
+      closeDetail(true, true);
+    };
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointerDown);
     scrollRef.current?.addEventListener("scroll", onScroll);
@@ -2698,9 +2963,28 @@ function ScheduleCanvas({
             <div className="schedule-pager-col">
               <div className="schedule-pager">
                 <button
+                  type="button"
                   className="schedule-pager-btn"
-                  onClick={() =>
+                  aria-label={
                     viewMode === "week"
+                      ? "上一周"
+                      : viewMode === "month"
+                        ? "上个月"
+                        : viewMode === "agenda"
+                          ? "前 7 天"
+                          : "前一天"
+                  }
+                  title={
+                    viewMode === "week"
+                      ? "上一周"
+                      : viewMode === "month"
+                        ? "上个月"
+                        : viewMode === "agenda"
+                          ? "前 7 天"
+                          : "前一天"
+                  }
+                  onClick={() =>
+                    viewMode === "week" || viewMode === "agenda"
                       ? shiftDay(-7)
                       : viewMode === "month"
                         ? shiftMonth(-1)
@@ -2710,15 +2994,35 @@ function ScheduleCanvas({
                   <ChevronLeft size={15} strokeWidth={2} />
                 </button>
                 <button
+                  type="button"
                   className="schedule-today"
                   onClick={() => setViewedDate(new Date())}
                 >
                   今天
                 </button>
                 <button
+                  type="button"
                   className="schedule-pager-btn"
-                  onClick={() =>
+                  aria-label={
                     viewMode === "week"
+                      ? "下一周"
+                      : viewMode === "month"
+                        ? "下个月"
+                        : viewMode === "agenda"
+                          ? "后 7 天"
+                          : "后一天"
+                  }
+                  title={
+                    viewMode === "week"
+                      ? "下一周"
+                      : viewMode === "month"
+                        ? "下个月"
+                        : viewMode === "agenda"
+                          ? "后 7 天"
+                          : "后一天"
+                  }
+                  onClick={() =>
+                    viewMode === "week" || viewMode === "agenda"
                       ? shiftDay(7)
                       : viewMode === "month"
                         ? shiftMonth(1)
@@ -2738,6 +3042,7 @@ function ScheduleCanvas({
                       不足 8h 以 8h 为分母空闲段浅灰补尾；负载率 > 80% 外包淡红描边提醒 */}
                   <div
                     className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
+                    title={`高优 ${fmtLoadHours(prioHours.high)} · 中优 ${fmtLoadHours(prioHours.medium)} · 低优 ${fmtLoadHours(prioHours.low)} · 共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(WORK_HOURS)}`}
                   >
                     {(["high", "medium", "low"] as const).map((p) => (
                       <span
@@ -2755,17 +3060,19 @@ function ScheduleCanvas({
                       }}
                     />
                   </div>
-                  {/* 耗时占比 = 高优先级总耗时/所有日程总耗时/总工作时间；
-                      负载率 ≤50% 黑、51–80% 橙、>80% 红，超载追加"已超载 Nh" */}
+                  {/* 可读化负载文本（F8）：消除 4h/7h/8h 误读为「已完成/总计」 */}
                   <span
                     className={`schedule-load-text${
                       loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
                     }`}
+                    title={`高优 ${fmtLoadHours(prioHours.high)} · 中优 ${fmtLoadHours(prioHours.medium)} · 低优 ${fmtLoadHours(prioHours.low)} · 共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(WORK_HOURS)}`}
                   >
-                    {fmtLoadHours(prioHours.high)}/{fmtLoadHours(loadTotal)}/
-                    {fmtLoadHours(WORK_HOURS)}
+                    {prioHours.high > 0
+                      ? `高优 ${fmtLoadHours(prioHours.high)} · `
+                      : ""}
+                    共 {fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
                     {loadRate > 1
-                      ? `·已超载${fmtLoadHours(loadTotal - WORK_HOURS)}`
+                      ? ` · 超载 ${fmtLoadHours(loadTotal - WORK_HOURS)}`
                       : ""}
                   </span>
                 </div>
@@ -2804,9 +3111,10 @@ function ScheduleCanvas({
                 )}
               </span>
             )}
-            <div className="schedule-segmented">
+            <div className="schedule-segmented" role="group" aria-label="视图切换">
               <button
                 type="button"
+                aria-pressed={viewMode === "day"}
                 className={`schedule-segment${viewMode === "day" ? " active" : ""}`}
                 onClick={() => setViewMode("day")}
               >
@@ -2814,6 +3122,7 @@ function ScheduleCanvas({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "week"}
                 className={`schedule-segment${viewMode === "week" ? " active" : ""}`}
                 onClick={() => setViewMode("week")}
               >
@@ -2821,6 +3130,7 @@ function ScheduleCanvas({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "month"}
                 className={`schedule-segment${viewMode === "month" ? " active" : ""}`}
                 onClick={() => setViewMode("month")}
               >
@@ -2828,10 +3138,11 @@ function ScheduleCanvas({
               </button>
               <button
                 type="button"
+                aria-pressed={viewMode === "agenda"}
                 className={`schedule-segment${viewMode === "agenda" ? " active" : ""}`}
                 onClick={() => setViewMode("agenda")}
               >
-                日程
+                议程
               </button>
             </div>
             {onExpandCopilot && (
@@ -2840,9 +3151,11 @@ function ScheduleCanvas({
                 className={`schedule-expand-btn${expandDisabled ? " disabled" : ""}`}
                 onClick={onExpandCopilot}
                 title={
-                  expandDisabled ? "AI 助手已关闭，点击查看开启入口" : undefined
+                  expandDisabled
+                    ? "AI 助手已关闭，点击查看开启入口"
+                    : (expandLabel ?? "展开右栏面板")
                 }
-                aria-label="展开右栏面板"
+                aria-label={expandLabel ?? "展开右栏面板"}
               >
                 {expandIcon ?? <Sparkles size={15} strokeWidth={2} />}
                 {(expandBadge ?? 0) > 0 && (
@@ -2890,11 +3203,12 @@ function ScheduleCanvas({
               setViewedDate(target);
               setViewMode("day");
               scrollToHour(offscreenGhost.start);
+              onJumpToDrafts?.();
             }}
           >
             <Sparkles size={13} strokeWidth={2} />
             <span>
-              有 {ghosts?.length ?? 1} 条 AI 排期草案待预览（{offscreenGhost.title.slice(0, 12)} · {fmtTime(offscreenGhost.start)}）· 点击定位
+              {ghosts?.length ?? 1} 条 AI 草案 · {offscreenGhost.title.slice(0, 12)} {fmtTime(offscreenGhost.start)}
             </span>
           </button>
         )}
@@ -2958,6 +3272,9 @@ function ScheduleCanvas({
                 {dayBars.map((b, i) => (
                   <div
                     key={`${b.id}-${b.dateOffset}`}
+                    role="button"
+                    tabIndex={0}
+                    aria-label={`${b.title}，全天${b.done ? "，已完成" : ""}`}
                     className={`timeline-event card allday prio-${b.priority}${detail?.id === b.id && detail.offset === b.dateOffset ? " detailing" : ""}${b.done ? " done" : ""}`}
                     style={{ top: i * ALLDAY_ROW_H, height: ALLDAY_ROW_H - 4 }}
                     onClick={(e) =>
@@ -2969,6 +3286,16 @@ function ScheduleCanvas({
                         ).getBoundingClientRect(),
                       )
                     }
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        openDetail(
+                          b.id,
+                          b.dateOffset,
+                          e.currentTarget.getBoundingClientRect(),
+                        );
+                      }
+                    }}
                   >
                     {/* 单行细条（三次视觉批）：「全天」旗标 + 标题 + 右侧轻信息组——
                     视觉回归普通卡语言（白玻璃底/优先级色条/圆角线宽同款），
@@ -2999,20 +3326,85 @@ function ScheduleCanvas({
                 ))}
               </div>
             )}
+            {projectFilter &&
+              dayTimeline.length === 0 &&
+              loadTimeline.length > 0 && (
+                <div className="schedule-filter-empty" role="status">
+                  <span>当前仅看「{projectFilter}」，今日无安排</span>
+                  {onClearProjectFilter && (
+                    <button
+                      type="button"
+                      className="schedule-filter-empty-btn"
+                      onClick={onClearProjectFilter}
+                    >
+                      显示全部
+                    </button>
+                  )}
+                </div>
+              )}
+            {beforeRangeEvents.length > 0 && (
+              <div className="schedule-range-overflow before">
+                <button
+                  type="button"
+                  className="schedule-range-overflow-btn"
+                  onClick={() =>
+                    setRangeTipExpanded((s) => ({ ...s, before: !s.before }))
+                  }
+                >
+                  {fmtTime(START)} 前还有 {beforeRangeEvents.length} 项日程
+                </button>
+                {rangeTipExpanded.before && (
+                  <div className="schedule-range-overflow-list">
+                    {beforeRangeEvents.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        className="schedule-range-overflow-item"
+                        onClick={(e) =>
+                          openDetail(
+                            ev.id,
+                            ev.dateOffset,
+                            e.currentTarget.getBoundingClientRect(),
+                          )
+                        }
+                      >
+                        <span className="schedule-range-overflow-time">
+                          {fmtTime(ev.start)}
+                        </span>
+                        <span>{ev.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div
               className="timeline"
               style={{ height: axisHeight + 40 }}
               onDragOver={(e) => {
                 onTodoDragOver(e);
-                if (isTodoDrag(e) && !todoHovering) setTodoHovering(true);
+                if (!isTodoDrag(e)) return;
+                if (!todoHovering) setTodoHovering(true);
+                const start = hourFromY(
+                  e.clientY,
+                  e.currentTarget.getBoundingClientRect().top,
+                  {},
+                );
+                setDropPreview((prev) =>
+                  prev && prev.view === "day" && prev.offset === viewedOffset && prev.start === start
+                    ? prev
+                    : { view: "day", offset: viewedOffset, start, duration: 1 },
+                );
               }}
               onDragLeave={(e) => {
                 if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
                   setTodoHovering(false);
+                  setDropPreview(null);
                 }
               }}
               onDrop={(e) => {
                 setTodoHovering(false);
+                setDropPreview(null);
                 const todo = parseTodoDrag(e);
                 if (!todo) return;
                 e.preventDefault();
@@ -3129,7 +3521,7 @@ function ScheduleCanvas({
                 );
               })}
 
-              {/* 虚拟块（2026-11-17 批 2）：会议前后缓冲；位于真实卡下层 */}
+              {/* 虚拟块（2026-11-17 批 2）：会议前后缓冲；位于真实卡下层，与事件区左64/右20严格对齐 */}
               {dayVirtualBlocks.map((b) => (
                 <div
                   key={b.key}
@@ -3137,8 +3529,8 @@ function ScheduleCanvas({
                   style={{
                     top: y(b.start),
                     height: Math.max(10, y(b.end) - y(b.start)),
-                    left: 8,
-                    right: 8,
+                    left: 64,
+                    right: 20,
                   }}
                 >
                   <span className="virtual-block-title">{b.title}</span>
@@ -3153,8 +3545,33 @@ function ScheduleCanvas({
                 </div>
               ))}
 
-              {/* 模拟日程（渲染细节见 renderEventCard；全天条已在上方条区渲染） */}
-              {dayTimeline.map((event) => {
+              {/* 跨栏拖入落点预览（F4 + F6）：虚线占位块 + 全量冲突红框 */}
+              {dropPreview?.view === "day" &&
+                dropPreview.offset === viewedOffset &&
+                typeof dropPreview.start === "number" && (() => {
+                  const pStart = dropPreview.start;
+                  const pEnd = Math.min(END, pStart + (dropPreview.duration ?? 1));
+                  const conflicts = dropConflictCount(viewedOffset, pStart, pEnd);
+                  return (
+                    <div
+                      className={`timeline-drop-preview${conflicts > 0 ? " conflict" : ""}`}
+                      style={{
+                        top: y(pStart) + 2,
+                        height: Math.max(24, y(pEnd) - y(pStart) - 4),
+                        left: 64,
+                        right: 20,
+                      }}
+                    >
+                      <span className="timeline-drop-preview-label">
+                        排到 {fmtTime(pStart)} – {fmtTime(pEnd)}
+                        {conflicts > 0 ? ` · 与 ${conflicts} 项日程冲突` : ""}
+                      </span>
+                    </div>
+                  );
+                })()}
+
+              {/* 模拟日程（渲染细节见 renderEventCard；全天条已在上方条区，轴外日程分流至顶/底折叠条） */}
+              {dayInRange.map((event) => {
                 const lane = lanes.get(event)!;
                 return renderEventCard(event, {
                   ...lane,
@@ -3167,6 +3584,42 @@ function ScheduleCanvas({
               {/* 当前时间线（实时 HH:MM，仅查看今天时显示） */}
               {isToday && <NowLine startHour={START} />}
             </div>
+            {afterRangeEvents.length > 0 && (
+              <div className="schedule-range-overflow after">
+                <button
+                  type="button"
+                  className="schedule-range-overflow-btn"
+                  onClick={() =>
+                    setRangeTipExpanded((s) => ({ ...s, after: !s.after }))
+                  }
+                >
+                  {fmtTime(END)} 后还有 {afterRangeEvents.length} 项日程
+                </button>
+                {rangeTipExpanded.after && (
+                  <div className="schedule-range-overflow-list">
+                    {afterRangeEvents.map((ev) => (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        className="schedule-range-overflow-item"
+                        onClick={(e) =>
+                          openDetail(
+                            ev.id,
+                            ev.dateOffset,
+                            e.currentTarget.getBoundingClientRect(),
+                          )
+                        }
+                      >
+                        <span className="schedule-range-overflow-time">
+                          {fmtTime(ev.start)}
+                        </span>
+                        <span>{ev.title}</span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </>
         )}
       </div>
@@ -3181,6 +3634,9 @@ function ScheduleCanvas({
         <div
           className="schedule-detail"
           ref={detailRef}
+          role="dialog"
+          aria-label="日程详情"
+          tabIndex={-1}
           style={{
             left: detail.left,
             top: detail.top,
@@ -3196,6 +3652,7 @@ function ScheduleCanvas({
             <button
               type="button"
               className={`schedule-detail-done${detailTask.done ? " on" : ""}`}
+              aria-pressed={!!detailTask.done}
               aria-label={detailTask.done ? "取消完成" : "标记完成"}
               title={detailTask.done ? "取消完成" : "标记完成"}
               onClick={() => {
@@ -3250,11 +3707,21 @@ function ScheduleCanvas({
           ) : (
             <p
               className="schedule-detail-title"
-              onDoubleClick={() => {
-                // 重置守卫，防上次残留误吞本次编辑的失焦保存
+              role="button"
+              tabIndex={0}
+              title="点击或按回车编辑标题"
+              onClick={() => {
                 skipTitleBlur.current = false;
                 setTitleDraft(detailTask.title);
                 setEditingTitle(true);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  skipTitleBlur.current = false;
+                  setTitleDraft(detailTask.title);
+                  setEditingTitle(true);
+                }
               }}
             >
               {detailTask.title}
@@ -3280,7 +3747,26 @@ function ScheduleCanvas({
                 type="button"
                 className="schedule-detail-project-btn"
                 title="点击修改所属项目"
-                onClick={() => setProjectMenuOpen((v) => !v)}
+                aria-expanded={projectMenuOpen}
+                aria-haspopup="menu"
+                onClick={(e) => {
+                  const next = !projectMenuOpen;
+                  if (next) {
+                    const r = e.currentTarget.getBoundingClientRect();
+                    setProjectMenuPos({
+                      left: Math.min(
+                        Math.max(r.left, 12),
+                        Math.max(window.innerWidth - 172, 12),
+                      ),
+                      top: Math.min(
+                        r.bottom + 4,
+                        Math.max(window.innerHeight - 200, 12),
+                      ),
+                    });
+                  }
+                  setProjectMenuOpen(next);
+                  setMoreMenuOpen(false);
+                }}
               >
                 {detailProject ? (
                   <>
@@ -3292,10 +3778,16 @@ function ScheduleCanvas({
                 )}
                 <ChevronDown size={11} strokeWidth={2} />
               </button>
-              {projectMenuOpen && (
-                <div className="schedule-detail-project-menu" role="menu">
+              {projectMenuOpen && projectMenuPos && (
+                <div
+                  className="schedule-detail-project-menu"
+                  role="menu"
+                  style={{ left: projectMenuPos.left, top: projectMenuPos.top }}
+                >
                   <button
                     type="button"
+                    role="menuitemradio"
+                    aria-checked={!detailTask.project}
                     className={`schedule-detail-project-opt${!detailTask.project ? " on" : ""}`}
                     onClick={() => {
                       setProjectMenuOpen(false);
@@ -3310,6 +3802,8 @@ function ScheduleCanvas({
                     <button
                       key={p.id}
                       type="button"
+                      role="menuitemradio"
+                      aria-checked={detailTask.project === p.name}
                       className={`schedule-detail-project-opt${detailTask.project === p.name ? " on" : ""}`}
                       onClick={() => {
                         setProjectMenuOpen(false);
@@ -3329,12 +3823,11 @@ function ScheduleCanvas({
           {/* Batch 4 提案 3：滞留任务 15 分钟微启动破冰条（≥3 次改期且未完成时温和提示） */}
           {!detailTask.done && (detailTask.rescheduleCount ?? 0) >= 3 && onIcebreakTask && (
             <div className="schedule-detail-icebreak">
-              <span>
-                已顺延 {detailTask.rescheduleCount} 次，先安排一个 15 分钟最小启动块破局？
-              </span>
+              <span>已顺延 {detailTask.rescheduleCount} 次，先破个冰？</span>
               <button
                 type="button"
                 className="empty-state-btn primary"
+                title="一键安排 15 分钟最小启动块"
                 disabled={icebreaking}
                 onClick={async () => {
                   setIcebreaking(true);
@@ -3352,25 +3845,29 @@ function ScheduleCanvas({
                 }}
               >
                 <Zap size={12} strokeWidth={2} />
-                {icebreaking ? "安排中…" : "安排 15m 破冰块"}
+                {icebreaking ? "安排中…" : "15m 破冰"}
               </button>
             </div>
           )}
-          {/* 全天/跨天开关（批 B；真机批去日期输入）：开关只发 all_day（后端按库中
-              start/end 归一日期区间）；日期变更走月/周视图的卡片拖拽（天级平移），
-              起止区间在上方 meta 行只读展示 */}
+          {/* 全天/跨天开关（批 B；F22 改用 DESIGN.md 标准 32×18 Toggle 开关，左缘齐平） */}
           <div className="schedule-detail-allday">
-            <label className="schedule-detail-allday-toggle">
-              <input
-                type="checkbox"
-                checked={!!detailTask.allDay}
-                onChange={(e) =>
-                  onUpdateTask(detailTask.id, { allDay: e.target.checked })
-                }
-              />
-              全天日程
-            </label>
+            <span className="schedule-detail-allday-label">全天日程</span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={!!detailTask.allDay}
+              aria-label="全天日程"
+              className={`schedule-detail-switch${detailTask.allDay ? " on" : ""}`}
+              onClick={() =>
+                onUpdateTask(detailTask.id, { allDay: !detailTask.allDay })
+              }
+            />
           </div>
+          {detailTask.recurrence && (
+            <p className="schedule-detail-series-hint">
+              项目/全天/子任务/重复改动同步全系列
+            </p>
+          )}
           <div className="schedule-detail-note-wrap">
             <textarea
               className="schedule-detail-note"
@@ -3462,6 +3959,7 @@ function ScheduleCanvas({
               <button
                 type="button"
                 className="schedule-detail-repeat-bar"
+                aria-expanded={recurrenceOpen}
                 onClick={() => {
                   setRecurrenceOpen((v) => !v);
                   setWhenOpen(false); // 与日期药丸面板互斥
@@ -3474,9 +3972,14 @@ function ScheduleCanvas({
                 </span>
                 <span
                   className={`schedule-detail-repeat-bar-value${detailTask.recurrence ? "" : " muted"}`}
+                  title={
+                    detailTask.isException
+                      ? "重复系列的单次例外，不支持修改重复规则"
+                      : undefined
+                  }
                 >
                   {detailTask.isException
-                    ? "重复系列的单次例外"
+                    ? "单次例外"
                     : detailTask.recurrence
                       ? // weekly 收起态只显「每周」不列周几（收件箱同口径——列了
                         // 显示不下拉伸药丸，明细见面板圆钮）；daily/monthly 文本短照显
@@ -3505,6 +4008,11 @@ function ScheduleCanvas({
                   onOpenChange={(o) => {
                     setWhenOpen(o);
                     if (o) setRecurrenceOpen(false);
+                  }}
+                  confirmDisabled={!whenChanged}
+                  onConfirm={() => {
+                    applyDetailWhen();
+                    setWhenOpen(false);
                   }}
                 />
               )}
@@ -3706,13 +4214,10 @@ function ScheduleCanvas({
               </div>
             )}
           <div className="schedule-detail-footer">
-            {/* 会后纪要入口（2026-11-11 布局对齐批挪 footer 图标钮——原中段独立
-                文字钮行挤占布局且与操作行空白割裂）：仅已结束日程渲染，点击在上方
-                展开录入区 */}
             {detailEnded && (
               <button
                 type="button"
-                className="inbox-todo-icon"
+                className="schedule-detail-footer-btn"
                 aria-label="会后纪要"
                 title="会后纪要"
                 onClick={() => {
@@ -3721,66 +4226,74 @@ function ScheduleCanvas({
                 }}
               >
                 <NotebookPen size={14} strokeWidth={2} />
+                <span>纪要</span>
               </button>
             )}
-            {/* 改期确认（2026-11-11 布局对齐批挪入 footer 操作行——对应收件箱
-                edit-actions 位）：时间行日期药丸选完草稿在此确认（保时长平移）；
-                全天日程改期走月/周拖拽不渲染 */}
-            {!detailTask.allDay && (
-              <button
-                type="button"
-                className="inbox-todo-icon"
-                aria-label="改期"
-                title={whenChanged ? "按所选时间改期" : "未修改时间"}
-                disabled={!whenChanged}
-                onClick={applyDetailWhen}
-              >
-                <CalendarSync size={14} strokeWidth={2} />
-              </button>
-            )}
+            {/* 低频动作收口「更多」菜单（F18）：底栏控制在 ≤3 个清晰决策项 */}
             {!detailTask.recurrence && (
-              <button
-                type="button"
-                className="inbox-todo-icon"
-                aria-label="退回收件箱"
-                title="取消排期并退回收件箱"
-                onClick={() => {
-                  onUpdateTask(detailTask.id, {
-                    start: undefined,
-                    end: undefined,
-                    dateOffset: undefined,
-                  });
-                  setDetail(null);
-                }}
-              >
-                <Inbox size={14} strokeWidth={2} />
-              </button>
-            )}
-            {!detailTask.done && !detailTask.recurrence && !detailTask.isException && onSplitTask && (
-              <button
-                type="button"
-                className="inbox-todo-icon"
-                aria-label="拆解任务"
-                title="AI 拆解为多个任务块"
-                disabled={splitting}
-                onClick={() => {
-                  if (splitting) return;
-                  setSplitting(true);
-                  setSplitError(null);
-                  void onSplitTask(detailTask.id)
-                    .then(() => setDetail(null))
-                    .catch((e) =>
-                      setSplitError(errDetail(e, "任务拆解失败，请稍后重试")),
-                    )
-                    .finally(() => setSplitting(false));
-                }}
-              >
-                <ListTree
-                  size={14}
-                  strokeWidth={2}
-                  className={splitting ? "inbox-spin" : undefined}
-                />
-              </button>
+              <div className="schedule-detail-more-wrap">
+                <button
+                  type="button"
+                  className="inbox-todo-icon schedule-detail-more-btn"
+                  aria-label="更多操作"
+                  title="更多操作"
+                  aria-expanded={moreMenuOpen}
+                  aria-haspopup="menu"
+                  onClick={() => setMoreMenuOpen((v) => !v)}
+                >
+                  <MoreHorizontal size={15} strokeWidth={2} />
+                </button>
+                {moreMenuOpen && (
+                  <div className="schedule-detail-more-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="schedule-detail-more-opt"
+                      onClick={() => {
+                        setMoreMenuOpen(false);
+                        onUpdateTask(detailTask.id, {
+                          start: undefined,
+                          end: undefined,
+                          dateOffset: undefined,
+                        });
+                        setDetail(null);
+                      }}
+                    >
+                      <Inbox size={13} strokeWidth={2} />
+                      <span>退回收件箱</span>
+                    </button>
+                    {!detailTask.done && !detailTask.isException && onSplitTask && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="schedule-detail-more-opt"
+                        disabled={splitting}
+                        onClick={() => {
+                          setMoreMenuOpen(false);
+                          if (splitting) return;
+                          setSplitting(true);
+                          setSplitError(null);
+                          void onSplitTask(detailTask.id)
+                            .then(() => setDetail(null))
+                            .catch((e) =>
+                              setSplitError(
+                                errDetail(e, "任务拆解失败，请稍后重试"),
+                              ),
+                            )
+                            .finally(() => setSplitting(false));
+                        }}
+                      >
+                        <ListTree
+                          size={13}
+                          strokeWidth={2}
+                          className={splitting ? "inbox-spin" : undefined}
+                        />
+                        <span>{splitting ? "拆解中…" : "AI 拆解任务"}</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
             {splitError && (
               <span className="schedule-detail-split-err" role="alert">
@@ -3813,7 +4326,7 @@ function ScheduleCanvas({
                         },
                       },
                       {
-                        text: "删除此日程及后续",
+                        text: "删本次及后续",
                         tone: "danger-outline",
                         onClick: () => {
                           onDeleteTask(detailTask.id, {
@@ -3866,7 +4379,7 @@ function ScheduleCanvas({
                     setDetail(null);
                   }}
                 >
-                  仅修改此日程
+                  仅改本次
                 </button>
                 <button
                   type="button"
@@ -3880,7 +4393,7 @@ function ScheduleCanvas({
                     setDetail(null);
                   }}
                 >
-                  修改此日程及后续
+                  改本次及后续
                 </button>
                 <button
                   type="button"
@@ -3890,7 +4403,7 @@ function ScheduleCanvas({
                     setPendingEdit(null);
                   }}
                 >
-                  修改所有日程
+                  改全部日程
                 </button>
                 <button
                   type="button"

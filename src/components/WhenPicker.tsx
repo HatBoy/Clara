@@ -119,11 +119,18 @@ export default function WhenPicker({
   onChange,
   open,
   onOpenChange,
+  onConfirm,
+  confirmLabel = "应用改期",
+  confirmDisabled = false,
 }: {
   value: string;
   onChange: (v: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  // 可选确认回调（仅日历详情浮层启用）：面板内直接完成改期确认，消除底栏分离确认导致的静默丢稿
+  onConfirm?: (v: string) => void;
+  confirmLabel?: string;
+  confirmDisabled?: boolean;
 }) {
   // 浏览月（打开时按已选值定位其月，否则当前月）
   const [whenView, setWhenView] = useState(() => {
@@ -158,6 +165,7 @@ export default function WhenPicker({
       <button
         type="button"
         className="inbox-pill-group inbox-todo-when"
+        aria-expanded={open}
         onClick={() => {
           onOpenChange(!open);
           // 浏览月初始化：已选值定位其月，否则当前月
@@ -226,6 +234,25 @@ export default function WhenPicker({
             disabled={!whenDate}
             onPick={(hh, mm) => onChange(`${whenDate}T${hh}:${mm}`)}
           />
+          {onConfirm && (
+            <div className="inbox-todo-when-footer">
+              <button
+                type="button"
+                className="copilot-prop-btn secondary"
+                onClick={() => onOpenChange(false)}
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                className="copilot-prop-btn primary"
+                disabled={confirmDisabled || !value}
+                onClick={() => onConfirm(value)}
+              >
+                {confirmLabel}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </>
