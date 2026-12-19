@@ -1,159 +1,346 @@
-// 日程提醒悬浮卡片（"通知形式 = 居中悬浮框"时呈现）：入场淡入、到时淡出后移除。
+// 日程提醒悬浮卡片（"通知形式 = 居中/右下角悬浮框"时呈现）：入场淡入、到时淡出后移除。
 // 纯受控展示组件——items 由消费侧（独立提醒窗口 ReminderWindow，或 App 的纯浏览器
-// dev 页内兜底）管理；出列节拍（可见时长 / 淡出时长 / 离场标记）经 scheduleToastExit
-// / beginToastExit 收口于此，两个消费侧共用同一口径。默认布局给独立提醒窗口用
-//（窗口透明、定位于屏幕上方水平居中，容器满幅垂直居中）；inline 变体 = 主窗口
-// 页内兜底（居中偏上）。
-import { memo } from "react";
-import { BellRing, Check, Clock, X } from "lucide-react";
+// dev 页内兜底）管理；倒计时暂停/恢复与定时器清理统一收口于此。
+// 交互：悬停/聚焦/请求中自动暂停倒计时；手动关闭或操作完成即清理定时器防二次触发；
+// 超过 2 张并发卡片时折叠尾项为汇总条，防超出 420×300 固定窗口被裁切。
+import { memo, useEffect, useRef, useState } from "react";
+import { BellRing, Check, Sparkles, X } from "lucide-react";
 import type { ReminderEvent } from "../lib/api";
 import "./ReminderToast.css";
 
-// 可见时长（入场后停留）与淡出时长：12s 兼顾看得清与不打扰（8→15→12 定）
+// 可见时长（入场后停留）与淡出时长
 export const TOAST_DISPLAY_MS = 12000;
-export const TOAST_FADING_MS = 450;
+export const TOAST_FADING_MS = 220;
+const RESUME_MIN_MS = 3000;
+const MAX_VISIBLE_TOASTS = 2;
 
 export interface ReminderToastItem {
   key: number;
   title: string;
   timeText: string; // 实例开始 "HH:MM"
-  leadText: string; // "准时开始" / "提前 N 分钟"
+  leadText: string; // "现在开始" / "15 分钟后" / "稍后 · 原定 HH:MM"
+  urgent?: boolean; // 现在开始 / 稍后提醒 → 琥珀语义；提前预告 → 幕僚靛
   projectName?: string;
-  note?: string; // 附加副文案（2026-10-20：会前准备已生成的会议引导去助手面板）
+  prep?: boolean; // 会前准备清单已就绪
   leaving?: boolean; // 离场标记：挂上即播淡出动画，淡完由消费侧移除
-  // —— 操作位（2026-10-22 批 2）：真实日程提醒才可操作（AI 工作流伪提醒
-  // task_id 是 "ai-*" 假 id，PATCH 会 404——toToastItem 据此置空）——
-  taskId?: string; // 完成 / 稍后按钮的目标任务 id；空 = 无操作（伪提醒）
-  refStartIso?: string; // 原实例开始时刻（稍后提醒透传给后端做「原定」展示）
-  series?: boolean; // 重复系列：隐藏"完成"按钮（V1 不支持系列完成），保留稍后
-  manual?: boolean; // 已是「稍后提醒」事件（文案提示）
+  busyAction?: ReminderAction; // 当前请求中的操作（防连点 + 暂停倒计时）
+  error?: string; // 操作失败的短提示（保留卡片供重试）
+  // —— 操作位：真实日程提醒才可操作（AI 工作流伪提醒 task_id 是 "ai-*" 假 id）——
+  taskId?: string;
+  refStartIso?: string;
+  series?: boolean; // 重复系列：隐藏"完成"按钮，保留稍后
+  manual?: boolean;
 }
 
-// 提醒卡操作（2026-11-17 批 1 改）：done = 标记完成；snooze10/60 = **只推迟
-// 提醒、不移动日程**（调 /api/reminders/{id}/snooze，后端插 manual 提醒行）
+// 提醒卡操作：done = 标记完成；snooze10/60 = 只推迟提醒、不移动日程
 export type ReminderAction = "done" | "snooze10" | "snooze60";
 
-// ReminderEvent（SSE 载荷）→ 悬浮卡片条目：开始时刻与提前量文案在此换算，
-// 两个消费侧（独立窗口 / 页内兜底）共用同一口径
+const fmtHHMM = (iso: string) => {
+  const d = new Date(iso);
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+};
+
+// ReminderEvent（SSE 载荷）→ 悬浮卡片条目
 export function toToastItem(ev: ReminderEvent, key: number): ReminderToastItem {
-  const startAt = new Date(ev.start_at);
-  const hh = String(startAt.getHours()).padStart(2, "0");
-  const mm = String(startAt.getMinutes()).padStart(2, "0");
-  const real = !ev.task_id.startsWith("ai-"); // AI 工作流伪提醒不可操作
+  const timeText = fmtHHMM(ev.start_at);
+  const real = !ev.task_id.startsWith("ai-");
+  const manual = ev.manual === true;
+  const leadMin = ev.lead_min ?? 0;
+  const refTimeText = ev.ref_start ? fmtHHMM(ev.ref_start) : timeText;
   return {
     key,
     title: ev.title,
-    timeText: `${hh}:${mm}`,
-    // 仅声音事件（lead_min=null）在 App 分流后不会进队列，?? 0 作类型防御
-    leadText: ev.manual
-      ? "稍后提醒"
-      : (ev.lead_min ?? 0) > 0 ? `提前 ${ev.lead_min} 分钟` : "准时开始",
+    timeText,
+    leadText: manual
+      ? `稍后 · 原定 ${refTimeText}`
+      : leadMin > 0
+        ? `${leadMin} 分钟后`
+        : "现在开始",
+    urgent: manual || leadMin === 0,
     projectName: ev.project_name ?? undefined,
-    note: ev.prep_proposal_id ? "准备清单已生成 · 见助手面板" : undefined,
+    prep: Boolean(ev.prep_proposal_id),
     taskId: real ? ev.task_id : undefined,
-    refStartIso: real ? ev.start_at : undefined,
+    refStartIso: real ? (ev.ref_start ?? ev.start_at) : undefined,
     series: real ? ev.recurrence : undefined,
-    manual: ev.manual === true,
+    manual,
   };
 }
 
-// 标记离场（淡出动画启动），淡完后从队列移除——X 手动关与到时自动关共用
-export function beginToastExit(
-  key: number,
-  update: (fn: (prev: ReminderToastItem[]) => ReminderToastItem[]) => void,
-): void {
+// —— 按 key 管理的倒计时槽位（防重复触发 + 支持暂停/恢复/清理）——
+type TimerEntry = {
+  timerId?: number;
+  exitTimerId?: number;
+  remaining: number;
+  startedAt: number;
+  paused: boolean;
+  leaving: boolean;
+};
+
+const timerMap = new Map<number, TimerEntry>();
+
+function clearEntryTimers(entry: TimerEntry) {
+  if (entry.timerId !== undefined) {
+    window.clearTimeout(entry.timerId);
+    entry.timerId = undefined;
+  }
+  if (entry.exitTimerId !== undefined) {
+    window.clearTimeout(entry.exitTimerId);
+    entry.exitTimerId = undefined;
+  }
+}
+
+type UpdateFn = (fn: (prev: ReminderToastItem[]) => ReminderToastItem[]) => void;
+
+// 标记离场（淡出动画启动），淡完后从队列移除——X 手动关、操作完成与到时自动关共用
+export function beginToastExit(key: number, update: UpdateFn): void {
+  const entry = timerMap.get(key);
+  if (entry?.leaving) return;
+  if (entry) {
+    if (entry.timerId !== undefined) {
+      window.clearTimeout(entry.timerId);
+      entry.timerId = undefined;
+    }
+    entry.leaving = true;
+  } else {
+    timerMap.set(key, { remaining: 0, startedAt: Date.now(), paused: true, leaving: true });
+  }
   update((prev) => prev.map((t) => (t.key === key ? { ...t, leaving: true } : t)));
-  window.setTimeout(
-    () => update((prev) => prev.filter((t) => t.key !== key)),
-    TOAST_FADING_MS,
-  );
+  const exitTimerId = window.setTimeout(() => {
+    timerMap.delete(key);
+    update((prev) => prev.filter((t) => t.key !== key));
+  }, TOAST_FADING_MS);
+  const cur = timerMap.get(key);
+  if (cur) cur.exitTimerId = exitTimerId;
 }
 
 // 到时自动关：先停留 TOAST_DISPLAY_MS 再走离场淡出
-export function scheduleToastExit(
-  key: number,
-  update: (fn: (prev: ReminderToastItem[]) => ReminderToastItem[]) => void,
-): void {
-  window.setTimeout(() => beginToastExit(key, update), TOAST_DISPLAY_MS);
+export function scheduleToastExit(key: number, update: UpdateFn): void {
+  const prev = timerMap.get(key);
+  if (prev) clearEntryTimers(prev);
+  const entry: TimerEntry = {
+    remaining: TOAST_DISPLAY_MS,
+    startedAt: Date.now(),
+    paused: false,
+    leaving: false,
+  };
+  entry.timerId = window.setTimeout(() => beginToastExit(key, update), TOAST_DISPLAY_MS);
+  timerMap.set(key, entry);
+}
+
+// 暂停指定卡片自动关闭（悬停 / 聚焦 / 请求中 / 报错）
+export function pauseToastExit(key: number): void {
+  const entry = timerMap.get(key);
+  if (!entry || entry.paused || entry.leaving) return;
+  if (entry.timerId !== undefined) {
+    window.clearTimeout(entry.timerId);
+    entry.timerId = undefined;
+  }
+  entry.remaining = Math.max(0, entry.remaining - (Date.now() - entry.startedAt));
+  entry.paused = true;
+}
+
+// 恢复指定卡片自动关闭（保底 3s，避免刚移开鼠标立刻消失）
+export function resumeToastExit(key: number, update: UpdateFn): void {
+  const entry = timerMap.get(key);
+  if (!entry || !entry.paused || entry.leaving) return;
+  entry.remaining = Math.max(entry.remaining, RESUME_MIN_MS);
+  entry.startedAt = Date.now();
+  entry.paused = false;
+  entry.timerId = window.setTimeout(() => beginToastExit(key, update), entry.remaining);
 }
 
 function ReminderToast({
   items,
   onClose,
+  onCloseAll,
   onAction,
+  onOpenMain,
+  onPause,
+  onResume,
   inline = false,
   corner = false,
 }: {
   items: ReminderToastItem[];
   onClose: (key: number) => void;
-  // 完成/推迟按钮回调（2026-10-22 批 2）；未传则不渲染按钮（消费侧可退化纯展示）
+  onCloseAll?: () => void;
   onAction?: (item: ReminderToastItem, action: ReminderAction) => void;
+  onOpenMain?: (item: ReminderToastItem) => void;
+  onPause?: (key: number) => void;
+  onResume?: (key: number) => void;
   inline?: boolean;
-  corner?: boolean; // 右下角悬浮框：卡片贴窗口底、多卡向上堆叠（独立窗口用）
+  corner?: boolean;
 }) {
+  const [pausedKeys, setPausedKeys] = useState<Set<number>>(() => new Set());
+  const hoveredRef = useRef<Set<number>>(new Set());
+  const focusedRef = useRef<Set<number>>(new Set());
+
+  const syncPause = (key: number, item?: ReminderToastItem) => {
+    const shouldPause =
+      hoveredRef.current.has(key) ||
+      focusedRef.current.has(key) ||
+      Boolean(item?.busyAction) ||
+      Boolean(item?.error);
+    setPausedKeys((prev) => {
+      if (prev.has(key) === shouldPause) return prev;
+      const next = new Set(prev);
+      if (shouldPause) next.add(key);
+      else next.delete(key);
+      return next;
+    });
+    if (shouldPause) onPause?.(key);
+    else onResume?.(key);
+  };
+
+  // Esc 关闭最新可见卡片（IME 组合态不抢 Esc）
+  useEffect(() => {
+    if (items.length === 0) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      const active = items.filter((it) => !it.leaving);
+      const top = active[active.length - 1];
+      if (!top) return;
+      e.preventDefault();
+      onClose(top.key);
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [items, onClose]);
+
   if (items.length === 0) return null;
+
+  const visible = items.slice(0, MAX_VISIBLE_TOASTS);
+  const hiddenCount = Math.max(0, items.length - visible.length);
+
   return (
     <div
       className={`reminder-toasts${inline ? " inline" : ""}${corner ? " corner" : ""}`}
+      role="region"
+      aria-label="日程提醒"
     >
-      {items.map((it) => (
-        <div
-          key={it.key}
-          role="alert"
-          className={`reminder-toast${it.leaving ? " leaving" : ""}`}
-        >
-          <span className="reminder-toast-icon">
-            <BellRing size={18} strokeWidth={2} />
-          </span>
-          <div className="reminder-toast-body">
-            <span className="reminder-toast-title">{it.title}</span>
-            <span className="reminder-toast-meta">
-              {it.timeText} · {it.leadText}
-              {it.projectName ? ` · ${it.projectName}` : ""}
-              {it.note ? ` · ${it.note}` : ""}
-            </span>
-            {onAction && it.taskId ? (
-              <span className="reminder-toast-actions">
-                {!it.series && (
-                  <button
-                    type="button"
-                    className="reminder-toast-act primary"
-                    onClick={() => onAction(it, "done")}
-                  >
-                    <Check size={12} strokeWidth={2.5} />
-                    完成
-                  </button>
-                )}
-                <button
-                  className="reminder-toast-act"
-                  onClick={() => onAction(it, "snooze10")}
-                >
-                  <Clock size={12} strokeWidth={2} />
-                  10 分钟后
-                </button>
-                <button
-                  className="reminder-toast-act"
-                  onClick={() => onAction(it, "snooze60")}
-                >
-                  <Clock size={12} strokeWidth={2} />
-                  1 小时后
-                </button>
-              </span>
-            ) : null}
-          </div>
-          <button
-            className="reminder-toast-close"
-            onClick={() => onClose(it.key)}
-            aria-label="关闭提醒"
+      {visible.map((it) => {
+        const paused =
+          pausedKeys.has(it.key) || Boolean(it.busyAction) || Boolean(it.error);
+        const busy = Boolean(it.busyAction);
+        return (
+          <div
+            key={it.key}
+            role="alert"
+            aria-live="assertive"
+            className={`reminder-toast${it.urgent ? " urgent" : ""}${it.leaving ? " leaving" : ""}${paused ? " paused" : ""}`}
+            onPointerEnter={() => {
+              hoveredRef.current.add(it.key);
+              syncPause(it.key, it);
+            }}
+            onPointerLeave={() => {
+              hoveredRef.current.delete(it.key);
+              syncPause(it.key, it);
+            }}
+            onFocusCapture={() => {
+              focusedRef.current.add(it.key);
+              syncPause(it.key, it);
+            }}
+            onBlurCapture={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                focusedRef.current.delete(it.key);
+                syncPause(it.key, it);
+              }
+            }}
           >
-            <X size={14} strokeWidth={2} />
-          </button>
+            <span className="reminder-toast-icon" aria-hidden="true">
+              <BellRing size={16} strokeWidth={2} />
+            </span>
+            <div className="reminder-toast-body">
+              <span className="reminder-toast-title" title={it.title}>
+                {it.title}
+              </span>
+              <span className="reminder-toast-meta">
+                <span className="reminder-toast-time">{it.timeText}</span>
+                <span className={`reminder-toast-lead${it.urgent ? " urgent" : ""}`}>
+                  {it.leadText}
+                </span>
+                {it.projectName && (
+                  <span className="reminder-toast-proj">{it.projectName}</span>
+                )}
+              </span>
+              {(onAction && it.taskId) || onOpenMain ? (
+                <div className="reminder-toast-actions">
+                  {onAction && it.taskId && !it.series && (
+                    <button
+                      type="button"
+                      className="reminder-toast-act done"
+                      disabled={busy}
+                      onClick={() => onAction(it, "done")}
+                    >
+                      <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                      {it.busyAction === "done" ? "处理中" : "完成"}
+                    </button>
+                  )}
+                  {onAction && it.taskId && (
+                    <span className="reminder-toast-snooze-group" role="group" aria-label="稍后提醒">
+                      <button
+                        type="button"
+                        className="reminder-toast-snooze"
+                        disabled={busy}
+                        title="10 分钟后再提醒"
+                        onClick={() => onAction(it, "snooze10")}
+                      >
+                        {it.busyAction === "snooze10" ? "…" : "10m"}
+                      </button>
+                      <button
+                        type="button"
+                        className="reminder-toast-snooze"
+                        disabled={busy}
+                        title="1 小时后再提醒"
+                        onClick={() => onAction(it, "snooze60")}
+                      >
+                        {it.busyAction === "snooze60" ? "…" : "1h"}
+                      </button>
+                    </span>
+                  )}
+                  {onOpenMain && (
+                    <button
+                      type="button"
+                      className={`reminder-toast-act${it.prep ? " open" : ""}`}
+                      onClick={() => onOpenMain(it)}
+                      title={it.prep ? "打开主界面查看会前准备" : "打开主界面"}
+                    >
+                      {it.prep && <Sparkles size={11} strokeWidth={2} aria-hidden="true" />}
+                      {it.prep ? "看准备" : "打开"}
+                    </button>
+                  )}
+                </div>
+              ) : null}
+              {it.error && (
+                <span className="reminder-toast-error" role="status">
+                  {it.error}
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              className="reminder-toast-close"
+              onClick={() => onClose(it.key)}
+              aria-label="关闭提醒"
+              title="关闭 (Esc)"
+            >
+              <X size={14} strokeWidth={2} aria-hidden="true" />
+            </button>
+            <span className="reminder-toast-progress" aria-hidden="true" />
+          </div>
+        );
+      })}
+      {hiddenCount > 0 && (
+        <div className="reminder-toast-more">
+          <span>还有 {hiddenCount} 条</span>
+          {onCloseAll && (
+            <button type="button" onClick={onCloseAll}>
+              全部关闭
+            </button>
+          )}
         </div>
-      ))}
+      )}
     </div>
   );
 }
 
-// （ui-convergence 票 03）memo：纯受控展示（items 空时零内容），外壳任务提交
-// 不再陪跑；items 变化照常重渲染。ReminderWindow 消费侧零改动
 export default memo(ReminderToast);

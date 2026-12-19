@@ -135,6 +135,7 @@ export default function QuickAdd({
   onCreateTask,
   onJumpDate,
   hours,
+  placeholder,
 }: {
   projects: Project[];
   // 创建任务（App 持久化后端后 resolve；失败 reject 由本组件保留输入文本不丢稿）
@@ -143,6 +144,8 @@ export default function QuickAdd({
   onJumpDate?: (dateOffset: number) => void;
   // 时间轴合法钟点域（设置驱动，ScheduleCanvas 透传；缺省 8–22 保持纯函数兼容）
   hours?: { start: number; end: number };
+  // 自定义占位符（桌面小部件窄窗传入精简文案，主窗保持默认）
+  placeholder?: string;
 }) {
   const [text, setText] = useState("");
   const [caret, setCaret] = useState(0); // 光标位置（selectionStart），驱动弹层激活
@@ -299,7 +302,10 @@ export default function QuickAdd({
           aria-autocomplete="list"
           aria-label="快捷录入日程或待办"
           value={text}
-          placeholder="添加日程，或输入指令（#项目 ~耗时 @时间 !高/中/低，如：看书 #阅读 ~1h @明天9:00 !高）..."
+          placeholder={
+            placeholder ??
+            "添加日程，或输入指令（#项目 ~耗时 @时间 !高/中/低，如：看书 #阅读 ~1h @明天9:00 !高）..."
+          }
           spellCheck={false}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}

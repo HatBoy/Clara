@@ -22,6 +22,8 @@ import StatsChatPanel from "./components/StatsChatPanel";
 import SettingsDialog from "./components/SettingsDialog";
 import ReminderToast, {
   beginToastExit,
+  pauseToastExit,
+  resumeToastExit,
   scheduleToastExit,
   toToastItem,
   type ReminderAction,
@@ -656,6 +658,30 @@ function App() {
       // 数据半边收 taskStore.applyPeer（两窗同构分派单源）；reload 是窗口编排
       if (payload.kind === "reload") {
         reloadTasks();
+        return;
+      }
+      if (payload.kind === "split") {
+        void splitTask(payload.taskId)
+          .then((proposal) => {
+            setLongTaskPrompt((p) => (p?.taskId === payload.taskId ? null : p));
+            setAiDraft(splitProposalToDraft(proposal));
+            setActiveView("schedule");
+            setActiveProject(null);
+            setRightCollapsed(false);
+            setAiRefreshKey((k) => k + 1);
+          })
+          .catch((e) => {
+            const detail = (e as { detail?: string })?.detail;
+            setWriteError(
+              detail ? `任务拆解失败：${detail}` : "任务拆解失败，请稍后重试",
+            );
+            if (writeErrTimerRef.current)
+              window.clearTimeout(writeErrTimerRef.current);
+            writeErrTimerRef.current = window.setTimeout(
+              () => setWriteError(null),
+              5000,
+            );
+          });
         return;
       }
       taskStore.applyPeer(payload);
@@ -1700,9 +1726,20 @@ function App() {
     (key: number) => beginToastExit(key, setReminderToasts),
     [],
   );
+  const pauseToast = useCallback((key: number) => pauseToastExit(key), []);
+  const resumeToast = useCallback(
+    (key: number) => resumeToastExit(key, setReminderToasts),
+    [],
+  );
   const handleToastAction = useCallback(
     (it: ReminderToastItem, action: ReminderAction) => {
-      if (!it.taskId) return;
+      if (!it.taskId || it.busyAction) return;
+      pauseToastExit(it.key);
+      setReminderToasts((prev) =>
+        prev.map((x) =>
+          x.key === it.key ? { ...x, busyAction: action, error: undefined } : x,
+        ),
+      );
       const req =
         action === "done"
           ? updateTask(it.taskId, { done: true })
@@ -1716,7 +1753,16 @@ function App() {
           reloadTasks();
           beginToastExit(it.key, setReminderToasts);
         })
-        .catch((e) => console.error("提醒操作写回失败", action, e));
+        .catch((e) => {
+          console.error("提醒操作失败", action, e);
+          setReminderToasts((prev) =>
+            prev.map((x) =>
+              x.key === it.key
+                ? { ...x, busyAction: undefined, error: "操作失败，点重试" }
+                : x,
+            ),
+          );
+        });
     },
     [reloadTasks],
   );
@@ -2151,6 +2197,8 @@ function App() {
         items={reminderToasts}
         onClose={closeToast}
         onAction={handleToastAction}
+        onPause={pauseToast}
+        onResume={resumeToast}
       />
     </div>
   );

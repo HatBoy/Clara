@@ -1,20 +1,13 @@
-/* 桌面小部件窗口样式。透明窗压制三选择器（照 reminder.css：窗口 transparent:true
-   时 WebView 默认白底 + tokens.css 暗色套给 body 上深色底，两者都必须压掉） */
+/* 桌面小部件窗口样式。透明窗压制三选择器（照 reminder.css） */
 html,
 body,
 html[data-theme="dark"] body {
   background: transparent;
 }
 
-/* 外壳：纯透明窗口直透壁纸/应用界面之上的 CSS tint 层（2026-09-17 窗口级合成三次
-   证伪后定稿直透路线，无窗口级模糊——壁纸清晰透出，明暗主题与文字可读性全靠 tint
-   浓度）。tint 浓度由"设置→通用偏好→外观→小部件透明度"驱动：WidgetWindow 把
-   --widget-transparency 注入 html，tokens.css 的 --glass-widget 经 calc 换算 alpha。
-   两条红线（改样式必读）：① 绝不往本选择器挂 backdrop-filter——Chromium
-   安全模型禁止采样窗口外的桌面（页内做不出壁纸模糊），挂了无效果还白付合成；
-   ② filter 非 none 的元素会成为 fixed 后代的包含块，QuickAdd 弹层是 fixed 定位，
-   挂了必炸坐标。圆角 8px 与 Rust 侧 DWMWCP_ROUND 的 DWM 圆角对齐——两者半径不一致
-   会在角部露透明缝隙 */
+/* 外壳：纯透明直透壁纸之上的 CSS tint 层。
+   两条红线：① 不挂 backdrop-filter；② 不挂 --glass-rim。
+   圆角 8px 与 Rust 侧 DWMWCP_ROUND 对齐。 */
 .widget-shell {
   height: 100%;
   display: flex;
@@ -22,98 +15,34 @@ html[data-theme="dark"] body {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-widget);
-  box-shadow: var(--glass-rim);
   overflow: hidden;
-  position: relative; /* 热区定位锚 */
+  position: relative;
 }
 
-/* 边缘调整大小热区（8 向，pointerdown 在 tsx 里交 startResizeDragging 给系统
-   resize loop）。四边 5px 窄条 + 四角 12×12 角块，覆盖在最上层——右缘窄条与
-   列表 5px 滚动条区域重叠（拖滚动条会变成 resize）是登记取舍：滚动走滚轮为主
-   路径，与原生无边框应用边缘行为一致 */
+/* 边缘调整大小热区（8 向） */
 .widget-resize {
   position: absolute;
   z-index: 10;
 }
+.widget-resize.n { top: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.widget-resize.s { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: ns-resize; }
+.widget-resize.e { right: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.widget-resize.w { left: 0; top: 10px; bottom: 10px; width: 5px; cursor: ew-resize; }
+.widget-resize.ne { top: 0; right: 0; width: 12px; height: 12px; cursor: nesw-resize; }
+.widget-resize.nw { top: 0; left: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.widget-resize.se { bottom: 0; right: 0; width: 12px; height: 12px; cursor: nwse-resize; }
+.widget-resize.sw { bottom: 0; left: 0; width: 12px; height: 12px; cursor: nesw-resize; }
 
-.widget-resize.n {
-  top: 0;
-  left: 10px;
-  right: 10px;
-  height: 5px;
-  cursor: ns-resize;
-}
-
-.widget-resize.s {
-  bottom: 0;
-  left: 10px;
-  right: 10px;
-  height: 5px;
-  cursor: ns-resize;
-}
-
-.widget-resize.e {
-  right: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 5px;
-  cursor: ew-resize;
-}
-
-.widget-resize.w {
-  left: 0;
-  top: 10px;
-  bottom: 10px;
-  width: 5px;
-  cursor: ew-resize;
-}
-
-.widget-resize.ne {
-  top: 0;
-  right: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nesw-resize;
-}
-
-.widget-resize.nw {
-  top: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nwse-resize;
-}
-
-.widget-resize.se {
-  bottom: 0;
-  right: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nwse-resize;
-}
-
-.widget-resize.sw {
-  bottom: 0;
-  left: 0;
-  width: 12px;
-  height: 12px;
-  cursor: nesw-resize;
-}
-
-/* 头部 = 拖动区（手形光标；显式 pointerdown → start_dragging，落在非按钮区域即拖动） */
+/* 头部拖动区（底部细线收口） */
 .widget-header {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 10px 8px 14px;
+  padding: 9px 10px 8px 12px;
   border-bottom: 1px solid var(--footer-line);
   flex-shrink: 0;
   user-select: none;
   cursor: grab;
-}
-
-.widget-header:active {
-  cursor: grabbing;
 }
 
 .widget-tabs {
@@ -124,10 +53,11 @@ html[data-theme="dark"] body {
 }
 
 .widget-tab {
+  height: 26px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 9px;
+  gap: 4px;
+  padding: 0 8px;
   border: none;
   border-radius: 8px;
   background: transparent;
@@ -135,6 +65,7 @@ html[data-theme="dark"] body {
   font-family: inherit;
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
@@ -150,18 +81,17 @@ html[data-theme="dark"] body {
   font-weight: 600;
 }
 
-/* 徽标规格取自 .sidebar-badge（token 同源，不造新值） */
 .widget-tab-badge {
   min-width: 16px;
-  padding: 0 5px;
+  padding: 0 4px;
   border-radius: 999px;
   background: var(--badge-bg);
   color: var(--text-tertiary);
-  font-size: 10px;
+  font-size: 10.5px;
   font-weight: 600;
-  font-variant-numeric: tabular-nums;
   line-height: 15px;
   text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 .widget-tab.on .widget-tab-badge {
@@ -169,7 +99,7 @@ html[data-theme="dark"] body {
   color: var(--accent-deep);
 }
 
-/* 右上角三钮（打开主界面/置顶切换/关闭）共用的图标按钮规格 */
+/* 右上角三钮：统一 22×22 / 圆角 6px（DESIGN.md 规范） */
 .widget-actions {
   display: flex;
   gap: 2px;
@@ -188,9 +118,7 @@ html[data-theme="dark"] body {
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
+  transition: background 0.15s, color 0.15s;
 }
 
 .widget-icon-btn:hover {
@@ -198,21 +126,25 @@ html[data-theme="dark"] body {
   color: var(--text-primary);
 }
 
-/* 置顶激活态：accent 高亮 */
 .widget-icon-btn.on {
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
 
-/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族）：小部件窗唤起时不抢焦点，
-   点入后 Tab 可达；描边色随主题令牌自动换挡 */
 .widget-tab:focus-visible,
-.widget-icon-btn:focus-visible {
+.widget-icon-btn:focus-visible,
+.widget-filter-pill:focus-visible,
+.widget-allday-toggle:focus-visible,
+.widget-allday-item:focus-visible,
+.widget-range-tip-btn:focus-visible,
+.widget-range-tip-item:focus-visible,
+.widget-detail-back-btn:focus-visible,
+.widget-notice button:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 
-/* 页面区（双 tab 条件渲染） */
+/* 页面区 */
 .widget-page {
   flex: 1;
   min-height: 0;
@@ -220,44 +152,401 @@ html[data-theme="dark"] body {
   flex-direction: column;
 }
 
-/* 收件箱页：QuickAdd 上下文覆盖加外边距（原类无 margin，主界面由 console 的
-   padding 提供），固定高不参与压缩 */
+/* QuickAdd 窄窗边距 */
 .widget-page .schedule-quick-add {
-  margin: 12px 12px 4px;
+  margin: 10px 10px 6px;
   flex-shrink: 0;
+}
+
+/* 收件箱快筛条 */
+.widget-filter-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 10px 6px;
+  flex-shrink: 0;
+}
+
+.widget-filter-pill {
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--glass-track);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.widget-filter-pill:hover {
+  color: var(--text-primary);
+}
+
+.widget-filter-pill.on {
+  background: var(--accent-softer);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
+}
+
+.widget-filter-pill.right {
+  margin-left: auto;
 }
 
 .widget-inbox-list {
-  padding: 10px 12px 12px;
+  padding: 4px 10px 12px;
 }
 
-/* 待办卡（可编辑：悬停按钮组 + 编辑展开区 + 双击标题，类名 100% 复用 InboxPanel；
-   无手柄——widget 内无拖拽放置目标），收窄内距适配窄窗 */
 .widget-todo {
-  padding: 12px 14px;
+  padding: 10px 12px;
   cursor: default;
 }
 
-/* 收件箱编辑区窄窗适配：主界面 .inbox-todo-edit-row 已 flex-wrap 且全宽
-  （2026-10-26 布局优化，展开卡操作钮行内化后无让位需求），widget 窄卡自然
-   继承换行——原 wrap 覆盖退役；widget 自身的悬浮按钮组仍在卡右下角，
-   编辑区行尾与其叠压为既有形态（widget 无行内化双形态） */
-
-/* 展开态底部预留操作带，避免右下悬浮按钮叠压优先级圆点 */
-.widget-todo.expanded .inbox-todo-edit {
-  padding-bottom: 26px;
+.widget-stalled-tag {
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--warn-badge-bg);
+  border: 1px solid var(--warn-border);
+  color: var(--orange);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 今日详情浮层窄窗兜底：.schedule-detail 定宽 300px，窗口拖到最小宽 300 时加 8px
-   边距会溢出——min() 收窄（JS 的 DETAIL_W 恒按 300 估算 clamp，极窄窗下视觉差
-   ≤8px 可接受） */
+/* 与主窗收件箱一致：耗时/优先级、重复/时间均走 1fr 1fr 同轨道网格，上下左右严格对齐 */
+.widget-shell .inbox-todo-attr-row,
+.widget-shell .inbox-todo-time-row {
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.widget-shell .inbox-todo-attr-row > .inbox-pill-group,
+.widget-shell .inbox-todo-time-row .inbox-todo-repeat-bar,
+.widget-shell .inbox-todo-time-row .inbox-todo-when {
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  padding: 3px 6px;
+  gap: 3px;
+}
+
+.widget-shell .inbox-todo-attr-row .inbox-todo-duration {
+  padding: 0 2px;
+  font-size: 11px;
+}
+
+.widget-shell .inbox-todo-attr-row .inbox-todo-prio-item {
+  width: 20px;
+  height: 22px;
+}
+
+.widget-shell .inbox-todo-time-row .inbox-todo-repeat-bar,
+.widget-shell .inbox-todo-time-row .inbox-todo-when {
+  gap: 4px;
+  font-size: 11.5px;
+}
+
 .widget-shell .schedule-detail {
   width: min(300px, calc(100vw - 16px));
+  max-height: calc(100vh - 24px);
 }
 
-/* 今日页负载指示器：左右与 header 14px 对齐，释放窄窗超载文案空间 */
-.widget-load {
-  margin-left: 0;
-  padding: 10px 14px 6px;
+.widget-shell .inbox-todo-meta,
+.widget-shell .schedule-detail-meta {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 空状态与加载态 */
+.widget-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 36px 16px;
+  text-align: center;
+}
+
+.widget-empty-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-body);
+}
+
+.widget-empty-sub {
+  margin: 0;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.widget-empty-hint {
+  margin: 0;
+  padding: 32px 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+/* 今日页顶栏：日期锚点 + 精简负载条 */
+.widget-today-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px 6px;
   flex-shrink: 0;
+}
+
+.widget-today-date {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.widget-load {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.widget-load .schedule-load-bar {
+  flex: 1;
+  min-width: 48px;
+  max-width: 110px;
+}
+
+.widget-load .schedule-load-text {
+  white-space: nowrap;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 全天日程折叠条 */
+.widget-allday {
+  margin: 0 10px 4px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--glass-card);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.widget-allday-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.widget-allday-badge {
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-size: 10px;
+  font-weight: 600;
+  flex-shrink: 0;
+}
+
+.widget-allday-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.widget-allday-more {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.widget-allday-list {
+  border-top: 1px solid var(--grid-line);
+  display: flex;
+  flex-direction: column;
+}
+
+.widget-allday-item {
+  padding: 5px 8px;
+  border: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.widget-allday-item:hover {
+  background: var(--grid-line);
+}
+
+.widget-allday-item.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+/* 轴外越界日程折叠提示 */
+.widget-range-tip {
+  margin: 0 10px 4px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.widget-range-tip.bottom {
+  margin: 4px 10px 8px;
+}
+
+.widget-range-tip-btn {
+  align-self: flex-start;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass-card);
+  font-family: inherit;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.widget-range-tip-item {
+  padding: 3px 8px;
+  border: none;
+  border-radius: 6px;
+  background: var(--glass-card);
+  font-family: inherit;
+  font-size: 11.5px;
+  color: var(--text-body);
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.widget-range-tip-item:hover {
+  background: var(--grid-line);
+}
+
+/* 透明壳上下文：去掉主窗 now 标签的实色矩形补丁 */
+.widget-shell .timeline-now-label {
+  background: transparent;
+}
+
+.widget-timeline-empty {
+  position: sticky;
+  top: 40%;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+/* 详情浮层项目菜单（小部件内绝对定位） */
+.widget-project-menu {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 4px);
+  min-width: 120px;
+  max-height: 160px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--shadow-pop);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 详情浮层底栏「退回」轻按钮 */
+.widget-detail-back-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 12px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  margin-right: auto;
+  transition: background 0.15s, color 0.15s;
+}
+
+.widget-detail-back-btn:hover {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+/* 底部瞬时反馈条 */
+.widget-notice {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  padding: 6px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  color: var(--text-primary);
+  white-space: nowrap;
+  z-index: 60;
+}
+
+.widget-notice.bad {
+  border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+  color: var(--danger-deep);
+}
+
+.widget-notice button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-deep);
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .widget-tab,
+  .widget-icon-btn,
+  .widget-filter-pill,
+  .widget-detail-back-btn {
+    transition: none;
+  }
 }

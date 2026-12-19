@@ -1,16 +1,19 @@
 // 提醒独立窗口（"通知形式 = 居中/右下角悬浮框"的承载页）：无边框/透明/置顶/
-// 不占任务栏/不抢焦点的独立 Tauri 窗口——主窗口最小化或被其他程序遮挡时，提醒
-// 依然浮在屏幕上可见。主窗口是 SSE 消费侧，收事件后经 lib/tauri.ts 的
-// forwardReminderEvent **驱动本窗口显示**（emitTo 事件 + getByLabel().show()
-// 并行，显隐控制权在主窗口）；本窗口只负责渲染卡片与按设置定位，并在全部提醒
-// 淡出移除后自行 hide。窗口常驻复用不销毁，避免反复重建 WebView。
-import { useEffect, useRef, useState } from "react";
+// 不占任务栏/不抢焦点的独立 Tauri 窗口。主窗口是 SSE 消费侧，收事件后经
+// lib/tauri.ts 的 forwardReminderEvent 驱动本窗口显示；本窗口渲染卡片、按设置
+// 定位，并在全部提醒淡出移除后自行 hide。窗口常驻复用不销毁。
+import { useCallback, useEffect, useRef, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
-import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+import {
+  getCurrentWebviewWindow,
+  WebviewWindow,
+} from "@tauri-apps/api/webviewWindow";
 import { currentMonitor } from "@tauri-apps/api/window";
 import { LogicalPosition } from "@tauri-apps/api/dpi";
 import ReminderToast, {
   beginToastExit,
+  pauseToastExit,
+  resumeToastExit,
   scheduleToastExit,
   toToastItem,
   type ReminderAction,
@@ -23,20 +26,15 @@ import {
   updateTask,
   type ReminderEvent,
 } from "../lib/api";
-import { applyTheme } from "../lib/settings";
-import { notifyPeer } from "../lib/sync";
+import { applyTheme, type ThemeMode } from "../lib/settings";
+import { notifyPeer, onPeerSync } from "../lib/sync";
+import { isTauri } from "../lib/tauri";
 
 // 窗口尺寸（逻辑像素，与 tauri.conf.json 的 reminder 窗口声明同步）
 const WINDOW_W = 420;
 const WINDOW_H = 300;
-// 右下角模式与屏幕边缘的留白（逻辑像素）
 const CORNER_MARGIN = 16;
 
-// 定位（conf 的 center:true 仅作 JS 失败兜底）：corner = 贴**工作区**右下角
-// （各留 16px，卡片贴窗口底——多卡向上堆叠；工作区已扣除任务栏，整屏贴底会被
-// 任务栏遮住，任务栏在任意边/自动隐藏时也自然正确）；否则 = 水平居中、垂直约
-// 屏高 12%（卡片在窗口内垂直居中，卡片中心约落屏高 1/4，"显示在上方的人视角"）。
-// monitor 尺寸均为物理像素，除 scaleFactor 换算逻辑坐标
 const positionWindow = async (corner: boolean) => {
   try {
     const mon = await currentMonitor();
@@ -56,47 +54,73 @@ const positionWindow = async (corner: boolean) => {
       new LogicalPosition(Math.round(x), Math.round(y)),
     );
   } catch {
-    // 非 Tauri 环境直开此页时静默（该页唯一入口是 Tauri 窗口）
-  }
-};
-
-// 外观对齐（主题 + 位置风格）：每次弹窗前拉一次设置应用——窗口常驻复用，用户
-// 改主题或通知形式后下次弹出即生效；失败静默保持上次（默认亮色 + 居中）
-const refreshAppearance = async (
-  setCorner: (v: boolean) => void,
-): Promise<void> => {
-  try {
-    const s = toFrontendSettings(await fetchSettings());
-    applyTheme(s.themeMode);
-    setCorner(s.notifyStyle === "corner");
-    await positionWindow(s.notifyStyle === "corner");
-  } catch {
-    // 后端未就绪等场景静默
+    // 非 Tauri 环境直开此页时静默
   }
 };
 
 function ReminderWindow() {
   const [items, setItems] = useState<ReminderToastItem[]>([]);
-  // 位置风格（corner = 卡片贴窗口底/右下角布局）：随设置更新，默认居中
   const [corner, setCorner] = useState(false);
+  const themeModeRef = useRef<ThemeMode>("system");
   const keyRef = useRef(0);
 
-  // 挂载先按默认居中定位一次（不等网络），随后对齐一次设置（主题 + 位置风格）
-  useEffect(() => {
-    void positionWindow(false);
-    void refreshAppearance(setCorner);
+  const applyAppearance = useCallback((themeMode: ThemeMode, notifyStyle: string) => {
+    themeModeRef.current = themeMode;
+    applyTheme(themeMode);
+    const isCorner = notifyStyle === "corner";
+    setCorner(isCorner);
+    void positionWindow(isCorner);
   }, []);
 
-  // 事件到达：入列渲染（窗口显示由主窗口 show 驱动，与本监听并行）；到时淡出
-  // 后移除，节拍口径在 ReminderToast.tsx 共享
+  const refreshAppearance = useCallback(async () => {
+    try {
+      const s = toFrontendSettings(await fetchSettings());
+      applyAppearance(s.themeMode, s.notifyStyle);
+    } catch {
+      // 后端未就绪等场景静默
+    }
+  }, [applyAppearance]);
+
+  // 挂载定位 + 拉取设置
+  useEffect(() => {
+    void positionWindow(false);
+    void refreshAppearance();
+  }, [refreshAppearance]);
+
+  // 监听系统暗色切换
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => applyTheme(themeModeRef.current);
+    mq.addEventListener("change", onChange);
+    return () => mq.removeEventListener("change", onChange);
+  }, []);
+
+  // 同步主窗设置变更（避免弹出瞬间才重拉导致主题/位置跳变）
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: () => void = () => {};
+    onPeerSync((payload) => {
+      if (payload.kind === "settings") {
+        applyAppearance(payload.settings.themeMode, payload.settings.notifyStyle);
+      }
+    }).then((fn) => {
+      if (disposed) fn();
+      else unlisten = fn;
+    });
+    return () => {
+      disposed = true;
+      unlisten();
+    };
+  }, [applyAppearance]);
+
+  // 事件到达：入列渲染并启动可暂停倒计时
   useEffect(() => {
     const promise = listen<ReminderEvent>("reminder-event", (e) => {
-      void refreshAppearance(setCorner);
+      void refreshAppearance();
       const key = ++keyRef.current;
       setItems((prev) => [...prev, toToastItem(e.payload, key)]);
       scheduleToastExit(key, setItems);
     });
-    // 浏览器直接开此页时 listen 立即 reject，静默即可（该页唯一入口是 Tauri 窗口）
     promise.catch(() => {});
     return () => {
       promise.then(
@@ -104,38 +128,92 @@ function ReminderWindow() {
         () => {},
       );
     };
-  }, []);
+  }, [refreshAppearance]);
 
-  // 全部提醒淡出移除后：隐藏窗口（保留 WebView，下次事件直接 show 复用）
+  // 全部提醒淡出移除后隐藏窗口
   useEffect(() => {
     if (items.length === 0) void getCurrentWebviewWindow().hide().catch(() => {});
   }, [items]);
 
-  // 完成/推迟按钮（2026-10-22 批 2）：请求构造在 toastActionPatch 共享。写库
-  // 成功后淡出本卡并通知主窗重拉——提醒窗无数据副本，reload 即让画布/收件箱
-  // 可见（widget 的对应陈旧与 main→widget reload 对等，登记 tech-debt）。推迟
-  // 后旧提醒行被后端 claim 改期校验自然作废，新时刻由扫描按新口径重新入列。
-  // 失败仅日志留卡（用户可手动关闭重试）
-  const handleAction = (it: ReminderToastItem, action: ReminderAction) => {
-    if (!it.taskId) return;
-    // 完成 = PATCH done；稍后 = /snooze（只推迟提醒，不移动日程，2026-11-17 批 1）
-    const req = action === "done"
-      ? updateTask(it.taskId, { done: true })
-      : snoozeReminder(it.taskId, action === "snooze10" ? 10 : 60, it.refStartIso);
+  const handleClose = useCallback((key: number) => {
+    beginToastExit(key, setItems);
+  }, []);
+
+  const handleCloseAll = useCallback(() => {
+    setItems((prev) => {
+      const keys = prev.filter((it) => !it.leaving).map((it) => it.key);
+      if (keys.length > 0) {
+        window.setTimeout(() => {
+          for (const k of keys) beginToastExit(k, setItems);
+        }, 0);
+      }
+      return prev;
+    });
+  }, []);
+
+  const handlePause = useCallback((key: number) => {
+    pauseToastExit(key);
+  }, []);
+
+  const handleResume = useCallback((key: number) => {
+    resumeToastExit(key, setItems);
+  }, []);
+
+  const handleAction = useCallback((it: ReminderToastItem, action: ReminderAction) => {
+    if (!it.taskId || it.busyAction) return;
+    pauseToastExit(it.key);
+    setItems((prev) =>
+      prev.map((x) =>
+        x.key === it.key ? { ...x, busyAction: action, error: undefined } : x,
+      ),
+    );
+    const req =
+      action === "done"
+        ? updateTask(it.taskId, { done: true })
+        : snoozeReminder(it.taskId, action === "snooze10" ? 10 : 60, it.refStartIso);
     req
       .then(() => {
         notifyPeer("reminder", { kind: "reload" });
         beginToastExit(it.key, setItems);
       })
-      .catch((e) => console.error("提醒操作写回失败", action, e));
-  };
+      .catch((e) => {
+        console.error("提醒操作失败", action, e);
+        setItems((prev) =>
+          prev.map((x) =>
+            x.key === it.key
+              ? { ...x, busyAction: undefined, error: "操作失败，点重试" }
+              : x,
+          ),
+        );
+      });
+  }, []);
+
+  const handleOpenMain = useCallback((it: ReminderToastItem) => {
+    if (!isTauri()) return;
+    void (async () => {
+      try {
+        const main = await WebviewWindow.getByLabel("main");
+        if (!main) return;
+        await main.show();
+        await main.unminimize();
+        await main.setFocus();
+      } catch (e) {
+        console.error("唤起主窗口失败", e);
+      }
+      beginToastExit(it.key, setItems);
+    })();
+  }, []);
 
   return (
     <ReminderToast
       items={items}
       corner={corner}
-      onClose={(key) => beginToastExit(key, setItems)}
+      onClose={handleClose}
+      onCloseAll={handleCloseAll}
       onAction={handleAction}
+      onOpenMain={handleOpenMain}
+      onPause={handlePause}
+      onResume={handleResume}
     />
   );
 }

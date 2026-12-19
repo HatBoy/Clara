@@ -1,8 +1,5 @@
-/* 日程提醒悬浮卡片：默认在独立提醒窗口内呈现——窗口本身透明且居中于屏幕，
-   容器满幅铺开垂直居中即可实现"屏幕中央悬浮"（主窗口最小化/被遮挡也可见）；
-   inline 变体 = 主窗口页内兜底（纯浏览器 dev 无独立窗口可弹），居中偏上。
-   容器 pointer-events:none 不挡底下页面的交互，卡片自身恢复；
-   页内变体 z-index 80 压过设置页 50——提醒是最高时效性层级 */
+/* 日程提醒悬浮卡片：默认在独立提醒窗口内呈现（透明置顶）；
+   inline 变体 = 主窗口页内兜底；corner 变体 = 右下角贴底右对齐向上堆叠。 */
 
 .reminder-toasts {
   position: fixed;
@@ -11,53 +8,54 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   pointer-events: none;
 }
 
 .reminder-toasts.inline {
   justify-content: flex-start;
-  padding-top: 26vh;
+  padding-top: 22vh;
   z-index: 80;
 }
 
-/* 右下角悬浮框变体（独立窗口用）：窗口贴工作区右下角（避开任务栏），
-   卡片贴窗口底——多卡向上堆叠，贴近系统通知的呈现位置 */
+/* 右下角模式：贴窗口右下（外层 window 已留 CORNER_MARGIN=16px，此处仅留微距） */
 .reminder-toasts.corner {
+  align-items: flex-end;
   justify-content: flex-end;
-  padding-bottom: 12px;
+  padding: 0 4px 4px 0;
 }
 
 .reminder-toast {
+  position: relative;
+  overflow: hidden;
   display: flex;
   align-items: flex-start;
-  gap: 12px;
-  min-width: 300px;
-  max-width: 380px;
-  padding: 12px 12px 12px 14px;
+  gap: 10px;
+  width: 348px;
+  max-width: calc(100vw - 16px);
+  padding: 12px 10px 12px 12px;
   border: 1.5px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
-  box-shadow: var(--glass-rim), var(--shadow-float);
+  box-shadow: var(--shadow-float);
   pointer-events: auto;
-  /* 入场动画延迟 0.3s + backwards 填充：透明窗 hide→show 时 WebView2 唤醒与首帧
-     合成要数百 ms，立即播放会在像素未上屏期间跑完（竞态：唤醒快偶见、慢则只见
-     终态）；delay 等窗口稳定可见后再完整播放，backwards 使 delay 期间保持入场
-     前态（opacity 0）不闪现终态 */
-  animation: reminder-toast-in 0.45s ease-out 0.3s backwards;
+  /* 独立透明窗 hide→show 时 WebView2 唤醒需数百 ms，delay 等上屏后播动画 */
+  animation: reminder-toast-in 0.22s ease-out 0.25s backwards;
 }
 
-/* 离场：上飘淡出，forwards 停在终态等消费侧移除（淡完才 filter，窗口随后 hide
-   时内容已透明、无视觉跳变）；离场中不再可交互 */
+.reminder-toasts.inline .reminder-toast {
+  animation: reminder-toast-in 0.22s ease-out backwards;
+}
+
 .reminder-toast.leaving {
   pointer-events: none;
-  animation: reminder-toast-out 0.45s ease-in forwards;
+  animation: reminder-toast-out 0.22s ease-in forwards;
 }
 
 @keyframes reminder-toast-in {
   from {
     opacity: 0;
-    transform: translateY(14px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -72,67 +70,117 @@
   }
   to {
     opacity: 0;
-    transform: translateY(-10px);
+    transform: translateY(-8px);
   }
 }
 
-/* 图标位：accent 软底方格，与浮层族视觉一致 */
+@keyframes reminder-toast-countdown {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+/* 图标位：两档轻语义——提前预告用幕僚靛，现在开始/稍后提醒用琥珀 */
 .reminder-toast-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  margin-top: 1px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
   border-radius: 8px;
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
 
+.reminder-toast.urgent .reminder-toast-icon {
+  background: var(--warn-badge-bg);
+  color: var(--orange);
+}
+
 .reminder-toast-body {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   flex: 1;
 }
 
 .reminder-toast-title {
   font-size: 13.5px;
-  font-weight: 500;
+  font-weight: 600;
+  line-height: 1.4;
   color: var(--text-primary);
-  white-space: nowrap;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
+  word-break: break-word;
 }
 
 .reminder-toast-meta {
-  font-size: 12px;
-  line-height: 1.45;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
-  color: var(--text-muted);
 }
 
-/* 操作按钮行（2026-10-22 批 2）：完成 / 推迟 15 分钟——小胶囊链接式按钮，
-   与 meta 行同 12px 字号；完成绿 / 推迟中性，hover 提亮 */
+.reminder-toast-time {
+  color: var(--text-body);
+  font-weight: 500;
+}
+
+.reminder-toast-lead {
+  color: var(--accent-deep);
+}
+
+.reminder-toast-lead.urgent {
+  color: var(--orange);
+}
+
+.reminder-toast-proj {
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--glass-track);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+/* 操作行：完成（松绿） + 紧凑推迟组（10m / 1h） + 看准备/打开 */
 .reminder-toast-actions {
   display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
 }
 
 .reminder-toast-act {
+  height: 24px;
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  padding: 2px 8px;
+  padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
   font: inherit;
   font-size: 11.5px;
+  font-weight: 500;
   color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -141,29 +189,76 @@
 }
 
 .reminder-toast-act:hover:not(:disabled) {
-  background: var(--accent-softer);
+  background: var(--grid-line);
+  border-color: var(--border);
+  color: var(--text-primary);
+}
+
+.reminder-toast-act.done {
+  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  background: color-mix(in srgb, var(--green) 10%, transparent);
+  color: var(--green);
+}
+
+.reminder-toast-act.done:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--green) 55%, transparent);
+  background: color-mix(in srgb, var(--green) 16%, transparent);
+}
+
+.reminder-toast-act.open {
   border-color: var(--accent-border);
-  color: var(--accent-deep);
-}
-
-.reminder-toast-act:active:not(:disabled) {
-  filter: brightness(0.96);
-}
-
-.reminder-toast-act.primary {
-  border-color: transparent;
   background: var(--accent-softer);
   color: var(--accent-deep);
-  font-weight: 500;
 }
 
-.reminder-toast-act.primary:hover:not(:disabled) {
+.reminder-toast-act.open:hover:not(:disabled) {
   background: var(--accent-border);
 }
 
-.reminder-toast-act:disabled {
+.reminder-toast-act:disabled,
+.reminder-toast-snooze:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+/* 紧凑稍后推迟组：10m / 1h 共用一颗轨道胶囊 */
+.reminder-toast-snooze-group {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass-track);
+}
+
+.reminder-toast-snooze {
+  height: 18px;
+  padding: 0 7px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.reminder-toast-snooze:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.reminder-toast-error {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--danger-deep);
 }
 
 .reminder-toast-close {
@@ -172,7 +267,7 @@
   justify-content: center;
   width: 22px;
   height: 22px;
-  margin-top: 1px;
+  margin-top: -1px;
   flex-shrink: 0;
   border: none;
   border-radius: 6px;
@@ -189,17 +284,87 @@
   color: var(--text-primary);
 }
 
-/* 键盘焦点态（票 15，规格同 tokens.css 全局按钮族）：卡片在独立提醒窗内
-   不抢焦点，点入后 Tab 可达 */
+/* 底部 2px 倒计时进度轨：悬停/聚焦/请求中暂停 */
+.reminder-toast-progress {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  transform-origin: left center;
+  background: var(--accent-border);
+  animation: reminder-toast-countdown 12s linear 0.25s both;
+}
+
+.reminder-toasts.inline .reminder-toast-progress {
+  animation: reminder-toast-countdown 12s linear both;
+}
+
+.reminder-toast.urgent .reminder-toast-progress {
+  background: var(--warn-border);
+}
+
+.reminder-toast.paused .reminder-toast-progress,
+.reminder-toast.leaving .reminder-toast-progress {
+  animation-play-state: paused;
+}
+
+/* 并发 >2 条时的折叠汇总条 */
+.reminder-toast-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow-detail);
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  pointer-events: auto;
+}
+
+.reminder-toast-more button {
+  padding: 0;
+  border: none;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--accent-deep);
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.reminder-toast-more button:hover {
+  text-decoration: underline;
+}
+
+/* 键盘焦点态 */
 .reminder-toast-act:focus-visible,
-.reminder-toast-close:focus-visible {
+.reminder-toast-snooze:focus-visible,
+.reminder-toast-close:focus-visible,
+.reminder-toast-more button:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .reminder-toast,
-  .reminder-toast.leaving {
+  .reminder-toast.leaving,
+  .reminder-toasts.inline .reminder-toast {
+    animation-duration: 0.01ms;
+    animation-delay: 0s;
+  }
+
+  .reminder-toast-progress {
     animation: none;
+  }
+
+  .reminder-toast-act,
+  .reminder-toast-snooze,
+  .reminder-toast-close {
+    transition: none;
   }
 }

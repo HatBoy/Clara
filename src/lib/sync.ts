@@ -16,7 +16,8 @@ export type SyncPayload =
   | { kind: "upsert"; tasks?: Task[]; projects?: Project[] }
   | { kind: "delete"; taskIds: string[] }
   | { kind: "settings"; settings: Settings }
-  | { kind: "reload" };
+  | { kind: "reload" }
+  | { kind: "split"; taskId: string };
 
 const SYNC_EVENT = "peer-sync";
 
