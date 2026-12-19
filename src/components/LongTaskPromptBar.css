@@ -35,10 +35,17 @@
 }
 
 .long-task-prompt-text {
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.long-task-prompt-title {
+  display: inline-block;
+  max-width: 180px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  min-width: 0;
+  vertical-align: bottom;
 }
 
 .long-task-prompt-actions {
@@ -51,6 +58,7 @@
 .long-task-prompt .long-task-prompt-btn {
   height: 26px;
   padding: 0 10px;
+  border-radius: 6px;
   font-size: 12px;
 }
 

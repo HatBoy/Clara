@@ -696,6 +696,7 @@ export default function SyncSettings({
               <span className="settings-row-desc">
                 打包全部数据与本机偏好为 zip
               </span>
+              {backup.kind !== "confirm" && backupHint()}
             </div>
             <div className="settings-row-control">
               <button
@@ -753,7 +754,7 @@ export default function SyncSettings({
               {merge.kind === "bad" && (
                 <span className="settings-action-hint bad">{merge.text}</span>
               )}
-              {backupHint()}
+              {backup.kind === "confirm" && backupHint()}
             </div>
           </div>
           <div className="settings-row">

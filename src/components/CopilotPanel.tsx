@@ -1,7 +1,7 @@
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { Calendar, Check, ChevronDown, Copy, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, Calendar, Check, ChevronDown, Copy, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
 import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
 import { ChatMarkdown } from "./chat/ChatMarkdown";
 import {
@@ -830,6 +830,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
               placeholder="拒绝理由（选填，供 AI 学习你的习惯）"
               maxLength={200}
               value={reason}
+              disabled={busy}
               autoFocus
               onChange={(e) => setReason(e.target.value)}
               onKeyDown={(e) => {
@@ -845,13 +846,15 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             />
             <button
               type="button"
+              disabled={busy}
               className="copilot-prop-btn danger"
               onClick={() => void all("reject", reason.trim() || undefined)}
             >
-              确认拒绝
+              {busy ? "提交中…" : "确认拒绝"}
             </button>
             <button
               type="button"
+              disabled={busy}
               className="copilot-prop-btn ghost"
               aria-label="取消拒绝"
               onClick={() => setRejecting(false)}
@@ -1654,39 +1657,32 @@ function CopilotPanel({
                         m.content
                       )}
                       {m.stopped && <span className="chat-stopped-tag">（已停止）</span>}
+                      {m.role === "assistant" && !m.error && !m.streaming && m.content && (
+                        <button
+                          type="button"
+                          className={`chat-copy-fab${copiedKey === m.key ? " copied" : ""}`}
+                          onClick={() => copyMessage(m.key, m.content)}
+                          aria-label={copiedKey === m.key ? "已复制" : "复制回复"}
+                          title={copiedKey === m.key ? "已复制" : "复制"}
+                        >
+                          {copiedKey === m.key ? (
+                            <Check size={12} strokeWidth={2.2} />
+                          ) : (
+                            <Copy size={12} strokeWidth={2} />
+                          )}
+                        </button>
+                      )}
                     </div>
-                    {m.role === "assistant" && !m.streaming && (
+                    {m.role === "assistant" && m.error && !m.streaming && !sending && (
                       <div className="chat-msg-actions">
-                        {!m.error && (
-                          <button
-                            type="button"
-                            className={`chat-msg-action-btn${copiedKey === m.key ? " copied" : ""}`}
-                            onClick={() => copyMessage(m.key, m.content)}
-                            aria-label="复制回复"
-                          >
-                            {copiedKey === m.key ? (
-                              <>
-                                <Check size={12} strokeWidth={2} />
-                                已复制
-                              </>
-                            ) : (
-                              <>
-                                <Copy size={12} strokeWidth={2} />
-                                复制
-                              </>
-                            )}
-                          </button>
-                        )}
-                        {m.error && !sending && (
-                          <button
-                            type="button"
-                            className="chat-msg-action-btn retry"
-                            onClick={() => retryLastUser(idx)}
-                          >
-                            <RotateCcw size={12} strokeWidth={2} />
-                            重试
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          className="chat-msg-action-btn retry"
+                          onClick={() => retryLastUser(idx)}
+                        >
+                          <RotateCcw size={12} strokeWidth={2} />
+                          重试
+                        </button>
                       </div>
                     )}
                     {isFoldable && (
@@ -1727,7 +1723,19 @@ function CopilotPanel({
 
         {/* 流式气泡已在打字时不再叠加「思考中」（流式气泡恒为末位消息）；
             status 帧到达后替换为当前阶段文案（非流式分支过程反馈，提速批 2） */}
-        {streamNotice && <div role="status" className="copilot-typing">{streamNotice}</div>}
+        {streamNotice && (
+          <div role="alert" className="copilot-stream-notice">
+            <span>{streamNotice}</span>
+            <button
+              type="button"
+              className="copilot-stream-notice-close"
+              aria-label="关闭提示"
+              onClick={() => setStreamNotice("")}
+            >
+              <X size={13} strokeWidth={2} />
+            </button>
+          </div>
+        )}
         {sending && !messages[messages.length - 1]?.streaming && (
           <div role="status" className="copilot-typing">{statusText || "思考中…"}</div>
         )}
@@ -1756,7 +1764,8 @@ function CopilotPanel({
           className="copilot-new-msg-btn"
           onClick={scrollToBottom}
         >
-          ↓ 新消息
+          <ArrowDown size={12} strokeWidth={2} aria-hidden="true" />
+          新消息
         </button>
       )}
 

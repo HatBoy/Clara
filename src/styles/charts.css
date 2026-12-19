@@ -103,7 +103,7 @@
   pointer-events: none;
   transform: translate(-50%, -100%) translateY(-8px);
   z-index: 10;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--glass-rim), var(--shadow-pop);
   font-variant-numeric: tabular-nums;
 }
 
@@ -256,7 +256,7 @@
   pointer-events: none;
   transform: translate(-50%, -100%) translateY(-6px);
   z-index: 10;
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--glass-rim), var(--shadow-pop);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }

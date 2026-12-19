@@ -14,6 +14,8 @@
 /* 间距结构（2026-11-06 搜索批）：顶部三段 = 搜索框 / 导航 / 项目区。搜索框与
    导航贴近（14px），项目区用上边距补偿回原 26px 的视觉间隔 */
 .sidebar-top {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -21,6 +23,39 @@
 
 .sidebar-projects {
   margin-top: 12px;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.sidebar-projects:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.sidebar-projects::-webkit-scrollbar {
+  width: 4px;
+}
+
+.sidebar-projects::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.sidebar-projects::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.sidebar-projects:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.sidebar-projects::-webkit-scrollbar-thumb:hover {
+  background: var(--scrim);
 }
 
 /* 搜索入口按钮：搜索框形态（复刻项目输入框观感：玻璃底 + 边框 + 圆角），
@@ -30,7 +65,8 @@
   align-items: center;
   gap: 8px;
   width: 100%;
-  padding: 7px 10px;
+  height: 30px;
+  padding: 0 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-input);
@@ -51,13 +87,13 @@
 .sidebar-search-label {
   flex: 1;
   text-align: left;
-  font-size: 13px;
+  font-size: 12.5px;
 }
 
 .sidebar-search-kbd {
   padding: 1px 6px;
-  border: 1px solid var(--grid-line);
-  border-radius: 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
   font-size: 10px;
   letter-spacing: 0.5px;
   color: var(--text-muted);
@@ -76,13 +112,15 @@
   gap: 10px;
   width: 100%;
   padding: 8px 10px;
-  border: none;
+  border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 
 .sidebar-nav-item:hover:not(.active) {
@@ -91,7 +129,7 @@
 
 .sidebar-nav-item.active {
   background: var(--glass-card);
-  border: 1px solid var(--border);
+  border-color: var(--border);
 }
 
 .sidebar-nav-icon {
@@ -121,14 +159,10 @@
   color: var(--text-tertiary);
   font-size: 10.5px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
-/* 项目列表 */
-.sidebar-projects {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
+/* 项目列表（已合并至顶部滚动配置） */
 
 .sidebar-projects-header {
   display: flex;
@@ -192,6 +226,9 @@
   border: 1px solid transparent;
   border-radius: 7px;
   background: transparent;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
 }
 
 /* hover/active 沿用 nav-item 惯例 */
@@ -223,7 +260,6 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
-  transition: background 0.15s;
 }
 
 .sidebar-project-dot {
@@ -234,6 +270,10 @@
 }
 
 .sidebar-project-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-size: 13px;
   color: var(--text-tertiary);
 }
@@ -365,9 +405,10 @@
   outline: none;
 }
 
-/* 弹性留白 + 底部 */
+/* 弹性留白 + 底部（项目区已 flex:1 自滚，此处仅保留最小间隔防贴边） */
 .sidebar-spacer {
-  flex: 1;
+  height: 8px;
+  flex-shrink: 0;
 }
 
 /* 设置与记忆入口（button 化：打开悬浮设置页），hover 态对齐 nav-item 惯例 */
@@ -395,7 +436,7 @@
 }
 
 .sidebar-footer-label {
-  font-size: 13px;
+  font-size: 13.5px;
   color: var(--text-secondary);
 }
 

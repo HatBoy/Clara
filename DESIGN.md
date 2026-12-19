@@ -207,7 +207,7 @@ Clara 的界面是一张磨砂玻璃案头：应用底层是柔和的天光光�
 - 浅印主色：主操作是浅靛底 + 深靛字，实心靛只属于发送钮与开关轨道
 - 案头文具控件：细线框、8px 圆角、28–30px 紧凑高度；内部对齐与等宽数字保持仪器级严格
 - 像素等价：既有灰阶不合并近似色，亮色 token 值逐位不变
-- 5px 细滚动条、2px 靛描边焦点环、0.15s 统一过渡——三条全站惯例
+- 4px 细滚动条、2px 靛描边焦点环、0.15s 统一过渡——三条全站惯例
 
 ## Colors
 
@@ -385,7 +385,7 @@ Clara 的界面是一张磨砂玻璃案头：应用底层是柔和的天光光�
 ### Do:
 - **Do** 新增文字按钮与文本输入直接挂 tokens.css 全局族类名（`.copilot-prop-btn` / `.model-btn` / `.data-btn` / `.set-input` / `.mcp-input`…），不在组件 CSS 复制盒视觉。
 - **Do** 每个可交互元素补 `:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 2px }`；弹层选项内缩 −2px，纯文字链加 4px 圆角。
-- **Do** 每个新滚动容器照 5px 细条规格：透明轨道、thumb 默认隐藏、容器 hover 显 `--scrim-soft`、thumb hover `--scrim`、圆角 999；Firefox `scrollbar-width: thin` 兜底。
+- **Do** 每个新滚动容器照 4px 细条规格：透明轨道、thumb 默认隐藏、容器 hover 显 `--scrim-soft`、thumb hover `--scrim`、圆角 999；Firefox `scrollbar-width: thin` 兜底。
 - **Do** Enter 提交与 Esc 关闭处理器首行加 `if (e.nativeEvent.isComposing) return;`，document / window 级监听同样要加。
 - **Do** 悬停与状态过渡统一 0.15s（`background` / `color` / `border-color` / `transform` / `opacity`）；入场用 160ms ease-out 上升 6px。
 - **Do** 颜色、阴影、玻璃 fill、模糊一律走 token；亮暗两套同时在 `tokens.css` 给出。

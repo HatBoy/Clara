@@ -77,6 +77,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   border: none;
+  border-bottom: 1px solid transparent;
   background: transparent;
   font-family: inherit;
   font-size: 12.5px;
@@ -113,15 +114,21 @@
 }
 
 .subtask-del {
+  width: 22px;
+  height: 22px;
   border: none;
+  border-radius: 6px;
   background: transparent;
-  padding: 2px;
+  padding: 0;
   cursor: pointer;
   color: var(--text-muted);
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
   opacity: 0;
   transition:
+    background 0.15s,
     color 0.15s,
     opacity 0.15s;
 }
@@ -137,6 +144,7 @@
 }
 
 .subtask-del:hover {
+  background: var(--grid-line);
   color: var(--danger);
 }
 

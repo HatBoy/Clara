@@ -30,7 +30,7 @@
 
 .reminder-toast {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 12px;
   min-width: 300px;
   max-width: 380px;
@@ -38,7 +38,7 @@
   border: 1.5px solid var(--border);
   border-radius: 12px;
   background: var(--surface);
-  box-shadow: var(--shadow-float);
+  box-shadow: var(--glass-rim), var(--shadow-float);
   pointer-events: auto;
   /* 入场动画延迟 0.3s + backwards 填充：透明窗 hide→show 时 WebView2 唤醒与首帧
      合成要数百 ms，立即播放会在像素未上屏期间跑完（竞态：唤醒快偶见、慢则只见
@@ -83,6 +83,7 @@
   justify-content: center;
   width: 32px;
   height: 32px;
+  margin-top: 1px;
   flex-shrink: 0;
   border-radius: 8px;
   background: var(--accent-softer);
@@ -108,6 +109,8 @@
 
 .reminder-toast-meta {
   font-size: 12px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
   color: var(--text-muted);
 }
 
@@ -137,10 +140,30 @@
     color 0.15s;
 }
 
-.reminder-toast-act:hover {
+.reminder-toast-act:hover:not(:disabled) {
   background: var(--accent-softer);
   border-color: var(--accent-border);
   color: var(--accent-deep);
+}
+
+.reminder-toast-act:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.reminder-toast-act.primary {
+  border-color: transparent;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-weight: 500;
+}
+
+.reminder-toast-act.primary:hover:not(:disabled) {
+  background: var(--accent-border);
+}
+
+.reminder-toast-act:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .reminder-toast-close {
@@ -149,6 +172,7 @@
   justify-content: center;
   width: 22px;
   height: 22px;
+  margin-top: 1px;
   flex-shrink: 0;
   border: none;
   border-radius: 6px;
@@ -171,4 +195,11 @@
 .reminder-toast-close:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reminder-toast,
+  .reminder-toast.leaving {
+    animation: none;
+  }
 }

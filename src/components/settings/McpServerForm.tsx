@@ -466,10 +466,7 @@ export function McpServerForm({
                   value={command}
                   maxLength={200}
                   placeholder="如：npx / uvx / python"
-                  onChange={(e) => {
-                    setCommand(e.target.value);
-                    setEnvRows(rowsFrom(null));
-                  }}
+                  onChange={(e) => setCommand(e.target.value)}
                 />
                 <span className="mcp-field-hint">
                   本地命令型服务（npm 包用 npx 按需运行，Python 包用 uvx）
@@ -483,10 +480,7 @@ export function McpServerForm({
                   placeholder={
                     "每行一个参数，如：\n-y\n@modelcontextprotocol/server-filesystem\nD:/Docs"
                   }
-                  onChange={(e) => {
-                    setArgsText(e.target.value);
-                    setEnvRows(rowsFrom(null));
-                  }}
+                  onChange={(e) => setArgsText(e.target.value)}
                 />
                 <span className="mcp-field-hint">
                   每行一个参数（无需引号），空行忽略
@@ -525,10 +519,7 @@ export function McpServerForm({
                   value={url}
                   maxLength={500}
                   placeholder="https://example.com/mcp"
-                  onChange={(e) => {
-                    setUrl(e.target.value);
-                    setHeaderRows(rowsFrom(null));
-                  }}
+                  onChange={(e) => setUrl(e.target.value)}
                 />
                 <span className="mcp-field-hint">
                   MCP 端点完整地址（Streamable HTTP 或 SSE）

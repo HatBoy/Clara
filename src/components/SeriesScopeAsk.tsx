@@ -24,14 +24,19 @@ export default function SeriesScopeAsk({
   onCancel: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
+  const primaryBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    primaryBtnRef.current?.focus();
     const onDown = (e: PointerEvent) => {
       if (ref.current?.contains(e.target as Node)) return;
       onCancel();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing) onCancel(); // IME 组合态 Esc 是清拼音
+      if (e.key === "Escape" && !e.isComposing) { // IME 组合态 Esc 是清拼音
+        e.stopPropagation();
+        onCancel();
+      }
     };
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);
@@ -56,7 +61,12 @@ export default function SeriesScopeAsk({
       aria-label={title}
     >
       <p className="series-scope-title">{title}</p>
-      <button type="button" className="series-scope-btn primary" onClick={() => onPick("this")}>
+      <button
+        ref={primaryBtnRef}
+        type="button"
+        className="series-scope-btn primary"
+        onClick={() => onPick("this")}
+      >
         仅本次
       </button>
       <button type="button" className="series-scope-btn" onClick={() => onPick("following")}>

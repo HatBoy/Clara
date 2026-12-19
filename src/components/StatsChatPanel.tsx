@@ -514,39 +514,32 @@ function StatsChatPanel({
                     msg.content
                   )}
                   {msg.stopped && <span className="chat-stopped-tag">（已停止）</span>}
+                  {msg.role === "assistant" && !msg.error && !isLastStreaming && msg.content && msg.content !== WELCOME && (
+                    <button
+                      type="button"
+                      className={`chat-copy-fab${copiedIdx === i ? " copied" : ""}`}
+                      onClick={() => copyMessage(i, msg.content)}
+                      aria-label={copiedIdx === i ? "已复制" : "复制回复"}
+                      title={copiedIdx === i ? "已复制" : "复制"}
+                    >
+                      {copiedIdx === i ? (
+                        <Check size={12} strokeWidth={2.2} />
+                      ) : (
+                        <Copy size={12} strokeWidth={2} />
+                      )}
+                    </button>
+                  )}
                 </div>
-                {msg.role === "assistant" && !isLastStreaming && msg.content && msg.content !== WELCOME && (
+                {msg.role === "assistant" && msg.error && !isLastStreaming && !isStreaming && (
                   <div className="chat-msg-actions">
-                    {!msg.error && (
-                      <button
-                        type="button"
-                        className={`chat-msg-action-btn${copiedIdx === i ? " copied" : ""}`}
-                        onClick={() => copyMessage(i, msg.content)}
-                        aria-label="复制回复"
-                      >
-                        {copiedIdx === i ? (
-                          <>
-                            <Check size={12} strokeWidth={2} />
-                            已复制
-                          </>
-                        ) : (
-                          <>
-                            <Copy size={12} strokeWidth={2} />
-                            复制
-                          </>
-                        )}
-                      </button>
-                    )}
-                    {msg.error && !isStreaming && (
-                      <button
-                        type="button"
-                        className="chat-msg-action-btn retry"
-                        onClick={() => retryFromError(i)}
-                      >
-                        <RotateCcw size={12} strokeWidth={2} />
-                        重试
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="chat-msg-action-btn retry"
+                      onClick={() => retryFromError(i)}
+                    >
+                      <RotateCcw size={12} strokeWidth={2} />
+                      重试
+                    </button>
                   </div>
                 )}
               </div>

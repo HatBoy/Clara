@@ -563,7 +563,12 @@ function InboxPanel({
           <div
             className="inbox-title-icon"
             style={
-              mode === "project" ? { background: project?.color } : undefined
+              mode === "project" && project?.color
+                ? {
+                    background: `color-mix(in srgb, ${project.color} 16%, transparent)`,
+                    color: project.color,
+                  }
+                : undefined
             }
           >
             {mode === "project" ? (
@@ -1031,6 +1036,7 @@ function InboxPanel({
                     ) : (
                       <p
                         className="inbox-todo-title"
+                        title="双击编辑标题"
                         onDoubleClick={() => {
                           // 重置守卫，防上次残留误吞本次编辑的失焦保存
                           skipTitleBlur.current = false;

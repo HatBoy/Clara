@@ -29,6 +29,7 @@
   background: var(--glass-card);
   box-shadow: var(--glass-rim);
   padding: 14px 16px;
+  transition: border-color 0.15s;
 }
 
 /* hover 高亮 = 设计图"选中高亮态"的落法（可连接意向，惯例同 .model-card:hover） */
@@ -54,13 +55,16 @@
    普通数据源"配置"+"断开"，内置 MCP 为"配置"+"关闭/启用"（不可断开删除） */
 .data-row-actions {
   display: flex;
-  gap: 8px;
+  gap: 6px;
   width: 100%;
   margin-top: auto;
 }
 
 .data-row-actions .data-btn {
   flex: 1;
+  min-width: 0;
+  padding: 0 6px;
+  font-size: 12px;
   white-space: nowrap; /* 2026-10-16 定高配套：四钮窄卡下文字换行会撑高按钮行 */
 }
 
@@ -146,6 +150,10 @@
   background: rgba(59, 130, 246, 0.12);
 }
 
+html[data-theme="dark"] .data-pill.blue {
+  color: var(--chart-1);
+}
+
 /* MCP 通道：紫（accent 族 token 亮暗两套自动适配） */
 .data-pill.purple {
   color: var(--accent-deep);
@@ -156,6 +164,10 @@
 .data-pill.green {
   color: #16a34a;
   background: rgba(22, 163, 74, 0.12);
+}
+
+html[data-theme="dark"] .data-pill.green {
+  color: var(--green);
 }
 
 /* 精选卡单个全宽按钮收底（钉底同 .data-row-actions；子选择器防命中已连接
@@ -173,7 +185,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  margin-left: 6px;
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 11px;
@@ -207,7 +218,11 @@ button.data-key-badge.trust {
 }
 
 button.data-key-badge.trust:hover:not(:disabled) {
-  filter: brightness(1.15);
+  filter: brightness(0.94);
+}
+
+html[data-theme="dark"] button.data-key-badge.trust:hover:not(:disabled) {
+  filter: brightness(1.12);
 }
 
 button.data-key-badge.trust:focus-visible {
@@ -261,7 +276,19 @@ button.data-key-badge.trust:disabled {
   border: 1.5px solid var(--border);
   border-radius: 12px;
   background: var(--glass-panel);
-  box-shadow: var(--shadow-modal);
+  box-shadow: var(--glass-rim), var(--shadow-modal);
+  animation: data-modal-in 160ms ease-out;
+}
+
+@keyframes data-modal-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .data-modal::before {

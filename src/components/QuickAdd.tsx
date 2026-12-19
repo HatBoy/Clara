@@ -294,6 +294,10 @@ export default function QuickAdd({
         <input
           ref={inputRef}
           className="quick-add-input"
+          role="combobox"
+          aria-expanded={popupOpen}
+          aria-autocomplete="list"
+          aria-label="快捷录入日程或待办"
           value={text}
           placeholder="添加日程，或输入指令（#项目 ~耗时 @时间 !高/中/低，如：看书 #阅读 ~1h @明天9:00 !高）..."
           spellCheck={false}
@@ -302,8 +306,20 @@ export default function QuickAdd({
           onChange={(e) => {
             setText(e.target.value);
             setCaret(e.target.selectionStart ?? e.target.value.length);
+            requestAnimationFrame(() => {
+              if (mirrorRef.current && inputRef.current) {
+                mirrorRef.current.scrollLeft = inputRef.current.scrollLeft;
+              }
+            });
           }}
-          onSelect={(e) => setCaret(e.currentTarget.selectionStart ?? 0)}
+          onSelect={(e) => {
+            setCaret(e.currentTarget.selectionStart ?? 0);
+            requestAnimationFrame(() => {
+              if (mirrorRef.current && inputRef.current) {
+                mirrorRef.current.scrollLeft = inputRef.current.scrollLeft;
+              }
+            });
+          }}
           onKeyDown={onKeyDown}
           onScroll={() => {
             if (mirrorRef.current && inputRef.current) {
@@ -312,11 +328,18 @@ export default function QuickAdd({
           }}
         />
         {popupOpen && (
-          <div className="quick-add-pop">
+          <div className="quick-add-pop" role="listbox">
             {options.map((o, idx) => (
               <button
                 key={o.label}
                 type="button"
+                role="option"
+                aria-selected={idx === activeHi}
+                ref={
+                  idx === activeHi
+                    ? (el) => el?.scrollIntoView({ block: "nearest" })
+                    : undefined
+                }
                 className={`quick-add-option${idx === activeHi ? " active" : ""}`}
                 // 阻止按下先触发 input blur 关面板，click 仍可选中
                 onMouseDown={(e) => e.preventDefault()}

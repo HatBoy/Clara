@@ -35,6 +35,7 @@ export default function HealthRadar({ dimensions, labels, total, size = 224 }: H
     if (!ctx) return;
 
     const accent = chartRgb("--accent", [99, 102, 241]);
+    const accentDeep = chartVar("--accent-deep", "#4f46e5");
     const labelColor = chartVar("--text-secondary", "#6b7280");
     const gridColor = chartVar("--border", "#e5e7eb");
 
@@ -48,9 +49,9 @@ export default function HealthRadar({ dimensions, labels, total, size = 224 }: H
 
     const centerX = size / 2;
     const centerY = size / 2;
-    // 放大有效半径并提亮网格，避免小图四周大面积留白
-    const radius = size * 0.34;
-    const labelRadius = Math.min(radius + 20, size / 2 - 22);
+    // 微收半径给左右 4 字轴标签留足安全距
+    const radius = size * 0.31;
+    const labelRadius = Math.min(radius + 20, size / 2 - 26);
 
     const values = [
       dimensions.digest,
@@ -121,6 +122,13 @@ export default function HealthRadar({ dimensions, labels, total, size = 224 }: H
       ctx.fill();
     });
 
+    // 中心综合分（DESIGN.md 规范：26px/700 --accent-deep）
+    ctx.fillStyle = accentDeep;
+    ctx.font = chartFont(26, 700);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(String(Math.round(total)), centerX, centerY);
+
     // 轴标签（径向外扩，半径已钳制不越画布）
     ctx.fillStyle = labelColor;
     ctx.font = chartFont(11, 500);
@@ -132,7 +140,7 @@ export default function HealthRadar({ dimensions, labels, total, size = 224 }: H
       const y = centerY + labelRadius * Math.sin(angle);
       ctx.fillText(text, x, y);
     });
-  }, [dimensions, labels, size, themeVersion]);
+  }, [dimensions, labels, size, themeVersion, total]);
 
   const dimRows = [
     { key: "digest", label: labels.digest, value: dimensions.digest },

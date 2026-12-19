@@ -4,7 +4,7 @@
 // 3. TaskAttrRow：耗时 4 档 + 优先级三圆点（Grid 1fr 1fr，含 aria-pressed 与 title）
 // 4. RecurrenceControl：重复药丸（aria-expanded）+ 整行展开面板（外点与 Esc 收起）
 // 样式全部沿用 InboxPanel.css 单源类族（.inbox-todo-* / .inbox-pill-group）。
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { ChevronDown, Flag, Repeat, Timer } from "lucide-react";
 import {
   NOTE_MAX_LEN,
@@ -61,6 +61,10 @@ export function TaskNoteInput({
   autoFocus?: boolean;
   placeholder?: string;
 }) {
+  const ref = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    fitNoteHeight(ref.current);
+  }, [value]);
   return (
     <div className="inbox-todo-note-wrap">
       <textarea
@@ -70,7 +74,7 @@ export function TaskNoteInput({
         maxLength={NOTE_MAX_LEN}
         autoFocus={autoFocus}
         rows={2}
-        ref={fitNoteHeight}
+        ref={ref}
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         onInput={(e) => fitNoteHeight(e.currentTarget)}

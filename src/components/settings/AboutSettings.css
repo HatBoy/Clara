@@ -48,6 +48,16 @@
   gap: 8px;
 }
 
+.about-update-newer .about-link {
+  font-size: inherit;
+}
+
+.about-link-ext {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
 /* 开源地址：纯文字链接（无边框方框）——accent 色 + 悬停下划线；URL 长串 nowrap 省略 */
 .about-link {
   max-width: 300px;

@@ -1783,70 +1783,77 @@ function App() {
 
   return (
     <div className="app">
-      {/* 首拉反馈：新装机后台同步中（数据到达经 SSE reloadTasks 自然接管） */}
-      {undoReceipt && (
-        <div className="sync-boot-hint" role="status">
-          {undoReceipt}
-        </div>
-      )}
-      {writeError && (
-        <div className="sync-boot-hint error" role="alert">
-          {writeError}{" "}
-          <button type="button" onClick={() => setWriteError(null)}>
-            关闭
-          </button>
-        </div>
-      )}
-      {decisionError && !bulkDraft && (
-        <div className="sync-boot-hint" role="alert">
-          {decisionError}{" "}
-          <button onClick={() => setDecisionError("")}>关闭</button>
-        </div>
-      )}
-      {restoreSyncPending && (
-        <div className="sync-boot-hint restore-choice" role="alert">
-          <span>已从备份恢复本地数据，同步已暂停以防云端覆盖：</span>
-          <div className="sync-boot-actions">
-            <button
-              type="button"
-              className="copilot-prop-btn primary"
-              disabled={restoreSyncBusy}
-              onClick={() => handleResolveRestore("push_local")}
-            >
-              以恢复为准推云端
-            </button>
-            <button
-              type="button"
-              className="copilot-prop-btn secondary"
-              disabled={restoreSyncBusy}
-              onClick={() => handleResolveRestore("merge")}
-            >
-              与云端合并
-            </button>
-            <button
-              type="button"
-              className="copilot-prop-btn ghost"
-              disabled={restoreSyncBusy}
-              onClick={() => {
-                void resolveRestoreSync("dismiss").finally(() =>
-                  setRestoreSyncPending(false),
-                );
-              }}
-            >
-              稍后
-            </button>
-          </div>
-        </div>
-      )}
-      {syncBootHint && (
-        <div className="sync-boot-hint">正在从云端同步数据，稍候…</div>
-      )}
-      {bootError && (
-        <div className="sync-boot-hint error">
-          无法加载数据：{bootError}
-          <button type="button" className="sync-boot-retry" onClick={retryBoot}>
-            重试
-          </button>
+      {/* 首拉反馈：新装机后台同步中（数据到达经 SSE reloadTasks 自然接管）；
+          统一顶部堆叠栈包裹，避免多条状态并存时互相重叠 */}
+      {(undoReceipt || writeError || (decisionError && !bulkDraft) || restoreSyncPending || syncBootHint || bootError) && (
+        <div className="sync-boot-stack">
+          {undoReceipt && (
+            <div className="sync-boot-hint" role="status">
+              {undoReceipt}
+            </div>
+          )}
+          {writeError && (
+            <div className="sync-boot-hint error" role="alert">
+              {writeError}{" "}
+              <button type="button" onClick={() => setWriteError(null)}>
+                关闭
+              </button>
+            </div>
+          )}
+          {decisionError && !bulkDraft && (
+            <div className="sync-boot-hint" role="alert">
+              {decisionError}{" "}
+              <button type="button" onClick={() => setDecisionError("")}>
+                关闭
+              </button>
+            </div>
+          )}
+          {restoreSyncPending && (
+            <div className="sync-boot-hint restore-choice" role="alert">
+              <span>已从备份恢复本地数据，同步已暂停以防云端覆盖：</span>
+              <div className="sync-boot-actions">
+                <button
+                  type="button"
+                  className="copilot-prop-btn primary"
+                  disabled={restoreSyncBusy}
+                  onClick={() => handleResolveRestore("push_local")}
+                >
+                  以恢复为准推云端
+                </button>
+                <button
+                  type="button"
+                  className="copilot-prop-btn secondary"
+                  disabled={restoreSyncBusy}
+                  onClick={() => handleResolveRestore("merge")}
+                >
+                  与云端合并
+                </button>
+                <button
+                  type="button"
+                  className="copilot-prop-btn ghost"
+                  disabled={restoreSyncBusy}
+                  onClick={() => {
+                    void resolveRestoreSync("dismiss").finally(() =>
+                      setRestoreSyncPending(false),
+                    );
+                  }}
+                >
+                  稍后
+                </button>
+              </div>
+            </div>
+          )}
+          {syncBootHint && (
+            <div className="sync-boot-hint">正在从云端同步数据，稍候…</div>
+          )}
+          {bootError && (
+            <div className="sync-boot-hint error">
+              无法加载数据：{bootError}
+              <button type="button" className="sync-boot-retry" onClick={retryBoot}>
+                重试
+              </button>
+            </div>
+          )}
         </div>
       )}
       <Sidebar

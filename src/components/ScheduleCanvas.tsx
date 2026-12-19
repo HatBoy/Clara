@@ -1250,7 +1250,7 @@ function ScheduleCanvas({
     setMoreMenuOpen(false);
     setSplitError(null);
   }, [detail?.id, detail?.offset]);
-  // 浮层内子菜单（项目下拉 / 底栏更多）点外即收（F21）
+  // 浮层内子菜单（项目下拉 / 底栏更多）点外即收 + capture Esc 分层关闭（F21）
   useEffect(() => {
     if (!projectMenuOpen && !moreMenuOpen) return;
     const onDown = (e: PointerEvent) => {
@@ -1270,8 +1270,19 @@ function ScheduleCanvas({
         setMoreMenuOpen(false);
       }
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.stopPropagation();
+        setProjectMenuOpen(false);
+        setMoreMenuOpen(false);
+      }
+    };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
   }, [projectMenuOpen, moreMenuOpen]);
   useEffect(() => {
     return () => minutesAbortRef.current?.abort();
@@ -3907,22 +3918,23 @@ function ScheduleCanvas({
                     className="inbox-pill-icon"
                     aria-label="耗时"
                   />
-                  {DURATION_PRESETS.map((p) => (
-                    <button
-                      key={p.minutes}
-                      type="button"
-                      className={`inbox-todo-duration${
-                        detailTask.end !== undefined &&
-                        Math.round((detailTask.end - detailTask.start) * 60) ===
-                          p.minutes
-                          ? " on"
-                          : ""
-                      }`}
-                      onClick={(e) => applyDetailDuration(p.minutes, e)}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
+                  {DURATION_PRESETS.map((p) => {
+                    const active =
+                      detailTask.end !== undefined &&
+                      Math.round((detailTask.end - detailTask.start) * 60) ===
+                        p.minutes;
+                    return (
+                      <button
+                        key={p.minutes}
+                        type="button"
+                        aria-pressed={active}
+                        className={`inbox-todo-duration${active ? " on" : ""}`}
+                        onClick={(e) => applyDetailDuration(p.minutes, e)}
+                      >
+                        {p.label}
+                      </button>
+                    );
+                  })}
                 </div>
               )}
               <div className="inbox-pill-group">
@@ -3936,6 +3948,7 @@ function ScheduleCanvas({
                   <button
                     key={pl}
                     type="button"
+                    aria-pressed={detailTask.priority === pl}
                     style={{ color: PRIORITY_COLORS[pl] }}
                     className={`inbox-todo-prio-item${detailTask.priority === pl ? " on" : ""}`}
                     aria-label={{ high: "高", medium: "中", low: "低" }[pl]}

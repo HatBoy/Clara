@@ -26,7 +26,7 @@ export default function EmptyState({
       role="status"
       aria-live="polite"
     >
-      {icon && <span className="empty-state-icon">{icon}</span>}
+      {icon && <span className="empty-state-icon" aria-hidden="true">{icon}</span>}
       <span className="empty-state-title">{title}</span>
       {description && <span className="empty-state-desc">{description}</span>}
       {(action || secondaryAction) && (

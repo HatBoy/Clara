@@ -55,6 +55,7 @@
 .energy-chip.up {
   color: var(--green);
   background: rgba(34, 197, 94, 0.12);
+  border: 1px solid transparent;
 }
 
 .energy-chip.down {
@@ -117,6 +118,7 @@
 .energy-axis {
   fill: var(--text-muted);
   font-size: 10px;
+  font-variant-numeric: tabular-nums;
 }
 
 .energy-baseline {

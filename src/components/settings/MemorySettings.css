@@ -272,25 +272,25 @@
   border: 1px solid var(--lunch-border);
 }
 
-/* 冲突确认条（保存被预检拦截，等用户二选一） */
+/* 冲突确认条（保存被预检拦截，等用户二选一——提醒但不决断用琥珀族） */
 .mem-conflict {
   display: flex;
   flex-direction: column;
   gap: 8px;
   padding: 10px 16px;
-  border-top: 1px solid var(--grid-line);
-  background: var(--danger-softer);
+  border-top: 1px solid var(--warn-border);
+  background: var(--warn-tint);
 }
 
 .mem-conflict.inline {
   margin-top: 2px;
-  border: 1px solid var(--danger);
+  border: 1px solid var(--warn-border);
   border-radius: 8px;
 }
 
 .mem-conflict-text {
   font-size: 12px;
-  color: var(--danger-deep);
+  color: var(--orange);
   line-height: 1.5;
 }
 

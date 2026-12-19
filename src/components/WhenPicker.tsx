@@ -15,7 +15,7 @@
 // （value/onChange，展开时装载当前执行时刻，点时/分写草稿、改期钮提交——与
 // 单次卡改期钮同为确认语义）。
 import { useEffect, useRef, useState } from "react";
-import { Calendar, ChevronDown, Clock } from "lucide-react";
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 
 // 月历矩阵：指定年月 → 42 格，首格回退到该月 1 号所在周的周一——与月视图
 // (getDay()+6)%7 同口径，周一首列
@@ -57,8 +57,14 @@ export function WhenTimeColumns({
   const hourColRef = useRef<HTMLDivElement>(null);
   const minColRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (hourColRef.current) hourColRef.current.scrollTop = (hour ? Number(hour) : 9) * 28;
-    if (minColRef.current) minColRef.current.scrollTop = (minute ? Number(minute) : 0) * 28;
+    if (hourColRef.current) {
+      const h = hour ? Number(hour) : 9;
+      hourColRef.current.scrollTop = Math.max(0, (h - 2) * 28);
+    }
+    if (minColRef.current) {
+      const m = minute ? Number(minute) : 0;
+      minColRef.current.scrollTop = Math.max(0, (m - 2) * 28);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   return (
@@ -202,13 +208,13 @@ export default function WhenPicker({
         <div className="inbox-todo-when-panel">
           <div className="inbox-todo-when-nav">
             <button type="button" aria-label="上个月" onClick={() => shiftWhenView(-1)}>
-              ‹
+              <ChevronLeft size={14} strokeWidth={2} />
             </button>
             <span>
               {whenView.y}年{whenView.m + 1}月
             </span>
             <button type="button" aria-label="下个月" onClick={() => shiftWhenView(1)}>
-              ›
+              <ChevronRight size={14} strokeWidth={2} />
             </button>
           </div>
           <div className="inbox-todo-when-grid">
@@ -241,7 +247,7 @@ export default function WhenPicker({
           <div className="inbox-todo-when-time">
             <span>时间</span>
             <span className="inbox-todo-when-time-val">{whenTime || "--:--"}</span>
-            <button type="button" onClick={() => onChange("")}>
+            <button type="button" disabled={!value} onClick={() => onChange("")}>
               清除
             </button>
           </div>

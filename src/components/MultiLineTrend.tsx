@@ -147,6 +147,8 @@ export default function MultiLineTrend({ data, minHeight = 200 }: MultiLineTrend
     for (const s of series) {
       ctx.strokeStyle = s.color;
       ctx.lineWidth = 1.75;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
       ctx.setLineDash(s.dash ?? []);
       ctx.beginPath();
       data.forEach((d, i) => {
@@ -161,7 +163,7 @@ export default function MultiLineTrend({ data, minHeight = 200 }: MultiLineTrend
         ctx.fillStyle = s.color;
         data.forEach((d, i) => {
           ctx.beginPath();
-          ctx.arc(xOf(i), s.toY(d[s.key]), 2.5, 0, Math.PI * 2);
+          ctx.arc(xOf(i), s.toY(d[s.key]), hover?.idx === i ? 4 : 2.5, 0, Math.PI * 2);
           ctx.fill();
         });
       } else if (hover && data[hover.idx]) {
@@ -173,11 +175,11 @@ export default function MultiLineTrend({ data, minHeight = 200 }: MultiLineTrend
       }
     }
 
-    // 日期标签（首/中/末）
+    // 日期标签（首/中/末，去重防单点重叠）
     ctx.fillStyle = axisColor;
     ctx.textAlign = "center";
     ctx.textBaseline = "top";
-    for (const i of [0, Math.floor(data.length / 2), data.length - 1]) {
+    for (const i of new Set([0, Math.floor(data.length / 2), data.length - 1])) {
       if (i < data.length) ctx.fillText(data[i].date.slice(5), xOf(i), height - PADDING.bottom + 6);
     }
   }, [data, width, height, hover, themeVersion]);

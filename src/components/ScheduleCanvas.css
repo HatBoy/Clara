@@ -221,12 +221,14 @@
   background: transparent;
   font-family: inherit;
   font-size: 12.5px;
+  font-weight: 500;
   color: var(--text-secondary);
   cursor: pointer;
   transition:
     background 0.15s,
     border-color 0.15s,
-    color 0.15s;
+    color 0.15s,
+    box-shadow 0.15s;
 }
 
 /* 非 active 段悬停微底（票 14 补——原零悬停反馈），同翻页钮语言 */
@@ -237,6 +239,7 @@
 .schedule-segment.active {
   background: var(--glass-card);
   border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
   font-weight: 600;
   color: var(--text-active);
 }
@@ -329,14 +332,14 @@
   background: var(--grid-line);
 }
 
-/* AI 总闸关闭态：图标灰化不可用观感（点击仍走 onExpandCopilot——面板展示引导卡） */
+/* AI 总闸关闭态：图标灰化观感（点击仍可展开面板查看引导卡） */
 .schedule-expand-btn.disabled {
   color: var(--text-muted);
-  cursor: not-allowed;
+  cursor: pointer;
 }
 
 .schedule-expand-btn.disabled:hover {
-  background: transparent;
+  background: var(--grid-line);
 }
 
 /* 助手未读徽标（2026-11-04 通知分轨）：AI 产物收件箱轨的入口计数角标——
@@ -361,6 +364,7 @@
   font-size: 9.5px;
   font-weight: 600;
   line-height: 1;
+  font-variant-numeric: tabular-nums;
   pointer-events: none; /* 徽标不抢点击 */
 }
 
@@ -389,7 +393,7 @@
   align-items: center;
   gap: 4px;
   padding: 3px 8px;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--glass-track);
   color: var(--text-muted);
   font-size: 10.5px;
@@ -886,6 +890,13 @@
   background: var(--border);
   opacity: 0;
   transform: translateX(-50%);
+  transition:
+    opacity 0.15s,
+    background 0.15s;
+}
+
+.timeline-event-resize:hover::after {
+  background: var(--handle-idle);
 }
 
 /* 短日程卡紧凑单行档（F11：<=30m 含 15m 破冰块，防 padding 溢出与色条消失） */
@@ -893,7 +904,7 @@
   flex-direction: row;
   align-items: center;
   gap: 6px;
-  padding: 2px 8px;
+  padding: 2px 8px 2px 10px;
   border-radius: 7px;
   overflow: hidden;
 }
@@ -932,6 +943,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 6px;
 }
 
 .timeline-event-title {
@@ -1050,9 +1062,9 @@
   font-weight: 600;
   color: var(--danger);
   font-variant-numeric: tabular-nums;
-  background: var(--glass-canvas);
+  background: var(--bg-app);
   border-radius: 3px;
-  padding-right: 2px;
+  padding: 0 2px;
   z-index: 4;
 }
 
@@ -1268,6 +1280,12 @@
   overflow: hidden;
   min-width: 0;
   border-top: 1px solid var(--grid-line);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.month-cell:hover {
+  background: color-mix(in srgb, var(--grid-line) 55%, transparent);
 }
 
 .month-cell:not(:nth-child(7n + 1)) {
@@ -1390,7 +1408,7 @@
 /* 月格内紧凑卡密度适配：同一卡盒，仅上下文改单行居中 + 缩内距/圆角（不改 .timeline-event.card 自身规则）；
    毛玻璃改版性能闸门：22px 高小卡关 backdrop-filter（blur 在此尺寸无意义、月视图卡数最多伤性能），
    换更高不透明度 compact 档保小字锐度、去 rim（22px 高 6px 圆角小卡高光无意义） */
-.month-cell .timeline-event.card {
+.month-cell .timeline-event.card:not(.dragging) {
   flex-direction: row;
   align-items: center;
   padding: 0 5px 0 8px; /* 左侧留出 4px 优先级色条 */
@@ -1398,6 +1416,14 @@
   backdrop-filter: none;
   background: var(--glass-card-compact);
   box-shadow: none;
+}
+
+.month-cell .timeline-event.card.dragging {
+  flex-direction: row;
+  align-items: center;
+  padding: 0 5px 0 8px;
+  border-radius: 6px;
+  background: var(--glass-card-compact);
 }
 
 /* 紧凑卡色条内缩（原上下 10px 在 22px 高卡上只剩 2px） */
@@ -1460,6 +1486,7 @@
   background: var(--glass-pop);
   box-shadow: var(--glass-rim), var(--shadow-float);
   isolation: isolate; /* fixed+z-index 已建层，冗余保险：确保 ::before 不沉出本体 */
+  animation: confirm-pop-in 0.12s ease;
 }
 
 @supports not selector(::-webkit-scrollbar) {
@@ -1546,9 +1573,10 @@
 }
 
 .schedule-detail-title {
-  margin: 0 0 0 -4px;
-  padding: 2px 58px 2px 4px;
-  border-radius: 6px;
+  margin: 0 0 0 -7px;
+  padding: 2px 58px 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
   font-size: 14.5px;
   font-weight: 600;
   line-height: 1.5;
@@ -1566,10 +1594,10 @@
   outline-offset: 2px;
 }
 
-/* 内联标题编辑：复刻标题字号字重避免切换跳版（口径同 .inbox-todo-title-input） */
+/* 内联标题编辑：复刻标题字号字重与边框盒避免切换跳版（口径同 .inbox-todo-title-input） */
 .schedule-detail-title-input {
-  width: 100%;
-  margin: 0;
+  width: calc(100% + 7px);
+  margin: 0 0 0 -7px;
   padding: 2px 58px 2px 6px; /* 右侧给顶栏两钮让位（口径同 .schedule-detail-title） */
   border: 1px solid var(--accent-border);
   border-radius: 7px;
@@ -1616,7 +1644,7 @@
 .schedule-detail-note {
   width: 100%;
   margin-top: 10px;
-  padding: 8px 10px;
+  padding: 8px 10px 22px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-input);
@@ -1708,7 +1736,7 @@
   width: 100%;
   min-height: 72px;
   max-height: 180px;
-  padding: 8px 10px;
+  padding: 8px 10px 22px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-input);
@@ -1877,9 +1905,10 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  padding: 4px 10px;
+  height: 26px;
+  padding: 0 8px;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   font-family: inherit;
   font-size: 12.5px;
@@ -1907,7 +1936,7 @@
   height: 28px; /* 与右侧 WhenPicker 药丸等高对齐 */
   padding: 0 8px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 8px;
   background: transparent;
   font-family: inherit;
   font-size: 12.5px;
@@ -1929,6 +1958,8 @@
 }
 
 .schedule-detail-repeat-bar-label {
+  display: inline-flex;
+  align-items: center;
   color: var(--text-muted);
 }
 
@@ -2270,6 +2301,7 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: var(--shadow-pop), var(--glass-rim);
+  animation: confirm-pop-in 0.12s ease;
 }
 
 .series-scope-title {
@@ -2281,7 +2313,8 @@
 
 .series-scope-btn {
   width: 100%;
-  padding: 7px 10px;
+  height: 30px;
+  padding: 0 10px;
   font-family: inherit;
   font-size: 12.5px;
   color: var(--text-primary);
@@ -2290,6 +2323,7 @@
   border-radius: 8px;
   cursor: pointer;
   transition:
+    background 0.15s,
     border-color 0.15s,
     color 0.15s;
 }
@@ -2299,12 +2333,12 @@
 }
 
 .series-scope-btn:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
 }
 
 .series-scope-btn.primary {
-  border-color: var(--accent-border);
+  border-color: transparent;
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
@@ -2623,7 +2657,7 @@
   height: 18px;
   padding: 0 6px;
   border: none;
-  border-radius: 5px;
+  border-radius: 6px;
   background: var(--glass-track);
   color: var(--text-secondary);
   font-family: inherit;
@@ -2755,7 +2789,7 @@ html[data-theme="dark"] .schedule-energy-rail.low {
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 12px;
+  padding: 6px 12px;
   border: 1px solid var(--orange);
   border-radius: 10px;
   background: var(--glass-card);
@@ -2763,6 +2797,12 @@ html[data-theme="dark"] .schedule-energy-rail.low {
   box-shadow: var(--glass-rim), var(--shadow-pop);
   font-size: 12.5px;
   color: var(--text-primary);
+}
+
+.focus-breaker-bar .empty-state-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
 }
 
 .focus-breaker-close:focus-visible,

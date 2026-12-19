@@ -356,11 +356,11 @@ html[data-theme="dark"] body {
   background: var(--danger-softer);
 }
 
-/* —— 实底危险确认（不可逆删除 / 清空）：朱批实底高对比白字 —— */
+/* —— 实底危险确认（不可逆删除 / 清空）：朱批实底高对比字 —— */
 .copilot-prop-btn.danger-solid {
   border: none;
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-danger);
 }
 
 .copilot-prop-btn.danger-solid:hover:not(:disabled) {
@@ -439,6 +439,7 @@ html[data-theme="dark"] body {
   font-size: 12.5px;
   color: var(--text-primary);
   outline: none;
+  transition: border-color 0.15s;
 }
 
 .set-input:focus,
@@ -456,7 +457,13 @@ html[data-theme="dark"] body {
 }
 
 .set-input:disabled,
-.mem-input:disabled {
+.set-port-input:disabled,
+.mem-input:disabled,
+.model-input:disabled,
+.mcp-input:disabled,
+.data-key-input:disabled,
+.copilot-reject-input:disabled,
+.copilot-edit-title:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
@@ -490,6 +497,7 @@ html[data-theme="dark"] body {
   color: var(--text-primary);
   outline: none;
   resize: vertical;
+  transition: border-color 0.15s;
 }
 
 .set-textarea:focus,
@@ -513,6 +521,7 @@ html[data-theme="dark"] body {
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--glass-input);
+  transition: border-color 0.15s;
 }
 
 .copilot-input:focus-within,

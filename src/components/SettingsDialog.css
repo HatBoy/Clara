@@ -136,6 +136,10 @@
   color: var(--text-secondary);
   text-align: left;
   cursor: pointer;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
 }
 
 .settings-menu-item:hover:not(.active) {
@@ -184,8 +188,9 @@
 /* 关闭钮（规格同 .schedule-detail-close：22×22 圆角 6，hover 灰底） */
 .settings-close {
   position: absolute;
-  top: 10px;
-  right: 10px;
+  top: 18px;
+  right: 20px;
+  z-index: 2;
   width: 22px;
   height: 22px;
   display: flex;
@@ -196,6 +201,9 @@
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .settings-close:hover {

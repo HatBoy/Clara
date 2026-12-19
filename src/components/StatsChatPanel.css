@@ -131,7 +131,7 @@
 
 .stats-facts-remove:disabled {
   opacity: 0.45;
-  cursor: default;
+  cursor: not-allowed;
 }
 
 .stats-facts-remove:focus-visible {

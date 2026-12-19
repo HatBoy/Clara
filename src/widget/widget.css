@@ -22,6 +22,7 @@ html[data-theme="dark"] body {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-widget);
+  box-shadow: var(--glass-rim);
   overflow: hidden;
   position: relative; /* 热区定位锚 */
 }
@@ -105,9 +106,14 @@ html[data-theme="dark"] body {
   align-items: center;
   gap: 8px;
   padding: 10px 10px 8px 14px;
+  border-bottom: 1px solid var(--footer-line);
   flex-shrink: 0;
   user-select: none;
   cursor: grab;
+}
+
+.widget-header:active {
+  cursor: grabbing;
 }
 
 .widget-tabs {
@@ -153,8 +159,14 @@ html[data-theme="dark"] body {
   color: var(--text-tertiary);
   font-size: 10px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 15px;
   text-align: center;
+}
+
+.widget-tab.on .widget-tab-badge {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--accent-deep);
 }
 
 /* 右上角三钮（打开主界面/置顶切换/关闭）共用的图标按钮规格 */
@@ -165,14 +177,14 @@ html[data-theme="dark"] body {
 }
 
 .widget-icon-btn {
-  width: 24px;
-  height: 24px;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
@@ -231,6 +243,11 @@ html[data-theme="dark"] body {
    继承换行——原 wrap 覆盖退役；widget 自身的悬浮按钮组仍在卡右下角，
    编辑区行尾与其叠压为既有形态（widget 无行内化双形态） */
 
+/* 展开态底部预留操作带，避免右下悬浮按钮叠压优先级圆点 */
+.widget-todo.expanded .inbox-todo-edit {
+  padding-bottom: 26px;
+}
+
 /* 今日详情浮层窄窗兜底：.schedule-detail 定宽 300px，窗口拖到最小宽 300 时加 8px
    边距会溢出——min() 收窄（JS 的 DETAIL_W 恒按 300 估算 clamp，极窄窗下视觉差
    ≤8px 可接受） */
@@ -238,13 +255,9 @@ html[data-theme="dark"] body {
   width: min(300px, calc(100vw - 16px));
 }
 
-/* 今日页负载指示器：压掉主界面对翻页器的 13px 缩进，改作页面独立行。
-   padding-left 29.5px = 收件箱 tab 的 Inbox 图标中心线：14（header
-   padding-left）+ 9（tab padding-left）+ 13/2（图标半宽）——进度条从
-   logo 中间起画，视觉上与 header 纵向对齐（对齐 tab 盒左缘 14px 会偏左
-   越过图标，2026-09-17 用户反馈后修正） */
+/* 今日页负载指示器：左右与 header 14px 对齐，释放窄窗超载文案空间 */
 .widget-load {
   margin-left: 0;
-  padding: 10px 29.5px 6px;
+  padding: 10px 14px 6px;
   flex-shrink: 0;
 }

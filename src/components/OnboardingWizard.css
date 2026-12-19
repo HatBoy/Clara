@@ -26,8 +26,20 @@
   border-radius: 12px;
   background: var(--glass-panel);
   border: 1.5px solid var(--border);
-  box-shadow: var(--shadow-modal);
+  box-shadow: var(--glass-rim), var(--shadow-modal);
   overflow: hidden;
+  animation: onb-dialog-in 160ms ease-out;
+}
+
+@keyframes onb-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 /* frost 垫层：把透过本体 tint 的遮罩/主界面糊成无纹理磨砂面 */
@@ -56,10 +68,12 @@
 
 /* 关闭钮：规格对齐 .data-modal-close（图标钮 6 圆角 / muted 字色 / hover 微底） */
 .onb-close {
+  width: 22px;
+  height: 22px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 4px;
+  padding: 0;
   border: none;
   border-radius: 6px;
   background: transparent;
@@ -88,18 +102,41 @@
 }
 
 .onb-step {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-family: inherit;
   font-size: 11px;
   color: var(--text-muted);
+  cursor: default;
 }
 
-/* 当前步用 accent 深字（全站 accent 文字口径，同 .about-link）——原 --accent
-   #6c63ff 紫色回退与主题 accent 并非同值 */
+.onb-step.done {
+  color: var(--green);
+  cursor: pointer;
+}
+
+.onb-step.done:hover {
+  text-decoration: underline;
+}
+
+.onb-step.done:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* 当前步用 accent 深字（全站 accent 文字口径，同 .about-link） */
 .onb-step.active {
   color: var(--accent-deep);
   font-weight: 600;
 }
 
 .onb-body {
+  min-height: 210px;
   padding: 16px 18px;
   overflow-y: auto;
 }
@@ -196,8 +233,12 @@
 
 .onb-error {
   margin-top: 10px;
-  font-size: 11px;
-  color: var(--danger);
+  padding: 6px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  background: var(--danger-softer);
+  font-size: 11.5px;
+  color: var(--danger-deep);
 }
 
 .onb-foot {

@@ -30,8 +30,8 @@
   align-items: center;
   justify-content: center;
   border-radius: 8px;
-  background: var(--accent);
-  color: #ffffff;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
 }
 
 .inbox-title-text {
@@ -372,13 +372,13 @@
   text-overflow: ellipsis;
 }
 
-.inbox-todo.slim:hover .inbox-todo-body,
-.inbox-todo.slim:focus-within .inbox-todo-body {
+.inbox-todo.slim .inbox-todo-body {
   padding-right: 100px;
 }
 
-.inbox-todo:not(.expanded):hover .inbox-todo-meta,
-.inbox-todo:not(.expanded):focus-within .inbox-todo-meta {
+.inbox-todo:not(.expanded) .inbox-todo-meta {
+  flex-wrap: nowrap;
+  overflow: hidden;
   padding-right: 96px;
 }
 
@@ -392,6 +392,7 @@
 .inbox-todo-done-mark {
   width: 16px;
   height: 16px;
+  margin-top: 2px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
@@ -399,10 +400,10 @@
   color: var(--green);
 }
 
-/* 内联标题编辑：复刻标题字号字重避免切换跳版。沉浸式无框（2026-10-25
-   去表单化）：平时融入卡面，聚焦才浮出玻璃底 */
+/* 内联标题编辑：复刻标题字号字重并负 margin 抵消内距，实现零跳版 */
 .inbox-todo-title-input {
-  margin: 0;
+  width: calc(100% + 12px);
+  margin: -2px -6px;
   padding: 2px 6px;
   border: none;
   border-radius: 7px;
@@ -552,7 +553,7 @@
    DataSourcePanel 共用类名，一处改两处生效 */
 .inbox-todo-note {
   width: 100%;
-  padding: 8px 10px;
+  padding: 8px 10px 22px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--glass-input);
@@ -659,8 +660,9 @@
    替代展开态悬浮组（四钮宽约 104px 叠压内容行尾部，行内化后无叠压且恒可见） */
 .inbox-todo-edit-actions {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
-  gap: 2px;
+  gap: 4px;
 }
 
 /* 重复规则（时间行左药丸，2026-10-26 四次修订）：flex:1 平分整行见

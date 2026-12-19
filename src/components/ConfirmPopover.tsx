@@ -55,7 +55,7 @@ export default function ConfirmPopover({
     let left: number;
     let transform: string | undefined;
     if (placement === "right") {
-      top = rect.top;
+      top = Math.min(rect.top, Math.max(8, window.innerHeight - (actions ? 210 : 120)));
       left = Math.min(rect.right + 8, window.innerWidth - W - 8);
     } else {
       // 上弹右缘对齐按钮（删除钮多在卡片右侧），按钮贴近视口顶时翻到下方

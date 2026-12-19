@@ -86,6 +86,18 @@ export default function OnboardingWizard({
   // 第 3 步：AI 助手
   const [aiEnabled, setAiEnabled] = useState(settings.aiEnabled);
 
+  // Escape 键关闭（捕获阶段，含 IME 组合态守卫）
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing && !busy) {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [busy, onClose]);
+
   const submit = (skipped: boolean) => {
     setBusy(true);
     setError(null);
@@ -138,6 +150,7 @@ export default function OnboardingWizard({
       <div
         className="onb-dialog"
         role="dialog"
+        aria-modal="true"
         aria-label="入职访谈"
         onClick={(e) => e.stopPropagation()}
       >
@@ -148,11 +161,20 @@ export default function OnboardingWizard({
           </button>
         </div>
         <div className="onb-steps">
-          {["你的一天", "你的节奏", "AI 助手"].map((t, i) => (
-            <span key={t} className={`onb-step${i === step ? " active" : ""}`}>
-              {i + 1}. {t}
-            </span>
-          ))}
+          {["你的一天", "你的节奏", "AI 助手"].map((t, i) => {
+            const done = i < step;
+            return (
+              <button
+                key={t}
+                type="button"
+                className={`onb-step${i === step ? " active" : ""}${done ? " done" : ""}`}
+                disabled={!done}
+                onClick={() => done && setStep(i)}
+              >
+                {done ? <Check size={11} strokeWidth={2.5} aria-hidden="true" /> : `${i + 1}.`} {t}
+              </button>
+            );
+          })}
         </div>
 
         <div className="onb-body">
@@ -232,7 +254,7 @@ export default function OnboardingWizard({
               </button>
             </div>
           )}
-          {error && <div className="onb-error">{error}</div>}
+          {error && <div className="onb-error" role="alert">{error}</div>}
         </div>
 
         <div className="onb-foot">
@@ -255,7 +277,7 @@ export default function OnboardingWizard({
           ) : (
             <button type="button" className="onb-btn primary" disabled={busy}
                     onClick={() => submit(false)}>
-              <Check size={13} strokeWidth={2.4} /> 完成
+              <Check size={13} strokeWidth={2.4} /> {busy ? "保存中…" : "完成"}
             </button>
           )}
         </div>

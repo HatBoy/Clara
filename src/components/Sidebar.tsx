@@ -120,6 +120,7 @@ function Sidebar({
               key={id}
               type="button"
               className={`sidebar-nav-item${id === activeId ? " active" : ""}`}
+              aria-current={id === activeId ? "page" : undefined}
               onClick={() => onNavigate(id)}
             >
               <Icon size={15} strokeWidth={2} className="sidebar-nav-icon" />
@@ -142,6 +143,7 @@ function Sidebar({
                 type="button"
                 className="sidebar-projects-add"
                 title="新建项目"
+                aria-label="新建项目"
                 onClick={() => setAdding(true)}
               >
                 <Plus size={14} strokeWidth={2} />
@@ -224,6 +226,11 @@ function Sidebar({
                 <button
                   type="button"
                   className="sidebar-project-main"
+                  aria-current={
+                    activeId === "project" && activeProject === project.name
+                      ? "page"
+                      : undefined
+                  }
                   onClick={() => onSelectProject(project.name)}
                 >
                   <span
@@ -232,6 +239,7 @@ function Sidebar({
                   />
                   <span
                     className="sidebar-project-name"
+                    title={`${project.name}（双击重命名）`}
                     onDoubleClick={() => {
                       // 重置守卫，防上次残留误吞本次编辑的失焦保存
                       skipRenameBlur.current = false;

@@ -6,6 +6,7 @@
 // 版本比较在前端做（本页持有 getVersion 真源）。
 import { useEffect, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
+import { ExternalLink } from "lucide-react";
 import { checkLatestRelease } from "../../lib/api";
 import { openExternal } from "../../lib/tauri";
 import "../../styles/settings-skeleton.css";
@@ -143,7 +144,7 @@ export default function AboutSettings() {
                 disabled={update.kind === "checking"}
                 onClick={doCheckUpdate}
               >
-                检查更新
+                {update.kind === "checking" ? "检查中…" : "检查更新"}
               </button>
             </div>
           </div>
@@ -159,11 +160,12 @@ export default function AboutSettings() {
                   非桌面环境内部已降级 window.open） */}
               <button
                 type="button"
-                className="about-link"
+                className="about-link about-link-ext"
                 title={REPO_URL}
                 onClick={() => openExternal(REPO_URL)}
               >
-                {REPO_URL}
+                <span>{REPO_URL}</span>
+                <ExternalLink size={11} strokeWidth={2} aria-hidden="true" />
               </button>
             </div>
           </div>

@@ -462,9 +462,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                         value={draft.baseUrl}
                         maxLength={200}
                         placeholder="留空走官方，或 https://…/v1"
-                        onChange={(e) =>
-                          patch({ baseUrl: e.target.value, apiKey: "" })
-                        }
+                        onChange={(e) => patch({ baseUrl: e.target.value })}
                       />
                       <span className="model-field-hint">
                         留空 = 服务商官方接口；自定义/本地端点填完整地址（OpenAI
@@ -480,9 +478,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                         value={draft.modelId}
                         maxLength={100}
                         placeholder="deepseek/deepseek-chat"
-                        onChange={(e) =>
-                          patch({ modelId: e.target.value, apiKey: "" })
-                        }
+                        onChange={(e) => patch({ modelId: e.target.value })}
                       />
                       <span className="model-field-hint">
                         LiteLLM

@@ -164,6 +164,7 @@
   font-family: inherit;
   text-align: left;
   cursor: pointer;
+  transition: background 0.15s;
 }
 
 .search-row:hover,
@@ -171,10 +172,14 @@
   background: var(--grid-line);
 }
 
-/* 键盘 Tab 焦点描边（↑↓ 键盘高亮走 .active 底色，此处兜 Tab 链） */
+.search-row.active {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+/* 键盘 Tab 焦点描边（↑↓ 键盘高亮走 .active 底色，此处兜 Tab 链，内缩防裁剪） */
 .search-row:focus-visible {
   outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
+  outline-offset: -2px;
 }
 
 /* 已完成未排期：不可定位，整行降淡 */
@@ -211,6 +216,7 @@
 .search-row-sub {
   font-size: 11.5px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -225,9 +231,12 @@
   color: var(--text-muted);
 }
 
-/* 命中词高亮（80 分档）：不着底色，accent 字色 + 加粗——安静但可辨 */
+/* 命中词高亮：accent-deep 字色 + 极淡底色，亮暗双套对比度清晰 */
 .search-hl {
-  color: var(--accent);
+  color: var(--accent-deep);
+  background: var(--accent-softer);
+  padding: 0 2px;
+  border-radius: 3px;
   font-weight: 600;
 }
 

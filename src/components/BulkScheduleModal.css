@@ -8,6 +8,13 @@
   color: var(--text-muted);
 }
 
+.bulk-error {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--danger);
+}
+
 /* 清单：行间分隔线 + 悬停底色（勾选核对的可扫读性） */
 .bulk-list {
   margin: 0;
@@ -52,23 +59,35 @@
   align-items: center;
   gap: 10px;
   padding: 9px 6px;
+  border-radius: 8px;
   border-bottom: 1px solid var(--grid-line);
   cursor: pointer;
   user-select: none;
+  transition:
+    background 0.15s,
+    opacity 0.15s;
 }
 
-.bulk-row:last-child {
+.bulk-row.unchecked {
+  opacity: 0.5;
+}
+
+.bulk-list li:last-child .bulk-row {
   border-bottom: none;
 }
 
 .bulk-row:hover {
   background: var(--glass-track);
-  border-radius: 8px;
 }
 
 .bulk-row input[type="checkbox"] {
   flex-shrink: 0;
   accent-color: var(--accent);
+}
+
+.bulk-row input[type="checkbox"]:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .bulk-title {
@@ -84,11 +103,11 @@
 .bulk-when {
   flex-shrink: 0;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--accent-deep);
   font-variant-numeric: tabular-nums;
 }
 
-/* 按钮排：左侧全选开关，右侧取消/主钮（流程钮靠右惯例） */
+/* 按钮排：左侧全选开关，右侧取消/主钮（走 tokens.css 全局文字按钮族） */
 .bulk-actions {
   display: flex;
   align-items: center;
@@ -99,55 +118,4 @@
 
 .bulk-toggle {
   margin-right: auto;
-  padding: 5px 10px;
-  border: none;
-  border-radius: 8px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.bulk-toggle:hover:not(:disabled) {
-  background: var(--grid-line);
-  color: var(--text-primary);
-}
-
-.bulk-cancel {
-  padding: 6px 14px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-
-.bulk-cancel:hover:not(:disabled) {
-  background: var(--grid-line);
-}
-
-.bulk-confirm {
-  padding: 6px 16px;
-  border: none;
-  border-radius: 8px;
-  background: var(--accent);
-  font-family: inherit;
-  font-size: 12.5px;
-  font-weight: 500;
-  color: #ffffff;
-  cursor: pointer;
-}
-
-.bulk-confirm:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.bulk-toggle:disabled,
-.bulk-cancel:disabled,
-.bulk-confirm:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
 }

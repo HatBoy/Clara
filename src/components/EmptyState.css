@@ -17,12 +17,16 @@
 }
 
 .empty-state-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   color: var(--text-muted);
   margin-bottom: 2px;
 }
 
 .empty-state-title {
   font-size: 13px;
+  font-weight: 500;
   color: var(--text-body);
 }
 

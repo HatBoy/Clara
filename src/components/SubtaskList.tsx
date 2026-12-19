@@ -5,7 +5,7 @@
 // 定位铁律：勾选/删除/编辑一律按**索引**定位——编辑产出的行没有 id（后端重新
 // 生成），按 id 定位时 undefined === undefined 会对全体行命中，曾致「点一个全部
 // 完成 / 删一个全删」（2026-11-06 真机批根修，勿改回按 id）。
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Check, ListChecks, X } from "lucide-react";
 import { TITLE_MAX_LEN, type Task } from "../data/tasks";
 import "./SubtaskList.css";
@@ -24,6 +24,7 @@ export default function SubtaskList({
   const [draft, setDraft] = useState("");
   const [editIdx, setEditIdx] = useState<number | null>(null);
   const [editDraft, setEditDraft] = useState("");
+  const skipEditBlurRef = useRef(false);
   const doneCount = items.filter((i) => i.done).length;
 
   const toggleAt = (i: number) =>
@@ -32,6 +33,7 @@ export default function SubtaskList({
   const removeAt = (i: number) => onChange(strip(items.filter((_, j) => j !== i)));
 
   const finishEdit = (save: boolean) => {
+    skipEditBlurRef.current = true;
     if (save && editIdx !== null && editIdx < items.length) {
       const text = editDraft.trim();
       if (text && text !== items[editIdx].title) {
@@ -65,6 +67,7 @@ export default function SubtaskList({
             type="button"
             className="subtask-check"
             aria-label={it.done ? "取消勾选" : "勾选完成"}
+            aria-pressed={it.done}
             onClick={() => toggleAt(i)}
           >
             {it.done && <Check size={11} strokeWidth={3} />}
@@ -86,7 +89,13 @@ export default function SubtaskList({
                   finishEdit(false);
                 }
               }}
-              onBlur={() => finishEdit(true)}
+              onBlur={() => {
+                if (skipEditBlurRef.current) {
+                  skipEditBlurRef.current = false;
+                  return;
+                }
+                finishEdit(true);
+              }}
             />
           ) : (
             <span
@@ -95,12 +104,14 @@ export default function SubtaskList({
               tabIndex={0}
               title="点击编辑"
               onClick={() => {
+                skipEditBlurRef.current = false;
                 setEditIdx(i);
                 setEditDraft(it.title);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Enter" || e.key === " ") {
                   e.preventDefault();
+                  skipEditBlurRef.current = false;
                   setEditIdx(i);
                   setEditDraft(it.title);
                 }

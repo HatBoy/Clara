@@ -98,10 +98,13 @@ function SettingsDialog({
   );
   const activeLabel = SETTINGS_MENUS.find((m) => m.id === activeMenu)?.label;
 
-  // Esc 关闭：capture 阶段 stopPropagation，只关设置页不连锁关底下的浮层/气泡（口径同 ConfirmPopover）
+  // Esc 关闭：capture 阶段 stopPropagation，只关设置页不连锁关底下的浮层/气泡（口径同 ConfirmPopover）；
+  // 若焦点在 INPUT/TEXTAREA 内，放行给控件先取消草稿并 blur，二次按 Esc 再关窗
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.isComposing) return; // IME 组合态 Esc 是清拼音
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
       e.stopPropagation();
       onClose();
     };

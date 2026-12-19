@@ -97,7 +97,11 @@ function ReminderToast({
       className={`reminder-toasts${inline ? " inline" : ""}${corner ? " corner" : ""}`}
     >
       {items.map((it) => (
-        <div key={it.key} className={`reminder-toast${it.leaving ? " leaving" : ""}`}>
+        <div
+          key={it.key}
+          role="alert"
+          className={`reminder-toast${it.leaving ? " leaving" : ""}`}
+        >
           <span className="reminder-toast-icon">
             <BellRing size={18} strokeWidth={2} />
           </span>
@@ -112,7 +116,8 @@ function ReminderToast({
               <span className="reminder-toast-actions">
                 {!it.series && (
                   <button
-                    className="reminder-toast-act"
+                    type="button"
+                    className="reminder-toast-act primary"
                     onClick={() => onAction(it, "done")}
                   >
                     <Check size={12} strokeWidth={2.5} />

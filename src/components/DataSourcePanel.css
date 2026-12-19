@@ -63,6 +63,7 @@
   background: var(--glass-pop);
   backdrop-filter: var(--glass-blur-pop);
   -webkit-backdrop-filter: var(--glass-blur-pop);
+  box-shadow: var(--glass-rim);
   border-bottom: 1px solid var(--grid-line);
 }
 
@@ -75,9 +76,9 @@
 .ds-group-count {
   padding: 0 7px;
   border-radius: 999px;
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  font-size: 11px;
+  background: var(--badge-bg);
+  color: var(--text-tertiary);
+  font-size: 10.5px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   line-height: 18px;
@@ -89,7 +90,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 10px;
+  height: 24px;
+  padding: 0 9px;
   border: 1px solid var(--border);
   border-radius: 999px;
   background: transparent;
@@ -184,16 +186,14 @@
   outline-offset: 2px;
 }
 
-/* 条目堆叠：静止态释放全宽，悬停/聚焦时按需让位避开右下 4 钮 */
+/* 条目堆叠：静止态预留右侧操作带，避免 hover 时标题折行跳高 */
 .ds-entries {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  transition: padding-right 0.15s;
 }
 
-.ds-card:not(.expanded):hover .ds-entries,
-.ds-card:not(.expanded):focus-within .ds-entries {
+.ds-card:not(.expanded) .ds-entries {
   padding-right: 100px;
 }
 
@@ -212,12 +212,15 @@
   text-overflow: ellipsis;
 }
 
-/* 溯源区（口径同 CopilotPanel 建议卡的 .copilot-proposal-trace）。底部让位
-   （2026-10-26）：悬停操作组 absolute bottom:10px 贴卡底（钮高 22 → 顶至距底
-   32px），溯源展开后卡片增高、按钮会压住尾行文字——margin-bottom 20px 顶出
-   空白带（盒底距卡底 16+20=36px > 32px），按钮下探落空白内零重叠 */
+.ds-entry-note::before {
+  content: "·";
+  margin-right: 6px;
+  color: var(--text-muted);
+}
+
+/* 溯源区：非编辑态预留右下悬浮操作带，编辑态恢复紧凑间距 */
 .ds-trace {
-  margin: 10px 0 20px;
+  margin: 10px 0 0;
   padding: 8px 10px;
   list-style: none;
   border: 1px dashed var(--border);
@@ -225,6 +228,10 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.ds-card:not(.expanded) .ds-trace {
+  margin-bottom: 20px;
 }
 
 .ds-trace-row {

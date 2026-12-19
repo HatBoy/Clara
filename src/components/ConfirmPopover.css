@@ -44,19 +44,23 @@
 }
 
 .confirm-pop-cancel,
-.confirm-pop-alt,
 .confirm-pop-ok {
-  padding: 3px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid transparent;
   border-radius: 6px;
   font-family: inherit;
   font-size: 12px;
-  line-height: 1.6;
+  line-height: 1;
   cursor: pointer;
   transition: background 0.15s;
 }
 
 .confirm-pop-cancel {
-  border: 1px solid var(--border);
+  border-color: var(--border);
   background: var(--glass-card);
   color: var(--text-secondary);
 }
@@ -79,7 +83,7 @@
   border: none;
   border-radius: 6px;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
   font-family: inherit;
   font-size: 12px;
   line-height: 1.6;
@@ -103,7 +107,7 @@
 }
 
 .confirm-pop-action.cancel {
-  margin-top: 2px;
+  margin-top: 8px;
   border: 1px solid var(--border);
   background: var(--glass-card);
   color: var(--text-secondary);
@@ -115,9 +119,8 @@
 }
 
 .confirm-pop-ok {
-  border: none;
   background: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 .confirm-pop-ok:hover {
@@ -127,7 +130,6 @@
 /* 键盘焦点态（票 13 收件箱批带齐——卡内删除流属面板交互面；规格同全局按钮族；
    侧栏/设置/画布共用气泡同步受益）：按钮皆在气泡 12px 内距内，offset 2 不裁剪 */
 .confirm-pop-cancel:focus-visible,
-.confirm-pop-alt:focus-visible,
 .confirm-pop-ok:focus-visible,
 .confirm-pop-action:focus-visible {
   outline: 2px solid var(--accent-border);

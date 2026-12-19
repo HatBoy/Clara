@@ -3,7 +3,7 @@
 // 数据采集（含自动收录与调用预算）/ 立即采集 / 夜间报点等定时相关项已全部迁
 // 「定时任务」页（2026-10-21 复查批 D1 撤本页「数据采集」组）；行样式复用通用
 // 偏好的 .settings-* 类（CSS 全局生效，import 同文件去重）
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { testWeatherCity } from "../../lib/api";
 import type { Settings } from "../../lib/settings";
 import AiUsageCard from "./AiUsageCard";
@@ -23,13 +23,16 @@ function AgentSettings({
     ok: boolean;
     text: string;
   } | null>(null);
+  const [testingCity, setTestingCity] = useState(false);
+  const cityDraftRef = useRef<string | null>(null);
 
   const testCity = () => {
-    const city = (s.weatherCity ?? "").trim();
+    const city = (cityDraftRef.current ?? s.weatherCity ?? "").trim();
     if (!city) {
       setWeatherHint({ ok: false, text: "先填写城市名再测试" });
       return;
     }
+    setTestingCity(true);
     testWeatherCity(city)
       .then((r) => setWeatherHint({ ok: true, text: `已识别：${r.resolved}` }))
       .catch((e) => {
@@ -38,7 +41,8 @@ function AgentSettings({
           ok: false,
           text: detail ?? "探测失败：后端服务不可用",
         });
-      });
+      })
+      .finally(() => setTestingCity(false));
   };
 
   return (
@@ -113,15 +117,22 @@ function AgentSettings({
                 placeholder="如：杭州"
                 disabled={!s.aiEnabled}
                 ariaLabel="天气城市"
-                onChange={(v) => onUpdate({ weatherCity: v })}
+                onDraft={(v) => {
+                  cityDraftRef.current = v;
+                  setWeatherHint(null);
+                }}
+                onChange={(v) => {
+                  cityDraftRef.current = null;
+                  onUpdate({ weatherCity: v });
+                }}
               />
               <button
                 type="button"
                 className="settings-action-btn"
-                disabled={!s.aiEnabled}
+                disabled={!s.aiEnabled || testingCity}
                 onClick={testCity}
               >
-                测试
+                {testingCity ? "测试中…" : "测试"}
               </button>
             </div>
           </div>

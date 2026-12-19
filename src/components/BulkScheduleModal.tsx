@@ -13,6 +13,7 @@ import "./BulkScheduleModal.css";
 // 常跨日，日期不可省）
 function fmtWhen(start: string) {
   const d = new Date(start);
+  if (Number.isNaN(d.getTime())) return start;
   const md = `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const hhmm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   return `${md} ${hhmm}`;
@@ -45,11 +46,11 @@ export function BulkScheduleModal({
         已为待排期待办生成时间建议（统一排期引擎：避让占用、午休与每日工时预算），
         勾选后写入日历。
       </p>
-      {error && <p role="alert">{error}</p>}
+      {error && <p className="bulk-error" role="alert">{error}</p>}
       <ul className="bulk-list">
         {items.map((it, i) => (
           <li key={`${it.task_id ?? it.title}#${i}`}>
-            <label className="bulk-row">
+            <label className={`bulk-row${checked[i] ? "" : " unchecked"}`}>
               <input
                 type="checkbox"
                 checked={checked[i]}
@@ -69,7 +70,7 @@ export function BulkScheduleModal({
       <div className="bulk-actions">
         <button
           type="button"
-          className="bulk-toggle"
+          className="copilot-prop-btn ghost bulk-toggle"
           disabled={submitting}
           onClick={() => setChecked(items.map(() => !allOn))}
         >
@@ -77,7 +78,7 @@ export function BulkScheduleModal({
         </button>
         <button
           type="button"
-          className="bulk-cancel"
+          className="copilot-prop-btn secondary"
           disabled={submitting}
           onClick={onCancel}
         >
@@ -85,7 +86,7 @@ export function BulkScheduleModal({
         </button>
         <button
           type="button"
-          className="bulk-confirm"
+          className="copilot-prop-btn primary"
           disabled={submitting || picked.length === 0}
           onClick={() => onConfirm(picked)}
         >

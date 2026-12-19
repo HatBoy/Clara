@@ -106,7 +106,7 @@ export default function LongTaskPromptBar({
         aria-hidden="true"
       />
       <span className="long-task-prompt-text">
-        「{title}」预计 {formatLongDuration(durationMins)}，要拆成小块排期吗？
+        「<span className="long-task-prompt-title" title={title}>{title}</span>」预计 {formatLongDuration(durationMins)}，要拆成小块排期吗？
       </span>
       <div className="long-task-prompt-actions">
         <button

@@ -117,7 +117,7 @@
 
 .copilot-feed::-webkit-scrollbar,
 .stats-chat-feed::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .copilot-feed::-webkit-scrollbar-track,
@@ -198,6 +198,7 @@
 
 .copilot-msg.assistant .copilot-bubble,
 .stats-msg.assistant .stats-bubble {
+  position: relative;
   background: var(--glass-card);
   border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
@@ -212,23 +213,73 @@
   border-bottom-left-radius: 4px;
 }
 
-/* —— 助手/错误气泡微操作行（复制 / 重试）：平时弱化，悬停或键盘聚焦清晰 —— */
+/* —— 助手复制按钮：悬浮在气泡右侧底部（完全脱离文档流，绝不引起下方内容跳动） —— */
+.chat-copy-fab {
+  position: absolute;
+  left: calc(100% + 6px);
+  bottom: 0;
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--glass-card);
+  color: var(--text-muted);
+  box-shadow: var(--shadow-detail);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition:
+    opacity 0.15s ease,
+    background 0.15s ease,
+    color 0.15s ease,
+    border-color 0.15s ease;
+}
+
+/* 透明热区桥覆盖气泡→按钮 6px 间隙，鼠标斜滑过去不闪烁 */
+.chat-copy-fab::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  left: -8px;
+  width: 8px;
+}
+
+.copilot-bubble:hover .chat-copy-fab,
+.copilot-bubble:focus-within .chat-copy-fab,
+.stats-bubble:hover .chat-copy-fab,
+.stats-bubble:focus-within .chat-copy-fab,
+.chat-copy-fab.copied {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.chat-copy-fab:hover {
+  background: var(--grid-line);
+  border-color: var(--accent-border);
+  color: var(--text-secondary);
+}
+
+.chat-copy-fab.copied {
+  border-color: color-mix(in srgb, var(--green) 45%, transparent);
+  color: var(--green);
+}
+
+.chat-copy-fab:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* —— 错误气泡操作行（重试）：仅错误态渲染并常驻，无 hover 展开/跳动 —— */
 .chat-msg-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   margin-top: 2px;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.copilot-msg:hover .chat-msg-actions,
-.copilot-msg:focus-within .chat-msg-actions,
-.stats-msg:hover .chat-msg-actions,
-.stats-msg:focus-within .chat-msg-actions,
-.copilot-msg.error .chat-msg-actions,
-.stats-msg.error .chat-msg-actions {
-  opacity: 1;
 }
 
 .chat-msg-action-btn {
@@ -418,6 +469,7 @@
   background: var(--glass-track);
   padding: 1px 5px;
   border-radius: 4px;
+  overflow-wrap: anywhere;
 }
 
 .copilot-md pre,
@@ -427,6 +479,8 @@
   background: var(--glass-track);
   border: 1px solid var(--border);
   border-radius: 8px;
+  line-height: 1.5;
+  color: var(--text-primary);
   overflow-x: auto;
 }
 
@@ -438,10 +492,18 @@
   padding: 0;
 }
 
-/* GFM 任务列表：去掉项目符号，勾选框留原生样式 */
+/* GFM 任务列表：去掉项目符号，勾选框强调主色 */
 .copilot-md li.task-list-item,
 .stats-md li.task-list-item {
   list-style: none;
+  margin-left: -14px;
+}
+
+.copilot-md li.task-list-item input[type="checkbox"],
+.stats-md li.task-list-item input[type="checkbox"] {
+  accent-color: var(--accent);
+  vertical-align: middle;
+  margin-right: 6px;
 }
 
 /* 表格横向滚动包裹层：防止 420px 窄栏撑破气泡 */
@@ -470,7 +532,7 @@
 .copilot-md pre::-webkit-scrollbar,
 .stats-md pre::-webkit-scrollbar,
 .chat-md-table-wrap::-webkit-scrollbar {
-  height: 5px;
+  height: 4px;
 }
 
 .copilot-md pre::-webkit-scrollbar-track,
@@ -501,14 +563,15 @@
 .copilot-md blockquote,
 .stats-md blockquote {
   margin: 6px 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--border);
-  color: var(--text-muted);
+  padding: 2px 0 2px 10px;
+  border-left: 3px solid var(--accent-border);
+  color: var(--text-secondary);
 }
 
 .copilot-md table,
 .stats-md table {
   border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
 }
 
 .copilot-md th,
@@ -518,6 +581,13 @@
   border: 1px solid var(--border);
   padding: 4px 8px;
   font-size: 12.5px;
+}
+
+.copilot-md th,
+.stats-md th {
+  background: var(--glass-track);
+  font-weight: 600;
+  text-align: left;
   white-space: nowrap;
 }
 
@@ -589,7 +659,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 5px 12px;
+  height: 26px;
+  padding: 0 12px;
   border: 1px solid var(--accent-border);
   border-radius: 999px;
   background: var(--accent-softer);
@@ -759,7 +830,7 @@
 
 .copilot-input-text::-webkit-scrollbar,
 .stats-input-text::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .copilot-input-text::-webkit-scrollbar-track,
@@ -810,7 +881,7 @@
 
 .copilot-send:not(:disabled):hover,
 .stats-send:not(:disabled):hover {
-  background: var(--accent-deep);
+  filter: brightness(0.92);
 }
 
 .copilot-send-icon,
@@ -827,7 +898,12 @@
 .copilot-send.stopping,
 .stats-send.stopping {
   background: var(--danger);
-  color: #ffffff;
+  color: var(--on-danger);
+}
+
+.copilot-send.stopping .copilot-send-icon,
+.stats-send.stopping .stats-send-icon {
+  color: var(--on-danger);
 }
 
 .copilot-send.stopping:hover,
