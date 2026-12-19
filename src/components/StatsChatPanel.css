@@ -15,6 +15,43 @@
 .stats-chat-range {
   font-size: 11px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 欢迎态快捷提问胶囊（替代此前像假链接的加粗列表） */
+.stats-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.stats-quick-btn {
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass-card);
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease,
+    color 0.15s ease;
+}
+
+.stats-quick-btn:hover {
+  background: var(--accent-softer);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
+}
+
+.stats-quick-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 复盘模式常驻状态条（mode=review）：消息流与输入框之间的精简模式条——
@@ -93,15 +130,21 @@
 }
 
 .stats-facts-save {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
-  border: none;
+  border: 1px solid var(--accent-border);
   border-radius: 8px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-family: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   transition: background 0.15s;
+}
+
+.stats-facts-save:hover:not(:disabled) {
+  background: var(--accent-border);
 }
 
 .stats-facts-save:focus-visible,
@@ -116,22 +159,25 @@
 }
 
 .stats-facts-skip {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: transparent;
-  color: var(--text-muted);
+  color: var(--text-body);
+  font-family: inherit;
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
   transition:
     color 0.15s,
+    background 0.15s,
     border-color 0.15s;
 }
 
 .stats-facts-skip:hover {
-  color: var(--text-secondary);
-  border-color: var(--accent-border);
+  color: var(--text-primary);
+  background: var(--grid-line);
 }
 
 /* 消息流 / 气泡 / 流式光标 / md 族 / typing：公共规格在 chat-common.css */

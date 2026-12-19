@@ -80,14 +80,27 @@ export type ReminderEvent = {
 };
 
 // export 供 lib/ai.ts（AI 助手数据接入）复用同一请求底座与错误口径
-export async function getJson<T>(path: string, timeoutMs = 15_000): Promise<T> {
-  const res = await withStartupRetry(() => {
-    const signal =
-      timeoutMs > 0 && typeof AbortSignal !== "undefined" && "timeout" in AbortSignal
-        ? AbortSignal.timeout(timeoutMs)
-        : undefined;
-    return fetch(`${API_BASE}${path}`, signal ? { signal } : undefined);
-  });
+export async function getJson<T>(
+  path: string,
+  timeoutMs = 15_000,
+  externalSignal?: AbortSignal,
+): Promise<T> {
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) controller.abort();
+    else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+  }
+  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  let res: Response;
+  try {
+    res = await withStartupRetry(() =>
+      fetch(`${API_BASE}${path}`, { signal: controller.signal }),
+    );
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+    if (externalSignal) externalSignal.removeEventListener("abort", onExternalAbort);
+  }
   if (!res.ok) throw new Error(`GET ${path} 失败: ${res.status}`);
   return res.json() as Promise<T>;
 }
@@ -435,18 +448,19 @@ export type StatsReportRow = {
 export const fetchStatsSummary = (days: 7 | 30 | 90) =>
   getJson<StatsSummary>(`/api/stats/summary?days=${days}`);
 
-/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s）。 */
-export const fetchStatsInsight = (days: 7 | 30 | 90, refresh = false) =>
+/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s，支持取消）。 */
+export const fetchStatsInsight = (days: 7 | 30 | 90, refresh = false, signal?: AbortSignal) =>
   getJson<{ insight: string }>(
     `/api/stats/insight?days=${days}${refresh ? "&refresh=1" : ""}`,
     130_000,
+    signal,
   ).then(d => d.insight);
 
 export const fetchStatsReports = () => getJson<StatsReportRow[]>("/api/stats/reports");
 
-/** 生成周/月报（P1-7：LLM 生成统一 130s 超时兜底）。 */
-export const generateStatsReport = (period: "week" | "month") =>
-  request<StatsReportRow>("POST", "/api/stats/reports", { period }, 130_000);
+/** 生成周/月报（P1-7：LLM 生成统一 130s 超时兜底，支持取消）。 */
+export const generateStatsReport = (period: "week" | "month", signal?: AbortSignal) =>
+  request<StatsReportRow>("POST", "/api/stats/reports", { period }, 130_000, signal);
 
 /** 导出报告为 .md（path 来自原生保存对话框，后端落盘）。 */
 export const exportStatsReport = (id: string, path: string) =>

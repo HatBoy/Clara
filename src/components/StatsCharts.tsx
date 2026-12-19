@@ -1,7 +1,29 @@
 // 统计页轻量图表：纯 div/flex 自绘 + Canvas 组件共用取色工具，零图表库依赖
 // ——项目风格统一（毛玻璃手作感）且量级极小。配色走 tokens 设计变量。
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import "../styles/charts.css"; // 图表组件共享样式（.hbars 族单源 · 票 08）
+
+/** 监听 html[data-theme] 变化，驱动 Canvas 图表在亮/暗主题切换时即时重绘 */
+export function useThemeVersion(): number {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    const root = document.documentElement;
+    const observer = new MutationObserver(() => {
+      setVersion((v) => v + 1);
+    });
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return version;
+}
+
+/** 读取当前页面字体栈（含 Inter Variable），保证 Canvas 字体与 DOM 一致 */
+export const chartFont = (sizePx: number, weight = 400) => {
+  const family =
+    getComputedStyle(document.body).fontFamily ||
+    '"Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
+  return `${weight} ${sizePx}px ${family}`;
+};
 
 /** 读设计颜色变量（缺省回落传入值，防变量未注入时图表无色）。Canvas 绘制用。 */
 export const chartVar = (name: string, fallback: string) => {
@@ -55,10 +77,14 @@ export function HBars({
               ? {
                   role: "button",
                   tabIndex: 0,
+                  "aria-label": `查看项目 ${r.label}，${fmtValue ? fmtValue(r.value) : r.value}`,
                   title: `查看项目「${r.label}」`,
                   onClick: () => onRowClick?.(r.label),
                   onKeyDown: (e: ReactKeyboardEvent) => {
-                    if (e.key === "Enter") onRowClick?.(r.label);
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      onRowClick?.(r.label);
+                    }
                   },
                 }
               : {})}

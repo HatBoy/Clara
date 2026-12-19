@@ -33,7 +33,14 @@ type Message = {
 };
 
 const WELCOME =
-  "你好！我是统计复盘助手，已加载当前范围的数据、你的记忆画像与最近报告结论。\n\n可以问我：\n- **完成情况**怎么样\n- **时间**都花在哪了\n- 哪些**习惯**值得调整\n- **负载**是否健康\n\n或输入「**开始复盘**」进入 AI 引导复盘。输入 `/` 查看可用命令。";
+  "已加载当前范围的数据与历史报告。可以直接提问、点下方问题，或输入 `/` 查看命令。";
+
+const QUICK_PROMPTS = [
+  { label: "完成情况怎么样", text: "近期完成情况怎么样？", review: false },
+  { label: "时间都花在哪了", text: "近期时间主要花在哪些项目上了？", review: false },
+  { label: "哪些习惯值得调整", text: "哪些习惯最值得调整？", review: false },
+  { label: "开始复盘", text: "开始复盘", review: true },
+];
 
 /** 复盘短语白名单（trim 后全等精确匹配，非子串/正则——含「复盘」的普通提问零误触）：
  *  进入集仅普通问答态生效（复盘中再发由 LLM 自然回应）、退出集仅复盘态生效（对称）；
@@ -290,7 +297,7 @@ function StatsChatPanel({
         role: "assistant",
         content:
           ok > 0
-            ? `已沉淀 ${ok} 条反思结论到长期记忆（设置 → 记忆画像可见，排期与教练也会参考）。`
+            ? `已保存 ${ok} 条记录到记忆设置，后续排期会参考。`
             : "保存失败，请稍后重试。",
       },
     ]);
@@ -336,6 +343,8 @@ function StatsChatPanel({
 
   const streaming =
     isStreaming && messages[messages.length - 1]?.role === "assistant";
+  const showQuickPrompts =
+    messages.length === 1 && messages[0]?.role === "assistant" && !isStreaming;
 
   return (
     <div className="stats-chat-panel" style={style}>
@@ -385,6 +394,27 @@ function StatsChatPanel({
         })}
         {isStreaming && messages[messages.length - 1]?.content === "" && (
           <div className="stats-typing">思考中…</div>
+        )}
+        {showQuickPrompts && (
+          <div className="stats-quick-prompts" role="group" aria-label="快捷提问">
+            {QUICK_PROMPTS.map((q) => (
+              <button
+                key={q.label}
+                type="button"
+                className="stats-quick-btn"
+                onClick={() => {
+                  stickBottomRef.current = true;
+                  if (q.review && !reviewMode) {
+                    enterReview(q.text);
+                  } else {
+                    void send(q.text, reviewMode ? "review" : "ask");
+                  }
+                }}
+              >
+                {q.label}
+              </button>
+            ))}
+          </div>
         )}
         <div ref={messagesEndRef} />
       </div>
@@ -439,11 +469,13 @@ function StatsChatPanel({
 
       <footer className="stats-chat-footer">
         {cmdMatches.length > 0 && (
-          <div className="stats-cmd-pop">
+          <div className="stats-cmd-pop" role="listbox" aria-label="可用斜杠命令">
             {cmdMatches.map((c, idx) => (
               <button
                 key={c.name}
                 type="button"
+                role="option"
+                aria-selected={idx === activeCmdIdx}
                 className={`stats-cmd-item${idx === activeCmdIdx ? " active" : ""}`}
                 onMouseEnter={() => setCmdIdx(idx)}
                 onClick={() => runCommand(c.name)}
@@ -459,8 +491,8 @@ function StatsChatPanel({
             className="stats-input-text"
             placeholder={
               reviewMode
-                ? "按 AI 引导逐项回答…（输入「退出复盘」结束）"
-                : `问我关于近 ${days} 天数据的问题…（/ 查看命令）`
+                ? "回答当前问题…（输入「退出复盘」结束）"
+                : `问关于近 ${days} 天的数据…（/ 查看命令）`
             }
             value={input}
             onChange={(e) => {

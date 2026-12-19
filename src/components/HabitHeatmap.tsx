@@ -3,7 +3,7 @@
 // 不留两侧空白）；hover 浮层显示具体时段与次数；颜色走设计变量
 // （done = --accent 族、defer = --danger 族）。
 import { useEffect, useRef, useState } from "react";
-import { chartRgb, chartVar } from "./StatsCharts";
+import { chartFont, chartRgb, chartVar, useThemeVersion } from "./StatsCharts";
 import "../styles/charts.css"; // 图表组件共享样式（.habit-heatmap-* 族单源 · 票 08）
 
 type HabitHeatmapProps = {
@@ -27,6 +27,7 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
   // 间距（也 clamp）——窄卡紧凑密排、宽卡疏朗排布，canvas 总宽恒等于容器宽
   const [geom, setGeom] = useState({ cell: 18, gap: 4 });
   const [hover, setHover] = useState<{ text: string; x: number; y: number } | null>(null);
+  const themeVersion = useThemeVersion();
 
   const hourCount = HOUR_END - HOUR_START + 1; // 横轴列数（17）
   const { cell, gap } = geom;
@@ -62,6 +63,7 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
       mode === "done" ? [99, 102, 241] : [239, 68, 68],
     );
     const labelColor = chartVar("--text-muted", "#9ca3af");
+    const emptyCell = chartVar("--glass-track", "rgba(17, 24, 39, 0.06)");
 
     const dpr = window.devicePixelRatio || 1;
     canvas.width = width * dpr;
@@ -71,7 +73,7 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
-    ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = chartFont(10, 400);
     ctx.textBaseline = "middle";
 
     // 小时标签（顶部，偶数点）
@@ -107,7 +109,7 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
         const x = LABEL_W + i * (cell + gap);
         const y = LABEL_H + wd * (cell + gap);
         if (value === 0) {
-          ctx.fillStyle = "rgba(148, 163, 184, 0.15)"; // 无数据：淡灰底
+          ctx.fillStyle = emptyCell; // 无数据：主题化轨道色
         } else {
           const alpha = 0.2 + (value / maxValue) * 0.8; // 最浅 20% → 最深 100%
           ctx.fillStyle = `rgba(${base[0]}, ${base[1]}, ${base[2]}, ${alpha})`;
@@ -118,7 +120,7 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
         ctx.fill();
       }
     }
-  }, [data, mode, cell, gap, width, height, hourCount]);
+  }, [data, mode, cell, gap, width, height, hourCount, themeVersion]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -140,20 +142,30 @@ export default function HabitHeatmap({ data, mode }: HabitHeatmapProps) {
     });
   };
 
+  const modeLabel = mode === "done" ? "完成时段" : "推迟热点";
+  const clampedTipX = hover
+    ? Math.min(Math.max(hover.x, 72), Math.max(72, width - 72))
+    : 0;
+
   return (
     <div ref={wrapRef} className="habit-heatmap">
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label={`${modeLabel}热力图，横轴 6 点至 22 点，纵轴周一至周日`}
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHover(null)}
       />
       {hover && (
-        <div className="habit-heatmap-tip" style={{ left: `${hover.x}px`, top: `${hover.y}px` }}>
+        <div
+          className="habit-heatmap-tip"
+          style={{ left: `${clampedTipX}px`, top: `${hover.y}px` }}
+        >
           {hover.text}
         </div>
       )}
       <div className="habit-heatmap-legend">
-        <span className="habit-heatmap-legend-label lead">完成时段</span>
+        <span className="habit-heatmap-legend-label lead">{modeLabel}</span>
         <span className="habit-heatmap-legend-label">少</span>
         <div className={`habit-heatmap-legend-bar ${mode}`} />
         <span className="habit-heatmap-legend-label">多</span>

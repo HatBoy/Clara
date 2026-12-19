@@ -3,7 +3,7 @@
 // 习惯卡等高无空白）；颜色走 --chart-1/2/3 设计变量；hover 竖直参考线 +
 // 浮层 tooltip 显示当日三值。
 import { useEffect, useRef, useState } from "react";
-import { chartVar } from "./StatsCharts";
+import { chartFont, chartVar, useThemeVersion } from "./StatsCharts";
 import "../styles/charts.css"; // 图表组件共享样式（.multi-line-* 族单源 · 票 08）
 
 type DataPoint = {
@@ -20,6 +20,7 @@ type MultiLineTrendProps = {
 };
 
 type HoverInfo = {
+  idx: number;
   date: string;
   todos: number;
   events: number;
@@ -28,14 +29,15 @@ type HoverInfo = {
   y: number;
 };
 
-const PADDING = { top: 20, right: 50, bottom: 30, left: 50 };
-const LEGEND_RESERVE = 44; // 图例 + 行间距 + 余量（canvas 高 = 容器高 − 此值）
+const PADDING = { top: 24, right: 44, bottom: 26, left: 38 };
+const LEGEND_RESERVE = 40; // 图例 + 行间距 + 余量（canvas 高 = 容器高 − 此值）
 
-export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrendProps) {
+export default function MultiLineTrend({ data, minHeight = 200 }: MultiLineTrendProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 640, h: minHeight });
+  const [size, setSize] = useState({ w: 520, h: minHeight });
   const [hover, setHover] = useState<HoverInfo | null>(null);
+  const themeVersion = useThemeVersion();
 
   useEffect(() => {
     const el = wrapRef.current;
@@ -97,7 +99,16 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
     }
     ctx.globalAlpha = 1;
     ctx.fillStyle = axisColor;
-    ctx.font = "10px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = chartFont(10, 400);
+    // 顶部轴单位标（明确左轴项数、右轴时长归属）
+    ctx.textBaseline = "bottom";
+    ctx.textAlign = "right";
+    ctx.fillText("项", PADDING.left - 6, PADDING.top - 6);
+    ctx.textAlign = "left";
+    ctx.fillStyle = c3;
+    ctx.fillText("时", width - PADDING.right + 6, PADDING.top - 6);
+
+    ctx.fillStyle = axisColor;
     ctx.textBaseline = "middle";
     ctx.textAlign = "right";
     for (let i = 0; i <= 4; i++) {
@@ -107,7 +118,7 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
     ctx.textAlign = "left";
     for (let i = 0; i <= 4; i++) {
       const y = PADDING.top + (chartHeight / 4) * i;
-      ctx.fillText(`${((maxRight / 4) * (4 - i)).toFixed(1)}h`, width - PADDING.right + 6, y);
+      ctx.fillText(`${((maxRight / 4) * (4 - i)).toFixed(1)}`, width - PADDING.right + 6, y);
     }
 
     // hover 竖直参考线
@@ -121,15 +132,22 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
       ctx.globalAlpha = 1;
     }
 
-    // 三条折线 + 数据点
-    const series: Array<{ key: "todos" | "events" | "minutes"; color: string; toY: (v: number) => number }> = [
+    // 三条折线：时间花费走右轴，用虚线与左轴两项区分
+    const showDots = data.length <= 14;
+    const series: Array<{
+      key: "todos" | "events" | "minutes";
+      color: string;
+      dash?: number[];
+      toY: (v: number) => number;
+    }> = [
       { key: "todos", color: c1, toY: toYLeft },
       { key: "events", color: c2, toY: toYLeft },
-      { key: "minutes", color: c3, toY: (v: number) => toYRight(v / 60) },
+      { key: "minutes", color: c3, dash: [4, 3], toY: (v: number) => toYRight(v / 60) },
     ];
     for (const s of series) {
       ctx.strokeStyle = s.color;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.75;
+      ctx.setLineDash(s.dash ?? []);
       ctx.beginPath();
       data.forEach((d, i) => {
         const x = xOf(i);
@@ -138,12 +156,21 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
         else ctx.lineTo(x, y);
       });
       ctx.stroke();
-      ctx.fillStyle = s.color;
-      data.forEach((d, i) => {
+      ctx.setLineDash([]);
+      if (showDots) {
+        ctx.fillStyle = s.color;
+        data.forEach((d, i) => {
+          ctx.beginPath();
+          ctx.arc(xOf(i), s.toY(d[s.key]), 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+      } else if (hover && data[hover.idx]) {
+        const d = data[hover.idx];
+        ctx.fillStyle = s.color;
         ctx.beginPath();
-        ctx.arc(xOf(i), s.toY(d[s.key]), 3, 0, Math.PI * 2);
+        ctx.arc(xOf(hover.idx), s.toY(d[s.key]), 3.5, 0, Math.PI * 2);
         ctx.fill();
-      });
+      }
     }
 
     // 日期标签（首/中/末）
@@ -153,7 +180,7 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
     for (const i of [0, Math.floor(data.length / 2), data.length - 1]) {
       if (i < data.length) ctx.fillText(data[i].date.slice(5), xOf(i), height - PADDING.bottom + 6);
     }
-  }, [data, width, height, hover]);
+  }, [data, width, height, hover, themeVersion]);
 
   const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (data.length === 0) return;
@@ -168,6 +195,7 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
     }
     const d = data[idx];
     setHover({
+      idx,
       date: d.date,
       todos: d.todos,
       events: d.events,
@@ -177,18 +205,26 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
     });
   };
 
+  const totalTodos = data.reduce((s, d) => s + d.todos, 0);
+  const totalEvents = data.reduce((s, d) => s + d.events, 0);
+  const totalHours = Math.round(data.reduce((s, d) => s + d.minutes, 0) / 6) / 10;
+  const ariaSummary = `近 ${data.length} 天每日趋势图：完成待办合计 ${totalTodos} 项，日程发生 ${totalEvents} 项，排期时长 ${totalHours} 小时`;
+  const flipBelow = hover !== null && hover.y < 96;
+
   return (
     <div ref={wrapRef} className="multi-line-trend">
       <canvas
         ref={canvasRef}
+        role="img"
+        aria-label={ariaSummary}
         onMouseMove={handleMouseMove}
         onMouseLeave={() => setHover(null)}
       />
       {hover && (
         <div
-          className="multi-line-tooltip"
+          className={`multi-line-tooltip${flipBelow ? " below" : ""}`}
           style={{
-            left: `${Math.min(Math.max(hover.x, 76), width - 76)}px`,
+            left: `${Math.min(Math.max(hover.x, 76), Math.max(76, width - 76))}px`,
             top: `${hover.y}px`,
           }}
         >
@@ -210,15 +246,15 @@ export default function MultiLineTrend({ data, minHeight = 220 }: MultiLineTrend
       <div className="multi-line-legend">
         <span className="multi-line-legend-item">
           <span className="multi-line-legend-dot c1" />
-          完成待办
+          完成待办（左轴）
         </span>
         <span className="multi-line-legend-item">
           <span className="multi-line-legend-dot c2" />
-          日程发生
+          日程发生（左轴）
         </span>
         <span className="multi-line-legend-item">
-          <span className="multi-line-legend-dot c3" />
-          时间花费
+          <span className="multi-line-legend-line c3" />
+          时间花费（右轴·虚线）
         </span>
       </div>
     </div>

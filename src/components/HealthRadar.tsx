@@ -1,7 +1,7 @@
 // 健康度雷达图：5 维度五边形雷达 + 中心综合分。尺寸由布局给定（size prop）；
 // 颜色走 --accent / --text-secondary 设计变量。
 import { useEffect, useRef } from "react";
-import { chartRgb, chartVar } from "./StatsCharts";
+import { chartFont, chartRgb, chartVar, useThemeVersion } from "./StatsCharts";
 import "../styles/charts.css"; // 图表组件共享样式（.health-radar 族单源 · 票 08）
 
 type HealthRadarProps = {
@@ -24,8 +24,9 @@ type HealthRadarProps = {
   size?: number;
 };
 
-export default function HealthRadar({ dimensions, labels, total, size = 240 }: HealthRadarProps) {
+export default function HealthRadar({ dimensions, labels, total, size = 224 }: HealthRadarProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const themeVersion = useThemeVersion();
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,10 +48,9 @@ export default function HealthRadar({ dimensions, labels, total, size = 240 }: H
 
     const centerX = size / 2;
     const centerY = size / 2;
-    // 数据多边形半径 + 标签外扩半径：标签（4 字 ≈ 44px 宽）必须完整落在画布
-    // 内——外扩钳制 size/2-22（此前固定 radius+24 在小尺寸下左右标签被裁）
-    const radius = size * 0.28;
-    const labelRadius = Math.min(radius + 22, size / 2 - 24);
+    // 放大有效半径并提亮网格，避免小图四周大面积留白
+    const radius = size * 0.34;
+    const labelRadius = Math.min(radius + 20, size / 2 - 22);
 
     const values = [
       dimensions.digest,
@@ -69,7 +69,7 @@ export default function HealthRadar({ dimensions, labels, total, size = 240 }: H
 
     // 背景网格（4 层同形五边形）+ 轴线
     ctx.strokeStyle = gridColor;
-    ctx.globalAlpha = 0.18;
+    ctx.globalAlpha = 0.55;
     ctx.lineWidth = 1;
     for (let i = 1; i <= 4; i++) {
       const r = (radius * i) / 4;
@@ -123,7 +123,7 @@ export default function HealthRadar({ dimensions, labels, total, size = 240 }: H
 
     // 轴标签（径向外扩，半径已钳制不越画布）
     ctx.fillStyle = labelColor;
-    ctx.font = "11px -apple-system, BlinkMacSystemFont, sans-serif";
+    ctx.font = chartFont(11, 500);
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     labelTexts.forEach((text, i) => {
@@ -132,14 +132,29 @@ export default function HealthRadar({ dimensions, labels, total, size = 240 }: H
       const y = centerY + labelRadius * Math.sin(angle);
       ctx.fillText(text, x, y);
     });
-  }, [dimensions, labels, size]);
+  }, [dimensions, labels, size, themeVersion]);
+
+  const dimRows = [
+    { key: "digest", label: labels.digest, value: dimensions.digest },
+    { key: "load", label: labels.load, value: dimensions.load },
+    { key: "advance", label: labels.advance, value: dimensions.advance },
+    { key: "rhythm", label: labels.rhythm, value: dimensions.rhythm },
+    { key: "ai_collab", label: labels.ai_collab, value: dimensions.ai_collab },
+  ];
+  const ariaSummary = `五维分布雷达图，均值 ${total}；${dimRows
+    .map((d) => `${d.label} ${Math.round(d.value)}`)
+    .join("，")}`;
 
   return (
     <div className="health-radar">
-      <canvas ref={canvasRef} />
-      <div className="health-radar-score">
-        <span className="health-radar-score-label">综合健康度</span>
-        <span className="health-radar-score-value">{total}</span>
+      <canvas ref={canvasRef} role="img" aria-label={ariaSummary} />
+      <div className="health-radar-dims">
+        {dimRows.map((d) => (
+          <div key={d.key} className="health-radar-dim">
+            <span className="health-radar-dim-label">{d.label}</span>
+            <span className="health-radar-dim-value">{Math.round(d.value)}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

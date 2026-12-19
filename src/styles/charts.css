@@ -27,6 +27,12 @@
 /* 下钻行（HBars onRowClick）：可点 + hover 反馈（label 变 accent、条提亮） */
 .hbar-row.clickable {
   cursor: pointer;
+  border-radius: 6px;
+}
+
+.hbar-row.clickable:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 .hbar-row.clickable:hover .hbar-label {
@@ -98,6 +104,11 @@
   transform: translate(-50%, -100%) translateY(-8px);
   z-index: 10;
   box-shadow: var(--shadow-pop);
+  font-variant-numeric: tabular-nums;
+}
+
+.multi-line-tooltip.below {
+  transform: translate(-50%, 10px);
 }
 
 .multi-line-tooltip-date {
@@ -168,6 +179,13 @@
   background: var(--chart-3);
 }
 
+.multi-line-legend-line {
+  width: 14px;
+  height: 0;
+  border-top: 2px dashed var(--chart-3);
+  flex-shrink: 0;
+}
+
 /* —— 健康度雷达（HealthRadar）—— */
 .health-radar {
   position: relative;
@@ -175,31 +193,40 @@
   flex-direction: column;
   align-items: center;
   gap: 10px;
-  padding: 4px 0;
+  padding: 2px 0;
 }
 
 .health-radar canvas {
   display: block;
 }
 
-.health-radar-score {
+.health-radar-dims {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--grid-line);
+}
+
+.health-radar-dim {
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 2px;
 }
 
-.health-radar-score-label {
-  font-size: 11px;
-  font-weight: 500;
+.health-radar-dim-label {
+  font-size: 10.5px;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
-.health-radar-score-value {
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--accent-deep);
-  line-height: 1;
+.health-radar-dim-value {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 /* —— 习惯热力图（HabitHeatmap）—— */
@@ -231,6 +258,7 @@
   z-index: 10;
   box-shadow: var(--shadow-pop);
   white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .habit-heatmap-legend {

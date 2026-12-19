@@ -5,24 +5,21 @@
 // `.report-duo` 双栏行（与每日趋势/习惯分析、项目花费/优先级分布同模板，
 // 左右分割缝上下对齐）。数据只读派生（GET /api/stats/energy-profile），无新
 // 表；样本不足显示积累中。
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { Fingerprint, Zap } from "lucide-react";
 import { fetchEnergyProfile, type EnergyProfile } from "../lib/api";
 import "./EnergyCurve.css";
 
 const WEEKDAY_LABELS = ["一", "二", "三", "四", "五", "六", "日"];
 
-// SVG 几何：viewBox 定宽高，CSS 拉满左卡；文字随比例缩放可接受（标题类不走 SVG）
-const W = 720;
-const H = 172;
-const PAD = { l: 30, r: 10, t: 18, b: 22 };
+// SVG 几何：宽度随容器 ResizeObserver 动态更新，保持轴字恒定 10px（避免三栏窄窗缩放成蚂蚁字）
+const H = 176;
+const PAD = { l: 28, r: 10, t: 20, b: 22 };
 
-const xOf = (hour: number) => PAD.l + ((hour - 6) / (23 - 6)) * (W - PAD.l - PAD.r);
 const yOf = (score: number) => PAD.t + (1 - score / 100) * (H - PAD.t - PAD.b);
-const BAR_W = 20; // 槽宽 ≈38，柱 20 + 间隙 ≥2px 表面分隔（dataviz 惯例）
 
 /** 顶端圆角、底端贴基线的柱 path（矮于两倍圆角半径时退化为矩形） */
-const barPath = (cx: number, top: number, bottom: number, w = BAR_W, r = 3) => {
+const barPath = (cx: number, top: number, bottom: number, w: number, r = 3) => {
   const x = cx - w / 2;
   const h = bottom - top;
   if (h < r * 2) return `M ${x} ${bottom} L ${x} ${top} L ${x + w} ${top} L ${x + w} ${bottom} Z`;
@@ -42,8 +39,26 @@ export default function EnergyCurve({
 }) {
   const [data, setData] = useState<EnergyProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadSeq, setReloadSeq] = useState(0);
   // null = 全部星期汇总；0..6 = 周一..周日（后端 weekday() 口径）
   const [weekday, setWeekday] = useState<number | null>(null);
+  const chartWrapRef = useRef<HTMLDivElement>(null);
+  const [chartW, setChartW] = useState(520);
+
+  useEffect(() => {
+    const el = chartWrapRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver((entries) => {
+      const w = Math.round(entries[0].contentRect.width);
+      if (w > 0) setChartW(Math.max(280, w));
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [data]);
+
+  const xOf = (hour: number) => PAD.l + ((hour - 6) / (23 - 6)) * (chartW - PAD.l - PAD.r);
+  const slotW = (chartW - PAD.l - PAD.r) / 18;
+  const barW = Math.max(8, Math.min(20, Math.round(slotW * 0.58)));
 
   useEffect(() => {
     let alive = true;
@@ -57,7 +72,19 @@ export default function EnergyCurve({
     return () => {
       alive = false;
     };
-  }, [days]);
+  }, [days, reloadSeq]);
+
+  const onTabKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const order: (number | null)[] = [null, 0, 1, 2, 3, 4, 5, 6];
+    const curIdx = order.indexOf(weekday);
+    const nextIdx =
+      e.key === "ArrowRight"
+        ? (curIdx + 1) % order.length
+        : (curIdx - 1 + order.length) % order.length;
+    setWeekday(order[nextIdx]);
+  };
 
   const points = useMemo<Point[]>(() => {
     if (!data) return [];
@@ -105,13 +132,22 @@ export default function EnergyCurve({
     return (
       <section className="report-card energy-card">
         <div className="energy-head">
-          <span className="report-card-title">
+          <h3 className="report-card-title">
             <Zap size={13} strokeWidth={2} className="report-title-ico" />
-            精力画像
-          </span>
+            时段效率
+          </h3>
         </div>
         {error ? (
-          <div className="report-empty">{error}</div>
+          <div className="energy-error-row">
+            <span className="report-empty">{error}</span>
+            <button
+              type="button"
+              className="model-btn ghost energy-retry-btn"
+              onClick={() => setReloadSeq((n) => n + 1)}
+            >
+              重试
+            </button>
+          </div>
         ) : (
           <div className="report-loading">加载精力画像中…</div>
         )}
@@ -123,38 +159,45 @@ export default function EnergyCurve({
     <div className="report-duo">
       <section className="report-card energy-card">
         <div className="energy-head">
-          <span className="report-card-title">
+          <h3 className="report-card-title">
             <Zap size={13} strokeWidth={2} className="report-title-ico" />
-            精力画像
-          </span>
-          <span className="energy-head-sub">柱高 = 该小时完成倾向（完成 ÷ 完成+改期）</span>
+            时段效率
+          </h3>
+          <span className="energy-head-sub">柱高 = 完成率（完成 ÷ 完成+改期）</span>
         </div>
 
         {data.status === "collecting" ? (
           <div className="energy-collecting">
             数据积累中（已完成/改期共 {data.sample_count} 次，至少需要{" "}
-            {data.total_threshold} 次）；右侧先看 AI 学到的作息规则。
+            {data.total_threshold} 次）；右侧可先查看作息规则。
           </div>
         ) : (
           <div className="energy-chips">
             {chipPeak && (
               <span className="energy-chip up">
-                高峰 {String(chipPeak.hour).padStart(2, "0")}:00 · 完成倾向{" "}
+                高峰 {String(chipPeak.hour).padStart(2, "0")}:00 · 完成率{" "}
                 {chipPeak.score}%
               </span>
             )}
             {chipLow && chipPeak && chipLow.hour !== chipPeak.hour && (
               <span className="energy-chip down">
-                低谷 {String(chipLow.hour).padStart(2, "0")}:00 · 完成倾向{" "}
+                低谷 {String(chipLow.hour).padStart(2, "0")}:00 · 完成率{" "}
                 {chipLow.score}%
               </span>
             )}
           </div>
         )}
 
-        <div className="energy-tabs" role="tablist" aria-label="按星期筛选">
+        <div
+          className="energy-tabs"
+          role="tablist"
+          aria-label="按星期筛选"
+          onKeyDown={onTabKeyDown}
+        >
           <button
             type="button"
+            role="tab"
+            aria-selected={weekday === null}
             className={`energy-tab${weekday === null ? " active" : ""}`}
             onClick={() => setWeekday(null)}
           >
@@ -164,6 +207,8 @@ export default function EnergyCurve({
             <button
               key={label}
               type="button"
+              role="tab"
+              aria-selected={weekday === i}
               className={`energy-tab${weekday === i ? " active" : ""}`}
               onClick={() => setWeekday(i)}
             >
@@ -172,14 +217,20 @@ export default function EnergyCurve({
           ))}
         </div>
 
-        <div className="energy-chart">
-          <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="各小时完成倾向柱状图">
+        <div className="energy-chart" ref={chartWrapRef}>
+          <svg
+            width={chartW}
+            height={H}
+            viewBox={`0 0 ${chartW} ${H}`}
+            role="img"
+            aria-label="各小时完成率柱状图"
+          >
             {[25, 50, 75].map((v) => (
               <g key={v}>
                 <line
                   className="energy-grid"
                   x1={PAD.l}
-                  x2={W - PAD.r}
+                  x2={chartW - PAD.r}
                   y1={yOf(v)}
                   y2={yOf(v)}
                 />
@@ -192,7 +243,7 @@ export default function EnergyCurve({
             <line
               className="energy-baseline"
               x1={PAD.l}
-              x2={W - PAD.r}
+              x2={chartW - PAD.r}
               y1={yOf(0)}
               y2={yOf(0)}
             />
@@ -220,9 +271,9 @@ export default function EnergyCurve({
               const top = p.score === 0 ? yOf(0) - 2 : yOf(p.score);
               return (
                 <g key={p.hour}>
-                  <path className="energy-bar" d={barPath(cx, top, yOf(0))}>
+                  <path className="energy-bar" d={barPath(cx, top, yOf(0), barW)}>
                     <title>
-                      {String(p.hour).padStart(2, "0")}:00 · 完成倾向 {p.score}%（样本{" "}
+                      {String(p.hour).padStart(2, "0")}:00 · 完成率 {p.score}%（样本{" "}
                       {p.sample}）
                     </title>
                   </path>
@@ -240,7 +291,7 @@ export default function EnergyCurve({
               );
             })}
             {!hasScore && (
-              <text className="energy-axis" x={W / 2} y={H / 2} textAnchor="middle">
+              <text className="energy-axis" x={chartW / 2} y={H / 2} textAnchor="middle">
                 当前筛选下样本不足（每时段 ≥{data.threshold} 次才出柱）
               </text>
             )}
@@ -261,19 +312,19 @@ export default function EnergyCurve({
 
       <section className="report-card energy-rules-card">
         <div className="energy-rules-head">
-          <span className="report-card-title">
+          <h3 className="report-card-title">
             <Fingerprint size={13} strokeWidth={2} className="report-title-ico" />
-            AI 学到的作息规则
-          </span>
+            作息规则
+          </h3>
           {onOpenMemory && (
             <button type="button" className="energy-memory-link" onClick={onOpenMemory}>
-              去记忆画像管理
+              管理规则
             </button>
           )}
         </div>
         {data.profile.rules.length === 0 ? (
           <div className="energy-rule-empty">
-            暂无作息规则——夜间反思会自动学习，也可在记忆画像中手写。
+            暂无作息规则，系统会根据使用习惯自动总结，也可手动添加。
           </div>
         ) : (
           <ul className="energy-rules">
@@ -282,7 +333,7 @@ export default function EnergyCurve({
                 <span className="energy-rule-content">{r.content}</span>
                 <span className="energy-rule-meta">
                   {r.category} ·{" "}
-                  {r.source === "user_manual" ? "你手写" : `AI 学习 · 置信 ${r.confidence}`}
+                  {r.source === "user_manual" ? "手动添加" : `自动总结 · 置信度 ${r.confidence}`}
                   {r.evidence ? ` · 依据：${r.evidence}` : ""}
                 </span>
               </li>
