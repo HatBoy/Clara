@@ -14,6 +14,7 @@ import {
 import type {
   CloseAction,
   DefaultView,
+  EnergyMode,
   NotifyStyle,
   Settings,
   Sound,
@@ -36,6 +37,11 @@ import "./GeneralSettings.css";
 const CLOSE_OPTIONS: SegmentOption<CloseAction>[] = [
   { value: "hide", label: "隐藏到托盘" },
   { value: "quit", label: "完全退出" },
+];
+
+const ENERGY_MODE_OPTIONS: SegmentOption<EnergyMode>[] = [
+  { value: "auto", label: "自动" },
+  { value: "custom", label: "自定义" },
 ];
 
 const THEME_OPTIONS: SegmentOption<ThemeMode>[] = [
@@ -109,6 +115,21 @@ function GeneralSettings({
   const [serverPort, setServerPortState] = useState(8000);
   const [portDraft, setPortDraft] = useState("8000");
   const [portError, setPortError] = useState<string | null>(null);
+  const [energyError, setEnergyError] = useState<string | null>(null);
+  const updateEnergyRange = (
+    ps: number,
+    pe: number,
+    ls: number,
+    le: number,
+    patch: Partial<Settings>,
+  ) => {
+    if (ps < le && ls < pe) {
+      setEnergyError("黄金精力段与精力低谷段不能重叠");
+      return;
+    }
+    setEnergyError(null);
+    onUpdate(patch);
+  };
   useEffect(() => {
     if (!PORT_EDITABLE) return;
     void fetchServerPort().then((p) => {
@@ -332,6 +353,78 @@ function GeneralSettings({
               />
             </div>
           </div>
+          <div className="settings-row">
+            <div className="settings-row-info">
+              <span className="settings-row-name">精力时段</span>
+              <span className="settings-row-desc">
+                日历标注黄金/低谷时段并参与 AI 排期与拆解，关闭后均不生效
+              </span>
+            </div>
+            <div className="settings-row-control">
+              <div className={`set-lunch-group${s.energyRailEnabled ? "" : " off"}`}>
+                <SetSegmented
+                  value={s.energyMode}
+                  options={ENERGY_MODE_OPTIONS}
+                  onChange={(v) => {
+                    setEnergyError(null);
+                    onUpdate({ energyMode: v });
+                  }}
+                  ariaLabel="精力时段模式"
+                />
+              </div>
+              <SetToggle
+                checked={s.energyRailEnabled}
+                onChange={(v) => {
+                  setEnergyError(null);
+                  onUpdate({ energyRailEnabled: v });
+                }}
+                ariaLabel="启用精力时段"
+              />
+            </div>
+          </div>
+          {s.energyRailEnabled && s.energyMode === "custom" && (
+            <>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-name">黄金精力段</span>
+                  <span className="settings-row-desc">
+                    高优与深度任务优先排入此时段
+                  </span>
+                  {energyError && (
+                    <span role="status" className="settings-feedback-line bad">
+                      {energyError}
+                    </span>
+                  )}
+                </div>
+                <div className="settings-row-control">
+                  <SetTimeRangeSelect
+                    start={s.energyPeakStart}
+                    end={s.energyPeakEnd}
+                    minSpan={30}
+                    onStartChange={(h) => updateEnergyRange(h, s.energyPeakEnd, s.energyLowStart, s.energyLowEnd, { energyPeakStart: h })}
+                    onEndChange={(h) => updateEnergyRange(s.energyPeakStart, h, s.energyLowStart, s.energyLowEnd, { energyPeakEnd: h })}
+                  />
+                </div>
+              </div>
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <span className="settings-row-name">精力低谷段</span>
+                  <span className="settings-row-desc">
+                    事务性轻活尽量安排在此时段
+                  </span>
+                </div>
+                <div className="settings-row-control">
+                  <SetTimeRangeSelect
+                    start={s.energyLowStart}
+                    end={s.energyLowEnd}
+                    minSpan={30}
+                    onStartChange={(h) => updateEnergyRange(s.energyPeakStart, s.energyPeakEnd, h, s.energyLowEnd, { energyLowStart: h })}
+                    onEndChange={(h) => updateEnergyRange(s.energyPeakStart, s.energyPeakEnd, s.energyLowStart, h, { energyLowEnd: h })}
+                  />
+                </div>
+              </div>
+            </>
+          )}
         </div>
       </div>
 

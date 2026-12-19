@@ -471,7 +471,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           （标题/WhenPicker/耗时/优先级）、inbox 与 minutes 无时间（标题/耗时/
           优先级）、hardtask 纯标题（标题）；统一条目删除：标删行灰化划线可恢复，
           确认时整组在后端同时提交 */}
-      {editing && (
+      {pending && editing && (
         <div
           className="copilot-edit"
           onKeyDown={(e) => {
@@ -1033,11 +1033,23 @@ function CopilotPanel({
   const activeStreamRef = useRef<{ key: string; flush: () => string } | null>(null);
   const keySeqRef = useRef(0);
   const hintsTimerRef = useRef<number | undefined>(undefined);
+  const streamNoticeTimerRef = useRef<number | undefined>(undefined);
 
   useEffect(() => () => {
     window.clearTimeout(hintsTimerRef.current);
     window.clearTimeout(copiedTimerRef.current);
+    window.clearTimeout(streamNoticeTimerRef.current);
   }, []);
+
+  const showStreamNotice = (text: string, autoClearMs?: number) => {
+    window.clearTimeout(streamNoticeTimerRef.current);
+    setStreamNotice(text);
+    if (text && autoClearMs) {
+      streamNoticeTimerRef.current = window.setTimeout(() => {
+        setStreamNotice("");
+      }, autoClearMs);
+    }
+  };
 
   const copyMessage = (key: string, content: string) => {
     void navigator.clipboard?.writeText(content).then(() => {
@@ -1094,10 +1106,10 @@ function CopilotPanel({
     draftIdRef.current = draft?.proposalId ?? null;
   }, [draft?.proposalId]);
   const proposalRead = useRef(0);
-  const refreshProposals = () => {
+  const refreshProposals = (): Promise<AiProposal[] | null> => {
     const gen = ++proposalRead.current;
-    void fetchAiProposals().then((rows) => {
-      if (gen !== proposalRead.current) return;
+    return fetchAiProposals().then((rows) => {
+      if (gen !== proposalRead.current) return rows;
       setProposals(rows);
       const activeDraftId = draftIdRef.current;
       const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
@@ -1126,11 +1138,15 @@ function CopilotPanel({
         // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
         mountSplitGhost(latestSplit);
       }
-    }).catch(() => {});
+      return rows;
+    }).catch(() => null);
   };
-  const refreshAll = () => {
-    void fetchAiMessages().then((rows) => setMessages(toPanelMessages(rows))).catch(() => {});
-    refreshProposals();
+  const refreshAll = async (): Promise<AiProposal[] | null> => {
+    const [, latestProposals] = await Promise.all([
+      fetchAiMessages().then((rows) => setMessages(toPanelMessages(rows))).catch(() => {}),
+      refreshProposals(),
+    ]);
+    return latestProposals;
   };
 
   // 挂载拉取会话历史 / 建议列表 / 模型激活态；卸载中断在途流
@@ -1288,7 +1304,7 @@ function CopilotPanel({
     setInput("");
     stopFlagRef.current = false;
     setSending(true);
-    setStreamNotice("");
+    showStreamNotice("");
     setStatusText("");
     setMessages((prev) => [
       ...prev,
@@ -1423,7 +1439,7 @@ function CopilotPanel({
         // fetch 网络层失败（后端未起等）——显示为警示气泡；卸载中断不算错
         if (e instanceof DOMException && e.name === "AbortError") return;
         dropStreamBubble();
-        setStreamNotice("连接中断，请核对后重试");
+        showStreamNotice("连接中断，请核对后重试");
       })
       .finally(() => {
         activeStreamRef.current = null;
@@ -1456,23 +1472,40 @@ function CopilotPanel({
       ++proposalRead.current; // 更旧的列表请求不能覆盖已确认的结果。
       setProposals(prev => prev.map(row => row.id === p.id ? updated : row));
       if (draft?.proposalId === p.id && updated.outcome) onDiscardDraft();
-      setStreamNotice("");
+      showStreamNotice("");
       return true;
     } catch (e) {
-      setStreamNotice((e as {status?:number}).status === 409 ? "已变更，刷新中" : "操作超时，请核对结果");
-      refreshAll();
+      const err = e as { status?: number; detail?: string };
+      if (err.status === 409) {
+        showStreamNotice("正在同步最新状态…");
+        const latest = await refreshAll();
+        if (latest === null) {
+          showStreamNotice("刷新失败，请稍后重试");
+        } else {
+          const fresh = latest.find((row) => row.id === p.id);
+          if (!fresh || fresh.outcome !== null) {
+            showStreamNotice("建议已更新为最新状态", 3500);
+          } else {
+            const cleanDetail = err.detail?.replace(/，请刷新$/, "").trim();
+            showStreamNotice(cleanDetail || "操作未生效，请核对建议内容");
+          }
+        }
+      } else {
+        showStreamNotice(err.detail?.trim() || "操作超时或连接中断，请核对结果");
+        void refreshAll();
+      }
       return false;
     }
   };
 
   const recomputeSplit = async (taskId: string, mode: SplitMode) => {
     if (!onRecomputeSplit) return;
-    setStreamNotice("");
+    showStreamNotice("");
     try {
       await onRecomputeSplit(taskId, mode);
     } catch (e) {
       const detail = (e as { detail?: string }).detail;
-      setStreamNotice(detail ? `重新拆解失败：${detail}` : "重新拆解失败，请刷新后重试。");
+      showStreamNotice(detail ? `重新拆解失败：${detail}` : "重新拆解失败，请刷新后重试。");
       refreshAll();
     }
   };
@@ -1730,7 +1763,7 @@ function CopilotPanel({
               type="button"
               className="copilot-stream-notice-close"
               aria-label="关闭提示"
-              onClick={() => setStreamNotice("")}
+              onClick={() => showStreamNotice("")}
             >
               <X size={13} strokeWidth={2} />
             </button>

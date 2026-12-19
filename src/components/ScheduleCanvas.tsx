@@ -759,10 +759,14 @@ function ScheduleCanvas({
     };
   }, []);
 
-  // 独立峰谷证据驱动的 3px 生物钟精力轨道（纯映射函数见 lib/scheduleStrategy.ts）
+  // 生物钟精力轨道（受设置开关与自动/自定义模式驱动，纯映射函数见 lib/scheduleStrategy.ts）
   const energyRail = useMemo(
-    () => energyRailFromProfile(energyProfile, START, END),
-    [energyProfile, START, END],
+    () => energyRailFromProfile(energyProfile, START, END, settings),
+    [energyProfile, START, END, settings],
+  );
+  const peakRail = useMemo(
+    () => energyRail.find((s) => s.kind === "peak") ?? null,
+    [energyRail],
   );
 
   // 当前查看日命中的已落锚避让窗（仅在拖拽日程或收件箱拖入悬停时显形，完整展开 extra_windows）
@@ -2358,29 +2362,30 @@ function ScheduleCanvas({
               {/* 周视图生物钟精力轨道（2px）与拖拽红线边界透镜 */}
               {energyRail.map((seg) => (
                 <div
-                  key={`werail-${offset}-${seg.kind}-${seg.hour}`}
+                  key={`werail-${offset}-${seg.kind}-${seg.startHour}`}
                   className={`schedule-energy-rail week ${seg.kind}`}
-                  style={{ top: y(seg.hour), height: HOUR_HEIGHT }}
+                  style={{
+                    top: y(seg.startHour),
+                    height: (seg.endHour - seg.startHour) * HOUR_HEIGHT,
+                  }}
                   title={
                     seg.kind === "peak"
-                      ? `黄金精力段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)}`
-                      : `精力低谷段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)}`
+                      ? `黄金精力段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ""}`
+                      : `精力低谷段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ""}`
                   }
                 />
               ))}
               {(drag !== null || todoHovering) &&
-                energyProfile?.peak &&
-                energyProfile.peak.hour >= START &&
-                energyProfile.peak.hour < END &&
+                peakRail &&
                 (todoHovering ||
                   events.find((ev) => ev.id === drag?.eventId)?.priority === "high") && (
                   <div
                     className="schedule-peak-lens week"
                     style={{
-                      top: y(energyProfile.peak.hour),
-                      height: HOUR_HEIGHT,
+                      top: y(peakRail.startHour),
+                      height: (peakRail.endHour - peakRail.startHour) * HOUR_HEIGHT,
                     }}
-                    title={`黄金专注区 · ${fmtTime(energyProfile.peak.hour)}–${fmtTime(energyProfile.peak.hour + 1)}`}
+                    title={`黄金专注区 · ${fmtTime(peakRail.startHour)}–${fmtTime(peakRail.endHour)}`}
                   />
                 )}
               {(drag !== null || todoHovering) &&
@@ -3433,36 +3438,37 @@ function ScheduleCanvas({
             >
               {hourMarks}
 
-              {/* Batch 4 提案 1：时间轴左侧 3px 生物钟精力轨道（仅独立峰谷证据时显形） */}
+              {/* Batch 4 提案 1：时间轴左侧 3px 生物钟精力轨道（受设置开关与自动/自定义驱动） */}
               {energyRail.map((seg) => (
                 <div
-                  key={`erail-${seg.kind}-${seg.hour}`}
+                  key={`erail-${seg.kind}-${seg.startHour}`}
                   className={`schedule-energy-rail ${seg.kind}`}
-                  style={{ top: y(seg.hour), height: HOUR_HEIGHT }}
+                  style={{
+                    top: y(seg.startHour),
+                    height: (seg.endHour - seg.startHour) * HOUR_HEIGHT,
+                  }}
                   title={
                     seg.kind === "peak"
-                      ? `黄金精力段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)} · 历史完成倾向 ${seg.rate}%`
-                      : `精力低谷段 ${fmtTime(seg.hour)}–${fmtTime(seg.hour + 1)} · 历史完成倾向 ${seg.rate}%，建议安排低能耗杂务`
+                      ? `黄金精力段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ` · 历史完成倾向 ${seg.rate}%`}`
+                      : `精力低谷段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ` · 历史完成倾向 ${seg.rate}%`}，建议安排低能耗杂务`
                   }
                 />
               ))}
 
               {/* Batch 4 提案 1：拖拽期黄金专注区高亮引导（拖拽高优日程或待办时浮现） */}
               {(drag !== null || todoHovering) &&
-                energyProfile?.peak &&
-                energyProfile.peak.hour >= START &&
-                energyProfile.peak.hour < END &&
+                peakRail &&
                 (todoHovering ||
                   events.find((ev) => ev.id === drag?.eventId)?.priority === "high") && (
                   <div
                     className="schedule-peak-lens"
                     style={{
-                      top: y(energyProfile.peak.hour),
-                      height: HOUR_HEIGHT,
+                      top: y(peakRail.startHour),
+                      height: (peakRail.endHour - peakRail.startHour) * HOUR_HEIGHT,
                     }}
                   >
                     <span className="schedule-peak-label">
-                      黄金专注区 · {fmtTime(energyProfile.peak.hour)}–{fmtTime(energyProfile.peak.hour + 1)}
+                      黄金专注区 · {fmtTime(peakRail.startHour)}–{fmtTime(peakRail.endHour)}
                     </span>
                   </div>
                 )}

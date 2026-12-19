@@ -1575,10 +1575,44 @@ def _energy_derive(db: Session, days: int) -> tuple:
     return buckets, by_hour, total, peak, low
 
 
+def _fmt_min_hhmm(minutes: int) -> str:
+    return f"{minutes // 60:02d}:{minutes % 60:02d}"
+
+
 def energy_peak_low(db: Session, *, days: int = 30) -> dict | None:
-    """精力峰谷（排期链注入口，2026-11-17 二轮批 1）：与 energy_profile 单源
-    同口径（_energy_derive）。样本不足（collecting）或低谷与高峰同小时时返回
-    None / 无 low 键——注入点据此条件注入，键缺席时行为零变化。"""
+    """精力峰谷（排期链与拆解统一注入口）：
+    - energy_rail_enabled 为 False → 返回 None（不参与 AI 排期与拆解）
+    - energy_mode == "custom" → 返回用户自定义的精确时段（附 range 兼容 hour）
+    - energy_mode == "auto" → 与 energy_profile 单源同口径（_energy_derive）
+    """
+    from services.settings import get_settings
+
+    s = get_settings(db)
+    if not getattr(s, "energy_rail_enabled", True):
+        return None
+    if getattr(s, "energy_mode", "auto") == "custom":
+        ps = int(getattr(s, "energy_peak_start_min", 540))
+        pe = int(getattr(s, "energy_peak_end_min", 660))
+        ls = int(getattr(s, "energy_low_start_min", 840))
+        le = int(getattr(s, "energy_low_end_min", 960))
+        return {
+            "peak": {
+                "hour": ps // 60,
+                "start_min": ps,
+                "end_min": pe,
+                "range": f"{_fmt_min_hhmm(ps)}-{_fmt_min_hhmm(pe)}",
+                "score": 100,
+            },
+            "low": {
+                "hour": ls // 60,
+                "start_min": ls,
+                "end_min": le,
+                "range": f"{_fmt_min_hhmm(ls)}-{_fmt_min_hhmm(le)}",
+                "score": 0,
+            },
+            "source": "custom",
+        }
+
     _, _, total, peak, low = _energy_derive(db, days)
     if peak is None:
         return None

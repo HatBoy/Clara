@@ -287,6 +287,14 @@ class AppSettings(Base):
     # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）：默认开；
     # 关闭或 AI 不可用时绝不弹自动提醒，不影响卡片手动拆解入口
     long_task_split_prompt: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"), comment="长任务自动拆解轻提醒开关")
+    # 精力时段显示开关与自定义区间（2026-12-19）：关 = 隐藏轨道且不参与 AI 排期与拆解；
+    # mode=auto 走近 30 天行为推导，mode=custom 使用下列分钟区间（30m 粒度，互斥不重叠）
+    energy_rail_enabled: Mapped[bool] = mapped_column(Boolean, default=True, server_default=text("1"), comment="精力时段显示与AI排期参与开关")
+    energy_mode: Mapped[str] = mapped_column(String(16), default="auto", server_default="auto", comment="精力时段模式：auto/custom")
+    energy_peak_start_min: Mapped[int] = mapped_column(Integer, default=540, server_default="540", comment="自定义黄金精力段起点（分钟）")
+    energy_peak_end_min: Mapped[int] = mapped_column(Integer, default=660, server_default="660", comment="自定义黄金精力段终点（分钟）")
+    energy_low_start_min: Mapped[int] = mapped_column(Integer, default=840, server_default="840", comment="自定义精力低谷段起点（分钟）")
+    energy_low_end_min: Mapped[int] = mapped_column(Integer, default=960, server_default="960", comment="自定义精力低谷段终点（分钟）")
     # 时间戳统一 Python 侧本地 naive（同 Task/Project 口径，避免 SQLite CURRENT_TIMESTAMP 的 UTC 恒差时区）
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, server_default=func.now(), comment="创建时间")
     updated_at: Mapped[datetime] = mapped_column(

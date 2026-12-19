@@ -125,6 +125,12 @@ def _migrate_app_settings_columns(eng) -> None:
         "onboarded_at": "DATETIME",  # 2026-11-17：首启访谈完成时刻（老库回填）
         "meeting_buffer_enabled": "BOOLEAN DEFAULT 1 NOT NULL",  # 2026-11-17：会议缓冲块开关
         "long_task_split_prompt": "BOOLEAN DEFAULT 1 NOT NULL",  # 2026-12-12：长任务自动拆解轻提醒开关
+        "energy_rail_enabled": "BOOLEAN DEFAULT 1 NOT NULL",  # 2026-12-19：精力时段显示与 AI 排期参与开关
+        "energy_mode": "VARCHAR(16) DEFAULT 'auto' NOT NULL",  # 2026-12-19：精力时段模式 auto/custom
+        "energy_peak_start_min": "INTEGER DEFAULT 540 NOT NULL",  # 2026-12-19：自定义黄金段起点（09:00）
+        "energy_peak_end_min": "INTEGER DEFAULT 660 NOT NULL",  # 2026-12-19：自定义黄金段终点（11:00）
+        "energy_low_start_min": "INTEGER DEFAULT 840 NOT NULL",  # 2026-12-19：自定义低谷段起点（14:00）
+        "energy_low_end_min": "INTEGER DEFAULT 960 NOT NULL",  # 2026-12-19：自定义低谷段终点（16:00）
     }
     missing = [name for name in required if name not in cols]
     if not missing:

@@ -860,6 +860,12 @@ export type ApiSettings = {
   onboarded_at: string | null; // 首启访谈完成时刻（2026-11-17 批 1；空=未访谈）
   meeting_buffer_enabled: boolean; // 会议前后虚拟缓冲块开关（2026-11-17 批 2）
   long_task_split_prompt: boolean; // 长任务（>2h）自动拆解轻提醒开关（2026-12-12）
+  energy_rail_enabled: boolean; // 精力时段显示与 AI 排期参与开关（2026-12-19）
+  energy_mode: "auto" | "custom";
+  energy_peak_start_min: number;
+  energy_peak_end_min: number;
+  energy_low_start_min: number;
+  energy_low_end_min: number;
   weather_city: string | null; // 排期天气对照城市（空 = 停用，Open-Meteo）
   // AI 个性化（2026-10-20）：风格四档 / 哲学预设 id 逗号串 / 自定义哲学文本
   ai_style: "balanced" | "concise" | "detailed" | "rigorous";
@@ -926,6 +932,12 @@ export function toFrontendSettings(s: ApiSettings): Settings {
     onboardedAt: s.onboarded_at ?? null,
     meetingBufferEnabled: s.meeting_buffer_enabled,
     longTaskSplitPrompt: s.long_task_split_prompt ?? true,
+    energyRailEnabled: s.energy_rail_enabled ?? true,
+    energyMode: s.energy_mode ?? "auto",
+    energyPeakStart: (s.energy_peak_start_min ?? 540) / 60,
+    energyPeakEnd: (s.energy_peak_end_min ?? 660) / 60,
+    energyLowStart: (s.energy_low_start_min ?? 840) / 60,
+    energyLowEnd: (s.energy_low_end_min ?? 960) / 60,
     weatherCity: s.weather_city ?? null,
     aiStyle: s.ai_style,
     aiPhilosophy: (s.ai_philosophy ?? "").split(",").filter(Boolean),
@@ -970,6 +982,17 @@ export function toSettingsPatch(patch: Partial<Settings>): Partial<ApiSettings> 
     body.meeting_buffer_enabled = patch.meetingBufferEnabled;
   if ("longTaskSplitPrompt" in patch)
     body.long_task_split_prompt = patch.longTaskSplitPrompt;
+  if ("energyRailEnabled" in patch)
+    body.energy_rail_enabled = patch.energyRailEnabled;
+  if ("energyMode" in patch) body.energy_mode = patch.energyMode;
+  if ("energyPeakStart" in patch)
+    body.energy_peak_start_min = Math.round(patch.energyPeakStart! * 60);
+  if ("energyPeakEnd" in patch)
+    body.energy_peak_end_min = Math.round(patch.energyPeakEnd! * 60);
+  if ("energyLowStart" in patch)
+    body.energy_low_start_min = Math.round(patch.energyLowStart! * 60);
+  if ("energyLowEnd" in patch)
+    body.energy_low_end_min = Math.round(patch.energyLowEnd! * 60);
   if ("weatherCity" in patch) body.weather_city = patch.weatherCity || null; // 空串=停用
   if ("aiStyle" in patch) body.ai_style = patch.aiStyle;
   // 哲学数组 → 逗号串；空数组 → null（清空全部）。"in patch" 判显式设置——否则

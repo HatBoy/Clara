@@ -72,6 +72,13 @@ DEFAULTS: dict = {
     "meeting_buffer_enabled": True,
     # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）：默认开
     "long_task_split_prompt": True,
+    # 精力时段显示开关与自定义区间（2026-12-19）
+    "energy_rail_enabled": True,
+    "energy_mode": "auto",
+    "energy_peak_start_min": 540,
+    "energy_peak_end_min": 660,
+    "energy_low_start_min": 840,
+    "energy_low_end_min": 960,
 }
 
 # 参与粒度与跨字段校验的分钟字段（work_minutes 同走 30 粒度口径）
@@ -84,6 +91,10 @@ _MINUTE_FIELDS = (
     "morning_brief_min",
     "ingest_brief_min",
     "nightly_start_min",
+    "energy_peak_start_min",
+    "energy_peak_end_min",
+    "energy_low_start_min",
+    "energy_low_end_min",
 )
 
 # 用于构造 datetime.time(...) 的报点字段：1440（24:00）会让 time(24, 0) 抛错，
@@ -139,6 +150,17 @@ def _validate_and_repair(merged: dict) -> None:
                 merged["calendar_start_min"], merged["calendar_end_min"],
             )
             merged["lunch_enabled"] = False
+
+    # 自定义精力时段校验（仅 energy_mode == "custom" 生效）：各段至少 30 分钟且互不重叠
+    if merged["energy_mode"] == "custom":
+        ps, pe = merged["energy_peak_start_min"], merged["energy_peak_end_min"]
+        ls, le = merged["energy_low_start_min"], merged["energy_low_end_min"]
+        if pe - ps < 30:
+            raise ValueError("黄金精力段至少需要 30 分钟且起点须早于终点")
+        if le - ls < 30:
+            raise ValueError("精力低谷段至少需要 30 分钟且起点须早于终点")
+        if ps < le and ls < pe:
+            raise ValueError("黄金精力段与精力低谷段不能重叠")
 
     # 提醒提前量档位（None = 不提醒合法）
     lead = merged["reminder_lead_min"]

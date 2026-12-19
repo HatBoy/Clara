@@ -8,6 +8,7 @@ export type ThemeMode = "system" | "light" | "dark";
 export type DefaultView = "day" | "week" | "month"; // 与 ScheduleCanvas 的 viewMode 同构
 export type NotifyStyle = "system" | "floating" | "corner";
 export type Sound = "chime" | "bowl" | "water" | "off";
+export type EnergyMode = "auto" | "custom";
 // AI 回复风格四档（balanced = 默认均衡，零提示词注入）
 export type AiStyle = "balanced" | "concise" | "detailed" | "rigorous";
 
@@ -27,6 +28,13 @@ export type Settings = {
   lunchStart: number;
   lunchEnd: number;
   workHours: number;
+  // 精力时段显示开关与自定义区间（关闭则日历隐藏且不参与 AI 排期与拆解）
+  energyRailEnabled: boolean;
+  energyMode: EnergyMode;
+  energyPeakStart: number;
+  energyPeakEnd: number;
+  energyLowStart: number;
+  energyLowEnd: number;
   // 提醒与通知（提醒调度器未实现，先存偏好）
   reminderLeadMin: number | null; // null = 不提醒；0 = 准时
   notifyStyle: NotifyStyle;
@@ -89,6 +97,12 @@ export const DEFAULT_SETTINGS: Settings = {
   lunchStart: 11.5,
   lunchEnd: 13.5,
   workHours: 8,
+  energyRailEnabled: true,
+  energyMode: "auto",
+  energyPeakStart: 9,
+  energyPeakEnd: 11,
+  energyLowStart: 14,
+  energyLowEnd: 16,
   reminderLeadMin: 15,
   notifyStyle: "floating",
   sound: "off",

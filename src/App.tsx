@@ -1355,8 +1355,15 @@ function App() {
   // 建任务、改期、删除、拆解替换和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
   const handleDecide = useCallback(
     async (id: string, items: ProposalDecision[]) => {
-      if (!items.length || items.some((it) => !it.item_id))
-        throw new Error("建议已变更，请刷新");
+      if (!items.length || items.some((it) => !it.item_id)) {
+        const err = new Error("建议已变更，请刷新") as Error & {
+          status?: number;
+          detail?: string;
+        };
+        err.status = 409;
+        err.detail = "建议已变更，请刷新";
+        throw err;
+      }
       try {
         const res = await decideProposal(id, items);
         if (res.proposal.outcome !== null) {

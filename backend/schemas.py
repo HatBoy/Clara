@@ -359,6 +359,13 @@ class SettingsOut(BaseModel):
     meeting_buffer_enabled: bool = True
     # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）
     long_task_split_prompt: bool = True
+    # 精力时段显示开关与自定义区间（2026-12-19）
+    energy_rail_enabled: bool = True
+    energy_mode: Literal["auto", "custom"] = "auto"
+    energy_peak_start_min: int = 540
+    energy_peak_end_min: int = 660
+    energy_low_start_min: int = 840
+    energy_low_end_min: int = 960
     updated_at: datetime
 
 
@@ -425,6 +432,13 @@ class SettingsUpdate(BaseModel):
     meeting_buffer_enabled: bool | None = None
     # 长任务（>2h）自动拆解轻提醒开关（2026-12-12，long-task-split 票 03）
     long_task_split_prompt: bool | None = None
+    # 精力时段显示开关与自定义区间（2026-12-19）
+    energy_rail_enabled: bool | None = None
+    energy_mode: Literal["auto", "custom"] | None = None
+    energy_peak_start_min: int | None = Field(default=None, ge=0, le=1440)
+    energy_peak_end_min: int | None = Field(default=None, ge=0, le=1440)
+    energy_low_start_min: int | None = Field(default=None, ge=0, le=1440)
+    energy_low_end_min: int | None = Field(default=None, ge=0, le=1440)
 
 
 class StatsImageExportIn(BaseModel):

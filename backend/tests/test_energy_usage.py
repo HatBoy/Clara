@@ -108,6 +108,50 @@ def test_energy_peak_low_shapes():
         assert energy_peak_low(db, days=30) is None
 
 
+def test_energy_peak_low_settings_toggle_and_custom(client: TestClient):
+    from services.stats import energy_peak_low
+
+    base = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    with TestingSessionLocal() as db:
+        tid = _make_task(db)
+        for i in range(5):
+            _event(db, tid, "done", (base - timedelta(days=i)).replace(hour=9))
+        for i in range(5):
+            _event(db, tid, "reschedule", (base - timedelta(days=i)).replace(hour=20))
+        db.commit()
+
+    # 关闭总开关：即使有足够样本，AI 排期与拆解也不再注入精力时段
+    r_off = client.patch("/api/settings", json={"energy_rail_enabled": False})
+    assert r_off.status_code == 200
+    with TestingSessionLocal() as db:
+        assert energy_peak_low(db, days=30) is None
+
+    # 开启 + 自定义时段：返回精确区间且 source == "custom"
+    r_custom = client.patch("/api/settings", json={
+        "energy_rail_enabled": True,
+        "energy_mode": "custom",
+        "energy_peak_start_min": 600,
+        "energy_peak_end_min": 750,
+        "energy_low_start_min": 900,
+        "energy_low_end_min": 1020,
+    })
+    assert r_custom.status_code == 200
+    with TestingSessionLocal() as db:
+        out = energy_peak_low(db, days=30)
+    assert out == {
+        "peak": {"hour": 10, "start_min": 600, "end_min": 750, "range": "10:00-12:30", "score": 100},
+        "low": {"hour": 15, "start_min": 900, "end_min": 1020, "range": "15:00-17:00", "score": 0},
+        "source": "custom",
+    }
+
+    # 自定义模式下两段重叠 → 422
+    r_bad = client.patch("/api/settings", json={
+        "energy_low_start_min": 720,
+        "energy_low_end_min": 840,
+    })
+    assert r_bad.status_code == 422
+
+
 def test_energy_endpoint_validates_days(client: TestClient):
     assert client.get("/api/stats/energy-profile", params={"days": 7}).status_code == 200
     assert client.get("/api/stats/energy-profile", params={"days": 15}).status_code == 422
