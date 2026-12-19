@@ -23,12 +23,56 @@
   right: 0;
   z-index: 30; /* 同日程详情浮层档（面板内无更高层） */
   width: 248px;
+  max-height: min(360px, 60vh);
+  overflow-y: auto;
   padding: 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--glass-pop-soft);
   backdrop-filter: var(--glass-blur-pop);
   box-shadow: var(--glass-rim), var(--shadow-pop);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .copilot-hints-pop,
+  .copilot-invite-input {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .copilot-hints-pop:hover,
+  .copilot-invite-input:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+.copilot-hints-pop::-webkit-scrollbar,
+.copilot-invite-input::-webkit-scrollbar {
+  width: 5px;
+}
+
+.copilot-hints-pop::-webkit-scrollbar-track,
+.copilot-invite-input::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.copilot-hints-pop::-webkit-scrollbar-thumb,
+.copilot-invite-input::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.copilot-hints-pop:hover::-webkit-scrollbar-thumb,
+.copilot-invite-input:hover::-webkit-scrollbar-thumb,
+.copilot-hints-pop::-webkit-scrollbar-thumb:hover,
+.copilot-invite-input::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb);
+}
+
+.copilot-hints-group {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -91,23 +135,23 @@
   user-select: none;
 }
 
-/* 错误气泡（not_ready / agent_error / 网络失败）：警示 tint（copilot 独有态） */
-.copilot-msg.error .copilot-bubble {
-  background: var(--danger-softer);
-  border-color: var(--danger);
-  color: var(--danger-deep);
-}
-
-/* Markdown 气泡公共族在 chat-common.css；copilot 差集（任务列表/代码块滚动条）
-   已由票 10 升公共——两面板 md 渲染同构 */
+/* 错误气泡样式已单源收归 chat-common.css */
 
 /* 空态（发送指示 typing 公共规格在 chat-common.css） */
 .copilot-empty {
   margin: auto;
   padding: 0 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
   font-size: 12.5px;
   color: var(--text-muted);
   text-align: center;
+}
+
+.copilot-empty .copilot-quick-prompts {
+  justify-content: center;
 }
 
 /* 零激活引导卡 */
@@ -156,13 +200,56 @@
   background: var(--glass-card);
   border: 1px solid var(--border);
   box-shadow: var(--glass-rim);
+  transition: opacity 0.15s;
+}
+
+.copilot-proposal.settled {
+  opacity: 0.78;
+  background: var(--glass-panel);
+}
+
+.copilot-proposal.settled:hover {
+  opacity: 1;
 }
 
 .copilot-proposal-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
+}
+
+.copilot-preview-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.copilot-preview-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+
+.copilot-preview-pill:hover {
+  background: var(--accent-border);
+}
+
+.copilot-preview-pill:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 /* 卡头元信息（workflow_label / 待处理计数 <small>）：11px 灰不承重，
@@ -321,9 +408,10 @@
   color: var(--text-muted);
 }
 
-/* 建议卡按钮族（引导卡复用） */
+/* 建议卡按钮族（引导卡复用）：窄栏下允许自动换行 */
 .copilot-prop-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 
@@ -463,8 +551,8 @@
    组内控件全部复用 InboxPanel.css 的 inbox-pill-group / inbox-todo-duration /
    inbox-todo-prio-item 类族（全局加载单源，勿在此重写） */
 .copilot-edit-attr {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   align-items: center;
 }
@@ -571,16 +659,7 @@
   background: var(--grid-line);
 }
 
-.copilot-new-msg-btn {
-  position: absolute;
-  right: 20px;
-  bottom: 72px;
-  z-index: 6;
-  height: 28px;
-  padding: 0 12px;
-  border-radius: 999px;
-  box-shadow: var(--shadow-detail);
-}
+/* 回底胶囊已单源收归 chat-common.css */
 
 /* 任务拆解专属草案卡（ADR-0002 / ADR-0001 全局令牌 + :focus-visible） */
 .copilot-split-body {
@@ -645,9 +724,10 @@
 
 .copilot-split-item-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px 8px;
 }
 
 .copilot-split-unscheduled {

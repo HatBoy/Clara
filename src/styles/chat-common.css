@@ -1,28 +1,23 @@
-/* 聊天面板公共样式（显式共享单源 · 2026-12-08 票 08 抽取，票 10 扩容）
+/* 聊天面板公共样式（显式共享单源 · 2026-12-08 票 08 抽取，2026-12-19 全面收口）
    ------------------------------------------------------------
    日程助手（CopilotPanel · .copilot-*）与统计问答（StatsChatPanel ·
    .stats-*）两面板「同规格统一」的公共规则单源：同规格选择器分组定义
    （.copilot-X, .stats-X），改一处两边同步——由构造保证，不再手工平行
-   维护两份 CSS。票 08 迁入面板底/header/feed/气泡/md/流式光标/typing/
-   footer/发送钮族/输入内芯公共核；票 10 裁决收编两份平行维护的指令联想
-   弹层（cmd-pop 族）与 md 差集（GFM 任务列表/代码块滚动条）、统一头部
-   动作区 gap，并补齐交互件焦点态（票 09 规格）。
+   维护两份 CSS。
    消费方（显式 import 本文件）：CopilotPanel.tsx / StatsChatPanel.tsx。
    分工边界：
-   - 面板底/header/title/折叠钮/header-actions/feed+滚动条/气泡三态/
-     流式光标/md 族（含任务列表与 pre 滚动条）/typing/footer/指令联想
-     弹层/发送钮族/输入内芯公共核 → 本文件
-   - 布局差异与各自独有件留面板 css：copilot 的建议卡系/hints/编辑区、
-     stats 的复盘条/facts 确认条、textarea 自增高内芯
-   - 胶囊壳盒视觉（边框/圆角 12/玻璃底/焦点）在 tokens.css 输入族胶囊壳
-     （两面板类名都在桥接选择器内）
-   级联：共享规则与面板残则无同选择器冲突（残则只留差集声明），顺序无关；
-   .copilot-msg 的 gap 由面板 css 补充声明叠加。 */
+   - 面板底/header/title/折叠钮/header-actions/feed+滚动条/气泡四态（含 error）/
+     复制与重试微操作/日分隔线/流式光标/md 族（含表格横向滚动、任务列表与
+     pre 滚动条）/typing 脉冲点/回底胶囊/footer 顶线/内联清空确认条/
+     指令联想弹层/自增高胶囊输入与发送钮族/欢迎态起步胶囊/reduced-motion → 本文件
+   - 各自独有件留面板 css：copilot 的建议卡系/hints/编辑区，stats 的复盘条/facts 确认条
+   - 胶囊壳盒视觉（边框/圆角 12/玻璃底/焦点）在 tokens.css 输入族胶囊壳 */
 
-/* —— 面板底：半透明 tint 不挂 blur（栏内弹层无关，背后是平滑渐变挂 blur
-   无增益——毛玻璃红线，两面板同规） —— */
+/* —— 面板底：半透明 tint 不挂 blur（毛玻璃红线，两面板同规）；
+   补 position: relative 供「↓ 新消息」回底胶囊精准锚定 —— */
 .copilot,
 .stats-chat-panel {
+  position: relative;
   display: flex;
   flex-direction: column;
   background: var(--glass-panel);
@@ -81,14 +76,13 @@
   color: var(--text-secondary);
 }
 
-/* 焦点态（票 09 规格单源）：仅键盘 Tab 导航出现描边，鼠标点击零变化 */
 .copilot-collapse:focus-visible,
 .stats-chat-close-btn:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 
-/* 头部右侧动作区（票 10 统一 gap 6：copilot 问号+折叠 / stats 折叠） */
+/* 头部右侧动作区（统一 gap 6：copilot 问号+折叠 / stats 折叠） */
 .copilot-header-actions,
 .stats-chat-header-actions {
   display: flex;
@@ -123,7 +117,7 @@
 
 .copilot-feed::-webkit-scrollbar,
 .stats-chat-feed::-webkit-scrollbar {
-  width: 4px;
+  width: 5px;
 }
 
 .copilot-feed::-webkit-scrollbar-track,
@@ -146,7 +140,29 @@
   background: var(--scrollbar-thumb);
 }
 
-/* —— 气泡：user 右对齐自底色、assistant 左对齐玻璃卡 —— */
+/* —— 日期分隔线（跨日持久对话共享） —— */
+.copilot-day-divider,
+.stats-day-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 4px 0;
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.copilot-day-divider::before,
+.copilot-day-divider::after,
+.stats-day-divider::before,
+.stats-day-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+/* —— 气泡：user 右对齐浅印底、assistant 左对齐玻璃卡、error 朱批浅底 —— */
 .copilot-msg,
 .stats-msg {
   display: flex;
@@ -171,8 +187,7 @@
   word-break: break-word;
 }
 
-/* user 气泡：与统计问答面板统一的中和区分度——accent 浅底紫字（比灰底明显、
-   比深底柔和），两面板 user 气泡同款（2026-11-08 统一定稿） */
+/* user 气泡：accent 浅底紫字，两面板同款 */
 .copilot-msg.user .copilot-bubble,
 .stats-msg.user .stats-bubble {
   background: var(--accent-softer);
@@ -187,6 +202,81 @@
   border: 1px solid var(--border);
   border-bottom-left-radius: 4px;
   box-shadow: var(--glass-rim);
+}
+
+.copilot-msg.error .copilot-bubble,
+.stats-msg.error .stats-bubble {
+  background: var(--danger-softer);
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  color: var(--danger-deep);
+  border-bottom-left-radius: 4px;
+}
+
+/* —— 助手/错误气泡微操作行（复制 / 重试）：平时弱化，悬停或键盘聚焦清晰 —— */
+.chat-msg-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+.copilot-msg:hover .chat-msg-actions,
+.copilot-msg:focus-within .chat-msg-actions,
+.stats-msg:hover .chat-msg-actions,
+.stats-msg:focus-within .chat-msg-actions,
+.copilot-msg.error .chat-msg-actions,
+.stats-msg.error .chat-msg-actions {
+  opacity: 1;
+}
+
+.chat-msg-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 6px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
+}
+
+.chat-msg-action-btn:hover {
+  background: var(--grid-line);
+  color: var(--text-secondary);
+}
+
+.chat-msg-action-btn.copied {
+  color: var(--green);
+}
+
+.chat-msg-action-btn.retry {
+  color: var(--danger-deep);
+}
+
+.chat-msg-action-btn.retry:hover {
+  background: var(--danger-softer);
+}
+
+.chat-msg-action-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* 流式停止尾部轻标注 */
+.chat-stopped-tag {
+  margin-left: 6px;
+  font-size: 11.5px;
+  color: var(--text-muted);
 }
 
 /* 打字机流式光标：正文后随 ▍ 闪烁（reply 终帧撤 .streaming 切 md 渲染） */
@@ -204,8 +294,47 @@
   }
 }
 
-/* —— Markdown 气泡（assistant 终态）：解除 pre-wrap 防与块级元素换行双重
-   显示；样式族全部复用 tokens 变量 —— */
+/* —— 欢迎态 / 空态起步胶囊（两面板统一视觉语言） —— */
+.copilot-quick-prompts,
+.stats-quick-prompts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 2px;
+}
+
+.copilot-quick-prompt,
+.stats-quick-prompt {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass-card);
+  color: var(--text-body);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background 0.15s,
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.copilot-quick-prompt:hover,
+.stats-quick-prompt:hover {
+  background: var(--accent-softer);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
+}
+
+.copilot-quick-prompt:focus-visible,
+.stats-quick-prompt:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* —— Markdown 气泡（assistant 终态）：解除 pre-wrap 防与块级元素换行双重显示 —— */
 .copilot-md,
 .stats-md {
   white-space: normal;
@@ -246,6 +375,7 @@
   color: var(--accent-deep);
 }
 
+/* 标题守住 DESIGN.md「两档字重 Rule」：显式 600 + --text-strong */
 .copilot-md h1,
 .copilot-md h2,
 .copilot-md h3,
@@ -256,6 +386,8 @@
 .stats-md h4 {
   margin: 10px 0 6px;
   line-height: 1.4;
+  font-weight: 600;
+  color: var(--text-strong);
 }
 
 .copilot-md h1,
@@ -306,49 +438,63 @@
   padding: 0;
 }
 
-/* GFM 任务列表：去掉项目符号，勾选框留原生样式（票 10 由 copilot 差集升
-   公共——两面板 md 渲染同构，stats 侧此前缺规格会出双重符号） */
+/* GFM 任务列表：去掉项目符号，勾选框留原生样式 */
 .copilot-md li.task-list-item,
 .stats-md li.task-list-item {
   list-style: none;
 }
 
-/* 代码块横向滚动条统一细条规格 */
+/* 表格横向滚动包裹层：防止 420px 窄栏撑破气泡 */
+.chat-md-table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  margin: 6px 0;
+}
+
+/* 代码块与表格横向滚动条统一 5px 细条规格 + Firefox 兜底 */
 @supports not selector(::-webkit-scrollbar) {
   .copilot-md pre,
-  .stats-md pre {
+  .stats-md pre,
+  .chat-md-table-wrap {
     scrollbar-width: thin;
     scrollbar-color: transparent transparent;
   }
 
   .copilot-md pre:hover,
-  .stats-md pre:hover {
+  .stats-md pre:hover,
+  .chat-md-table-wrap:hover {
     scrollbar-color: var(--scrollbar-thumb) transparent;
   }
 }
 
 .copilot-md pre::-webkit-scrollbar,
-.stats-md pre::-webkit-scrollbar {
-  height: 4px;
+.stats-md pre::-webkit-scrollbar,
+.chat-md-table-wrap::-webkit-scrollbar {
+  height: 5px;
 }
 
 .copilot-md pre::-webkit-scrollbar-track,
-.stats-md pre::-webkit-scrollbar-track {
+.stats-md pre::-webkit-scrollbar-track,
+.chat-md-table-wrap::-webkit-scrollbar-track {
   background: transparent;
 }
 
 .copilot-md pre::-webkit-scrollbar-thumb,
-.stats-md pre::-webkit-scrollbar-thumb {
+.stats-md pre::-webkit-scrollbar-thumb,
+.chat-md-table-wrap::-webkit-scrollbar-thumb {
   background: transparent;
   border-radius: 999px;
 }
 
 .copilot-md pre:hover::-webkit-scrollbar-thumb,
 .stats-md pre:hover::-webkit-scrollbar-thumb,
+.chat-md-table-wrap:hover::-webkit-scrollbar-thumb,
 .copilot-md pre::-webkit-scrollbar-thumb:hover,
 .stats-md pre::-webkit-scrollbar-thumb:hover,
+.chat-md-table-wrap::-webkit-scrollbar-thumb:hover,
 .copilot-md pre::-webkit-scrollbar-thumb:active,
-.stats-md pre::-webkit-scrollbar-thumb:active {
+.stats-md pre::-webkit-scrollbar-thumb:active,
+.chat-md-table-wrap::-webkit-scrollbar-thumb:active {
   background: var(--scrollbar-thumb);
 }
 
@@ -362,7 +508,6 @@
 
 .copilot-md table,
 .stats-md table {
-  margin: 6px 0;
   border-collapse: collapse;
 }
 
@@ -373,11 +518,21 @@
   border: 1px solid var(--border);
   padding: 4px 8px;
   font-size: 12.5px;
+  white-space: nowrap;
 }
 
 .copilot-md a,
 .stats-md a {
-  color: var(--accent);
+  color: var(--accent-deep);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.copilot-md a:focus-visible,
+.stats-md a:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 .copilot-md hr,
@@ -392,27 +547,110 @@
   max-width: 100%;
 }
 
-/* —— 发送指示 —— */
+/* —— 发送指示：左侧 6px 脉冲靛点，消除长思考假死感 —— */
 .copilot-typing,
 .stats-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 12.5px;
   color: var(--text-muted);
 }
 
-/* —— 底部输入舱：命令弹层定位锚 —— */
+.copilot-typing::before,
+.stats-typing::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: chat-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes chat-pulse {
+  0%,
+  100% {
+    opacity: 0.35;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
+}
+
+/* —— 回底胶囊（「↓ 新消息」）：两面板统一，锚定 .copilot/.stats-chat-panel —— */
+.copilot-new-msg-btn,
+.stats-new-msg-btn {
+  position: absolute;
+  right: 20px;
+  bottom: 76px;
+  z-index: 20;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 12px;
+  border: 1px solid var(--accent-border);
+  border-radius: 999px;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  box-shadow: var(--shadow-detail);
+  transition: background 0.15s;
+}
+
+.copilot-new-msg-btn:hover,
+.stats-new-msg-btn:hover {
+  background: var(--accent-border);
+}
+
+.copilot-new-msg-btn:focus-visible,
+.stats-new-msg-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+/* —— 底部输入舱：顶线与头部对称，命令弹层/清空确认定位锚 —— */
 .copilot-footer,
 .stats-chat-footer {
   position: relative;
   flex-shrink: 0;
-  padding: 14px 18px 18px;
+  padding: 12px 18px 16px;
   background: var(--glass-panel);
+  border-top: 1px solid var(--footer-line);
 }
 
-/* —— 指令联想弹层（票 10 由两份平行 CSS 收编单源）：输入 / 前缀过滤、
-   向上弹的 absolute 叶子挂 frost（毛玻璃弹层红线）。左右 18px 精确对齐
-   胶囊壳外缘（= footer 侧向内距，旧 copilot 14 / stats 0 各自漂移）；
-   底色 --glass-pop-soft 透感弹层档（0.55 局部透 + blur-pop，同问号语句
-   弹层的用户定稿语言；--glass-pop 0.78 观感近实色不借用） —— */
+/* —— /clear 内联二次确认条 —— */
+.chat-clear-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 12px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: 10px;
+  background: var(--glass-card);
+  box-shadow: var(--glass-rim);
+}
+
+.chat-clear-confirm-text {
+  font-size: 12.5px;
+  color: var(--text-strong);
+}
+
+.chat-clear-confirm-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+
+/* —— 指令联想弹层（两面板统一单源）：absolute 叶子挂 frost —— */
 .copilot-cmd-pop,
 .stats-cmd-pop {
   position: absolute;
@@ -446,9 +684,9 @@
   cursor: pointer;
 }
 
-/* 键盘高亮（copilot ↑↓ 移动 .active，stats 无键盘导航不预置）与悬停同底色 */
 .copilot-cmd-item.active,
 .copilot-cmd-item:hover,
+.stats-cmd-item.active,
 .stats-cmd-item:hover {
   background: var(--grid-line);
 }
@@ -456,7 +694,7 @@
 .copilot-cmd-item:focus-visible,
 .stats-cmd-item:focus-visible {
   outline: 2px solid var(--accent-border);
-  outline-offset: -2px; /* 弹层选项内缩防裁剪（同 set-select-option） */
+  outline-offset: -2px;
 }
 
 .copilot-cmd-name,
@@ -473,23 +711,73 @@
   color: var(--text-muted);
 }
 
-/* —— 输入内芯公共核（透明内芯：盒视觉全部由胶囊壳承担）——copilot 单行 /
-   stats 多行自增高的差异声明在各面板 css —— */
+/* —— 胶囊输入容器：单行 44px（32px 内芯 + 6px 上下内距），多行向上自增高，发送钮贴底 —— */
+.copilot-input,
+.stats-chat-input {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 6px 6px 6px 14px;
+}
+
+/* —— 输入内芯：两面板统一自增高 textarea（单行 32px，最高 120px + 5px 细滚动条） —— */
 .copilot-input-text,
 .stats-input-text {
   flex: 1;
   min-width: 0;
+  min-height: 32px;
+  max-height: 120px;
+  padding: 6px 0;
   border: none;
   background: transparent;
   outline: none;
+  resize: none;
+  overflow-y: auto;
   font-family: inherit;
   font-size: 13px;
+  line-height: 20px;
   color: var(--text-primary);
 }
 
 .copilot-input-text::placeholder,
 .stats-input-text::placeholder {
   color: var(--text-muted);
+}
+
+@supports not selector(::-webkit-scrollbar) {
+  .copilot-input-text,
+  .stats-input-text {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .copilot-input-text:hover,
+  .stats-input-text:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+.copilot-input-text::-webkit-scrollbar,
+.stats-input-text::-webkit-scrollbar {
+  width: 5px;
+}
+
+.copilot-input-text::-webkit-scrollbar-track,
+.stats-input-text::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.copilot-input-text::-webkit-scrollbar-thumb,
+.stats-input-text::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.copilot-input-text:hover::-webkit-scrollbar-thumb,
+.stats-input-text:hover::-webkit-scrollbar-thumb,
+.copilot-input-text::-webkit-scrollbar-thumb:hover,
+.stats-input-text::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb);
 }
 
 /* —— 发送钮：32×32 / 8px / accent 底 / 箭头图标 —— */
@@ -535,19 +823,37 @@
   color: var(--text-muted);
 }
 
-/* —— Batch 3 UI/UX 精修（流式停止按钮与统计斜杠命令激活态） —— */
+/* —— 流式停止按钮 —— */
 .copilot-send.stopping,
 .stats-send.stopping {
   background: var(--danger);
-  color: #fff;
+  color: #ffffff;
 }
 
 .copilot-send.stopping:hover,
 .stats-send.stopping:hover {
-  opacity: 0.9;
+  background: var(--danger-hover);
 }
 
-.stats-cmd-item.active {
-  background: var(--grid-line);
-  color: var(--accent-deep);
+/* —— 减少动态效果降级 —— */
+@media (prefers-reduced-motion: reduce) {
+  .copilot-bubble.streaming::after,
+  .stats-bubble.streaming::after,
+  .copilot-typing::before,
+  .stats-typing::before {
+    animation: none;
+  }
+
+  .copilot-collapse,
+  .stats-chat-close-btn,
+  .chat-msg-actions,
+  .chat-msg-action-btn,
+  .copilot-quick-prompt,
+  .stats-quick-prompt,
+  .copilot-new-msg-btn,
+  .stats-new-msg-btn,
+  .copilot-send,
+  .stats-send {
+    transition: none;
+  }
 }

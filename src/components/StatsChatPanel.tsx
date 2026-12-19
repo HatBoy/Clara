@@ -2,38 +2,51 @@
 // + 复盘上下文注入 system，不进 ChatTurn、不走意图路由——与日程助手上下文
 // 完全隔离）。days 由页面传入跟随 7/30/90 范围；组件常驻渲染（App 层
 // display:none 切换），折叠不丢对话。历史持久化于 stats_messages 表
-// （2026-11-16 真机批七：此前纯内存态切页即清；现挂载拉取、每轮落库、
-// /clear 物理删——随 WebDAV 同步多端一致，对端 /clear 经删除传播生效）。
-// 复盘引导会话（mode=review）是「对话上的透镜」而非清屏仪式（2026-12
-// stats-review-inplace 批）：输入「开始复盘」等短语进入——对话原样继承、短语
-// 本身即消息；AI 引导「最满意 → 最大卡点 → 下期改进」逐项反思，总结轮沉淀
-// 候选经 facts 帧到达，确认条一键落 Tier 2 记忆、确认后自动退出。
-// UI 与日程助手（CopilotPanel）同规格统一：面板底/header/feed/气泡/一体胶囊
-// 输入/发送钮/打字机光标均对齐；斜杠命令 /clear /stop /compact /review（联想弹层）。
+// （挂载拉取、每轮成功落库、/clear 经内联二次确认后物理删并随 WebDAV 同步）。
+// 复盘引导会话（mode=review）保持「对话上的原位透镜」：通过文字短语「开始复盘」
+// 或 /review 命令触发，不新增 header 按钮或额外页面。
+// 与日程助手共享 ChatComposer（自增高多行/斜杠命令/停流/清空确认）与
+// ChatMarkdown（memo/外链拦截/表格横向滚动）及 chat-common.css 公共规格。
 import { memo, useEffect, useRef, useState } from "react";
-import { ArrowUp, MessageCircle, PanelRightClose, Square } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Check, Copy, MessageCircle, PanelRightClose, RotateCcw, X } from "lucide-react";
 import {
   appendStatsMessage,
   askStats,
   clearStatsMessages,
+  fetchModels,
   fetchStatsMessages,
   saveStatsFact,
   type StatsAskTurn,
   type StatsFactCandidate,
 } from "../lib/api";
 import { useStickToBottom } from "../lib/useStickToBottom";
-import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
+import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
+import { ChatMarkdown } from "./chat/ChatMarkdown";
+import "../styles/chat-common.css";
 import "./StatsChatPanel.css";
 
 type Message = {
   role: "user" | "assistant";
   content: string;
+  error?: boolean;
+  stopped?: boolean;
+  createdAt?: string;
 };
 
-const WELCOME =
-  "已加载当前范围的数据与历史报告。可以直接提问、点下方问题，或输入 `/` 查看命令。";
+function msgDayKey(iso?: string): string {
+  if (!iso) return "";
+  const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m ? m[1] : "";
+}
+
+function formatDayDivider(dayKey: string, todayKey: string, yesterdayKey: string): string {
+  if (dayKey === todayKey) return "今天";
+  if (dayKey === yesterdayKey) return "昨天";
+  const [, mm, dd] = dayKey.split("-");
+  return `${Number(mm)}月${Number(dd)}日`;
+}
+
+const WELCOME = "直接问，或输入 / 查看命令。";
 
 const QUICK_PROMPTS = [
   { label: "完成情况怎么样", text: "近期完成情况怎么样？", review: false },
@@ -42,29 +55,36 @@ const QUICK_PROMPTS = [
   { label: "开始复盘", text: "开始复盘", review: true },
 ];
 
-/** 复盘短语白名单（trim 后全等精确匹配，非子串/正则——含「复盘」的普通提问零误触）：
- *  进入集仅普通问答态生效（复盘中再发由 LLM 自然回应）、退出集仅复盘态生效（对称）；
- *  REVIEW_OPENING = /review 命令进入时等效发出的短语 */
+/** 复盘短语白名单（trim 后全等精确匹配，非子串/正则——含「复盘」的普通提问零误触） */
 const REVIEW_OPENING = "开始复盘";
 const REVIEW_ENTER = new Set([REVIEW_OPENING, "复盘模式"]);
 const REVIEW_EXIT = new Set(["退出复盘", "结束复盘"]);
 
-/** 斜杠命令（与日程助手同款交互形态；历史仅携带尾部 6 条入上下文，/compact 诚实提示） */
-const COMMANDS: { name: string; desc: string }[] = [
-  { name: "/clear", desc: "清空当前对话（多端同步）" },
-  { name: "/stop", desc: "停止生成" },
-  { name: "/compact", desc: "压缩上下文（统计问答仅携带最近几条，无需压缩）" },
-  { name: "/review", desc: "进入 / 退出复盘引导" },
+/** 斜杠命令：/clear 置于末尾防 `/` + Enter 误触清库 */
+const COMMANDS: SlashCommand[] = [
+  { name: "/review", desc: "切换复盘" },
+  { name: "/stop", desc: "停止" },
+  { name: "/compact", desc: "无需压缩（只带近 6 条）" },
+  { name: "/clear", desc: "清空对话" },
 ];
 
 function StatsChatPanel({
   onCollapse,
   days,
+  aiEnabled = true,
+  onOpenSettings,
+  refreshKey,
   style,
 }: {
   onCollapse: () => void;
   /** 跟随统计页范围（问答上下文随之切换） */
   days: 7 | 30 | 90;
+  /** AI 总闸状态（关闭时展示引导卡并禁用输入） */
+  aiEnabled?: boolean;
+  /** 跳转设置页（模型接入 / 智能体） */
+  onOpenSettings?: (menu: "model" | "agent") => void;
+  /** 设置页变更模型后触发重查激活态 */
+  refreshKey?: number;
   style?: React.CSSProperties;
 }) {
   const [messages, setMessages] = useState<Message[]>([
@@ -75,46 +95,92 @@ function StatsChatPanel({
   ]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  // 复盘引导模式（mode=review）；pendingFacts = 总结轮 facts 帧的沉淀候选
+  const [modelReady, setModelReady] = useState(true);
+  const [guideDismissed, setGuideDismissed] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
-  const [pendingFacts, setPendingFacts] = useState<StatsFactCandidate[] | null>(
-    null,
-  );
+  const [pendingFacts, setPendingFacts] = useState<StatsFactCandidate[] | null>(null);
   const [factSaving, setFactSaving] = useState(false);
-  const [cmdIdx, setCmdIdx] = useState(0);
-  const [cmdDismissed, setCmdDismissed] = useState(false);
+  const [factError, setFactError] = useState<string | null>(null);
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const feedRef = useRef<HTMLDivElement>(null);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const stoppedRef = useRef(false);
 
-  // 智能吸底滚动（与 CopilotPanel 复用共享 Hook，消除重复监听）
+  // 智能吸底滚动（smooth=false 避免高频流式反复平滑动画误判离底）
   const scrollDep = `${messages.length}:${messages[messages.length - 1]?.content.length ?? 0}:${pendingFacts?.length ?? 0}`;
-  const { stickRef: stickBottomRef } = useStickToBottom(feedRef, scrollDep, true);
+  const { stickRef: stickBottomRef, hasNewBelow, scrollToBottom } = useStickToBottom(
+    feedRef,
+    scrollDep,
+    false,
+  );
 
-  // 挂载拉取持久化历史（2026-11-16 真机批七：此前纯内存态切页即清、无跨设备
-  // 同步；现落 stats_messages 表随 WebDAV 同步——对端 /clear 经删除传播多端清空）。
-  // 空表/失败回落欢迎语；失败静默（下次挂载再试）
+  const refreshModelReady = () => {
+    void fetchModels()
+      .then((rows) => setModelReady(rows.some((m) => m.is_active)))
+      .catch(() => {});
+  };
+
+  // 挂载拉取持久化历史与模型激活态；卸载中止在途流与计时器
   useEffect(() => {
     let cancelled = false;
     fetchStatsMessages()
       .then((rows) => {
         if (cancelled || rows.length === 0) return;
-        setMessages(rows.map((r) => ({ role: r.role, content: r.content })));
+        setMessages(
+          rows.map((r) => ({
+            role: r.role,
+            content: r.content,
+            createdAt: r.created_at,
+          })),
+        );
       })
       .catch(() => {
         /* 后端未就绪由底座重试兜底；其他失败静默 */
       });
+    refreshModelReady();
     return () => {
       cancelled = true;
+      abortRef.current?.abort();
+      window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
 
-  const updateLast = (content: string) => {
+  useEffect(() => {
+    if (refreshKey) refreshModelReady();
+  }, [refreshKey]);
+
+  const copyMessage = (idx: number, content: string) => {
+    void navigator.clipboard
+      ?.writeText(content)
+      .then(() => {
+        setCopiedIdx(idx);
+        window.clearTimeout(copiedTimerRef.current);
+        copiedTimerRef.current = window.setTimeout(() => setCopiedIdx(null), 1500);
+      })
+      .catch(() => {});
+  };
+
+  const patchLast = (patch: Partial<Message>) => {
     setMessages((prev) => {
+      if (prev.length === 0) return prev;
       const next = [...prev];
-      next[next.length - 1] = { ...next[next.length - 1], content };
+      next[next.length - 1] = { ...next[next.length - 1], ...patch };
       return next;
     });
+  };
+
+  const enterReview = (question: string) => {
+    setReviewMode(true);
+    void send(question, "review");
+  };
+
+  const exitReview = () => setReviewMode(false);
+
+  const stopStream = () => {
+    if (!isStreaming) return;
+    stoppedRef.current = true;
+    abortRef.current?.abort();
   };
 
   const runCommand = (name: string) => {
@@ -123,25 +189,23 @@ function StatsChatPanel({
       abortRef.current?.abort();
       setReviewMode(false);
       setPendingFacts(null);
+      setFactError(null);
       setMessages([{ role: "assistant", content: WELCOME }]);
-      // 持久化清空（物理删 → 同步删除传播多端清空）；失败本地仍清（下次再试删）
       clearStatsMessages().catch(() => {
         /* 底座重试兜底 */
       });
     } else if (name === "/stop") {
-      abortRef.current?.abort(); // 流中止后部分回答保留
+      stopStream();
     } else if (name === "/compact") {
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content:
-            "统计对话已持久化并支持多端同步，每轮问答仅携带最近 6 条上下文，无需手动压缩。",
+          content: "每轮只带近 6 条，不用压缩。",
+          createdAt: new Date().toISOString(),
         },
       ]);
     } else if (name === "/review") {
-      // 复盘引导 toggle：未复盘进入（同短语语义——AI 首轮引导回应即开场）、
-      // 复盘中退出（静默切模式）
       if (reviewMode) {
         exitReview();
       } else {
@@ -150,27 +214,26 @@ function StatsChatPanel({
     }
   };
 
-  /** 发送核心：question 已定形（handleSend 统一分派——普通消息与复盘短语同路）；
-   *  复盘继承语义：进/出均不清空消息流，历史照常携带尾部若干轮。 */
+  /** 发送核心：错误消息置 error: true 且绝不落库、不进 history */
   const send = async (question: string, mode: "ask" | "review") => {
+    stoppedRef.current = false;
     setIsStreaming(true);
-    // 请求历史 = 已有消息尾部若干轮（排除欢迎语与本次占位）
+    stickBottomRef.current = true;
+    const nowIso = new Date().toISOString();
     const history: StatsAskTurn[] = messages
-      .filter((m) => m.content && m.content !== WELCOME)
+      .filter((m) => m.content && m.content !== WELCOME && !m.error)
       .slice(-6)
       .map((m) => ({ role: m.role, content: m.content }));
     setMessages((prev) => [
       ...prev,
-      { role: "user", content: question },
-      { role: "assistant", content: "" },
+      { role: "user", content: question, createdAt: nowIso },
+      { role: "assistant", content: "", createdAt: nowIso },
     ]);
 
     const controller = new AbortController();
     abortRef.current = controller;
     let acc = "";
-    // 流式 rAF 节流（2026-12-08 票 05，照抄 CopilotPanel 成熟机制）：delta 只累积
-    // 入 acc，setState 合并对齐动画帧——同一帧内到达的多路增量只落一笔提交，长回答
-    // 输出期间页面其余部分不掉帧；reply/error 权威帧取消 pending 立即落定。
+    let hadError = false;
     let rafId: number | null = null;
     const cancelFlush = () => {
       if (rafId !== null) {
@@ -189,57 +252,73 @@ function StatsChatPanel({
             if (rafId === null) {
               rafId = requestAnimationFrame(() => {
                 rafId = null;
-                updateLast(acc);
+                patchLast({ content: acc });
               });
             }
           } else if (ev.type === "reply" && ev.content) {
             cancelFlush();
-            acc = ev.content; // 权威整段覆盖 delta 累积（复盘尾部块已剥离）
-            updateLast(acc);
+            acc = ev.content;
+            patchLast({ content: acc, error: false });
           } else if (ev.type === "facts" && ev.candidates?.length) {
-            setPendingFacts(ev.candidates); // 沉淀候选 → 确认条
+            setFactError(null);
+            setPendingFacts(ev.candidates);
           } else if (ev.type === "error") {
             cancelFlush();
+            hadError = true;
             acc = ev.message;
-            updateLast(acc);
+            patchLast({ content: acc, error: true });
           }
         },
         controller.signal,
         mode,
       );
-      if (!acc) updateLast("未收到有效回复，请稍后重试。");
-      // 持久化本轮一问一答（成功收尾才落库——中止/失败的半截回答不记）；
-      // 顺序落 user→assistant 保持 created 升序稳定
-      if (acc) {
+      if (!acc) {
+        hadError = true;
+        patchLast({ content: "未收到回复，请重试", error: true });
+      }
+      // 仅正常完成的回复才落库（错误帧与中止半截均不写入持久表、不污染多端）
+      if (acc && !hadError && !stoppedRef.current) {
         try {
           await appendStatsMessage("user", question);
           await appendStatsMessage("assistant", acc);
         } catch {
-          /* 持久化失败不拦对话（下次同步前本机可见） */
+          /* 持久化失败不拦对话 */
         }
       }
     } catch (e) {
-      // /stop 中止（AbortError）：保留已生成的部分回答，静默收尾
-      if (!(e instanceof DOMException && e.name === "AbortError")) {
-        if (!acc) updateLast("回答生成失败，请稍后重试。");
+      if (e instanceof DOMException && e.name === "AbortError") {
+        cancelFlush();
+        if (acc) {
+          patchLast({ content: acc, stopped: true });
+        } else {
+          setMessages((prev) => prev.slice(0, -1));
+        }
+      } else {
+        if (!acc) {
+          patchLast({ content: "生成失败，请重试", error: true });
+        } else {
+          patchLast({ content: acc, error: true });
+        }
       }
     } finally {
       if (rafId !== null) {
-        // 中止/异常退出时 pending 增量直落：部分回答保留到最后累积（rAF 若还在
-        // 等待中，此刻补落立即生效）；正常收尾 reply 已转正，此处零动作
         cancelFlush();
-        updateLast(acc);
+        if (acc) patchLast({ content: acc, stopped: stoppedRef.current || undefined });
       }
       setIsStreaming(false);
       abortRef.current = null;
+      refreshModelReady();
     }
   };
 
-  const handleSend = async () => {
-    const question = input.trim();
-    if (!question || isStreaming) return;
-
-    // 分派顺序：斜杠命令（既有）→ 复盘短语白名单 → 普通发送
+  const handleSend = (raw: string) => {
+    const question = raw.trim();
+    if (!question) return;
+    if (question === "/stop") {
+      stopStream();
+      return;
+    }
+    if (isStreaming) return;
     if (question.startsWith("/")) {
       const hit = COMMANDS.find((c) => c.name === question);
       if (hit) {
@@ -248,97 +327,71 @@ function StatsChatPanel({
       }
     }
     if (!reviewMode && REVIEW_ENTER.has(question)) {
-      // 短语即消息：可见气泡、落库、进尾部 history——AI 首轮引导回应即开场
       setInput("");
       enterReview(question);
       return;
     }
     if (reviewMode && REVIEW_EXIT.has(question)) {
-      // 命令非消息：静默切模式，零 LLM 调用、零清屏
       setInput("");
       exitReview();
       return;
     }
-
     setInput("");
-    send(question, reviewMode ? "review" : "ask");
+    void send(question, reviewMode ? "review" : "ask");
   };
 
-  /** 进入复盘引导（进入短语与 /review 共用）：切模式并发首条消息——继承历史，
-   *  AI 首轮引导回应即开场 */
-  const enterReview = (question: string) => {
-    setReviewMode(true);
-    send(question, "review");
+  const retryFromError = (idx: number) => {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === "user") {
+        void send(messages[i].content, reviewMode ? "review" : "ask");
+        return;
+      }
+    }
   };
 
-  /** 退出复盘引导（状态条退出链 / 退出短语 / /review toggle / 确认条自动收尾共用）：
-   *  静默切模式——零 LLM 调用、零清屏 */
-  const exitReview = () => setReviewMode(false);
+  const removePendingFact = (idx: number) => {
+    setPendingFacts((prev) => {
+      if (!prev) return null;
+      const next = prev.filter((_, i) => i !== idx);
+      return next.length > 0 ? next : null;
+    });
+  };
 
-  /** 沉淀确认：逐条落 Tier 2（后端同主题同结论印证不堆行），失败静默计成功数 */
+  /** 沉淀确认：全失败保留确认条可重试；部分失败仅留失败项供重试 */
   const saveFacts = async () => {
     if (!pendingFacts || factSaving) return;
     setFactSaving(true);
+    setFactError(null);
+    const failed: StatsFactCandidate[] = [];
     let ok = 0;
     for (const f of pendingFacts) {
       try {
         await saveStatsFact(f.topic, f.fact);
         ok++;
       } catch {
-        /* 单条失败静默（多数失败=网络层，结论可再试） */
+        failed.push(f);
       }
     }
     setFactSaving(false);
-    setPendingFacts(null);
-    exitReview(); // 自动收尾：确认即复盘终点（沉淀回执保留）
-    setMessages((prev) => [
-      ...prev,
-      {
-        role: "assistant",
-        content:
-          ok > 0
-            ? `已保存 ${ok} 条记录到记忆设置，后续排期会参考。`
-            : "保存失败，请稍后重试。",
-      },
-    ]);
-  };
-
-  // 斜杠命令联想（输入以 / 开头时过滤）
-  const cmdMatches =
-    input.startsWith("/") && !cmdDismissed
-      ? COMMANDS.filter((c) => c.name.startsWith(input.trim()) || !input.trim())
-      : [];
-  const activeCmdIdx = Math.min(cmdIdx, Math.max(0, cmdMatches.length - 1));
-
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.nativeEvent.isComposing) return;
-    if (cmdMatches.length > 0) {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        setCmdDismissed(true);
-        return;
-      }
-      if (e.key === "ArrowDown") {
-        e.preventDefault();
-        setCmdIdx((i) => (i + 1) % cmdMatches.length);
-        return;
-      }
-      if (e.key === "ArrowUp") {
-        e.preventDefault();
-        setCmdIdx((i) => (i - 1 + cmdMatches.length) % cmdMatches.length);
-        return;
-      }
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        runCommand(cmdMatches[activeCmdIdx].name);
-        return;
-      }
+    if (failed.length === 0) {
+      setPendingFacts(null);
+      exitReview();
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: "assistant",
+          content: `已存 ${ok} 条`,
+          createdAt: new Date().toISOString(),
+        },
+      ]);
+      return;
     }
-    if (e.key === "Enter" && !e.shiftKey) {
-      e.preventDefault();
-      stickBottomRef.current = true;
-      handleSend();
-    }
+    setPendingFacts(failed);
+    setFactError(
+      ok > 0
+        ? `已存 ${ok} 条，${failed.length} 条失败，可重试`
+        : "保存失败，请重试",
+    );
   };
 
   const streaming =
@@ -346,8 +399,15 @@ function StatsChatPanel({
   const showQuickPrompts =
     messages.length === 1 && messages[0]?.role === "assistant" && !isStreaming;
 
+  const nowDate = new Date();
+  const pad2 = (n: number) => String(n).padStart(2, "0");
+  const todayKey = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
+  const yest = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
+  const yesterdayKey = `${yest.getFullYear()}-${pad2(yest.getMonth() + 1)}-${pad2(yest.getDate())}`;
+  const dayKeys = messages.map((m) => msgDayKey(m.createdAt));
+
   return (
-    <div className="stats-chat-panel" style={style}>
+    <section className="stats-chat-panel" aria-label="统计问答" style={style}>
       <header className="stats-chat-header">
         <div className="stats-chat-title">
           <MessageCircle
@@ -371,37 +431,141 @@ function StatsChatPanel({
         </div>
       </header>
 
-      <div className="stats-chat-feed" ref={feedRef}>
+      <div className="stats-chat-feed" ref={feedRef} role="log" aria-live="polite">
+        {/* AI 总闸关闭 / 零激活模型引导卡（复用 copilot-guide 视觉语言） */}
+        {!aiEnabled && !guideDismissed && (
+          <div className="copilot-guide">
+            <div className="copilot-guide-text">
+              <span className="copilot-guide-title">AI 已关闭</span>
+              <span className="copilot-guide-sub">开启后可提问</span>
+            </div>
+            <div className="copilot-guide-actions">
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="copilot-prop-btn primary"
+                  onClick={() => onOpenSettings("agent")}
+                >
+                  去开启
+                </button>
+              )}
+              <button
+                type="button"
+                className="copilot-prop-btn ghost"
+                onClick={() => setGuideDismissed(true)}
+              >
+                暂不
+              </button>
+            </div>
+          </div>
+        )}
+        {modelReady === false && aiEnabled && !guideDismissed && (
+          <div className="copilot-guide">
+            <div className="copilot-guide-text">
+              <span className="copilot-guide-title">未配置模型</span>
+              <span className="copilot-guide-sub">激活模型后可用</span>
+            </div>
+            <div className="copilot-guide-actions">
+              {onOpenSettings && (
+                <button
+                  type="button"
+                  className="copilot-prop-btn primary"
+                  onClick={() => onOpenSettings("model")}
+                >
+                  去配置
+                </button>
+              )}
+              <button
+                type="button"
+                className="copilot-prop-btn ghost"
+                onClick={() => setGuideDismissed(true)}
+              >
+                暂不
+              </button>
+            </div>
+          </div>
+        )}
+
         {messages.map((msg, i) => {
           const isLastStreaming = i === messages.length - 1 && streaming;
+          const dKey = dayKeys[i];
+          let prevDay = "";
+          for (let j = i - 1; j >= 0; j--) {
+            if (dayKeys[j]) {
+              prevDay = dayKeys[j];
+              break;
+            }
+          }
+          const showDivider = Boolean(dKey && dKey !== prevDay);
           return (
-            <div key={i} className={`stats-msg ${msg.role}`}>
-              <div
-                className={`stats-bubble${msg.role === "assistant" && isLastStreaming ? " streaming" : ""}`}
-              >
-                {msg.role === "assistant" && msg.content && !isLastStreaming ? (
-                  <div className="stats-md">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {msg.content}
-                    </ReactMarkdown>
+            <div key={i} className="stats-msg-group">
+              {showDivider && (
+                <div className="stats-day-divider" role="separator">
+                  <span>{formatDayDivider(dKey, todayKey, yesterdayKey)}</span>
+                </div>
+              )}
+              <div className={`stats-msg ${msg.role}${msg.error ? " error" : ""}`}>
+                <div
+                  className={`stats-bubble${msg.role === "assistant" && isLastStreaming ? " streaming" : ""}`}
+                >
+                  {msg.role === "assistant" && !msg.error && msg.content && !isLastStreaming ? (
+                    <ChatMarkdown content={msg.content} className="stats-md" />
+                  ) : (
+                    msg.content
+                  )}
+                  {msg.stopped && <span className="chat-stopped-tag">（已停止）</span>}
+                </div>
+                {msg.role === "assistant" && !isLastStreaming && msg.content && msg.content !== WELCOME && (
+                  <div className="chat-msg-actions">
+                    {!msg.error && (
+                      <button
+                        type="button"
+                        className={`chat-msg-action-btn${copiedIdx === i ? " copied" : ""}`}
+                        onClick={() => copyMessage(i, msg.content)}
+                        aria-label="复制回复"
+                      >
+                        {copiedIdx === i ? (
+                          <>
+                            <Check size={12} strokeWidth={2} />
+                            已复制
+                          </>
+                        ) : (
+                          <>
+                            <Copy size={12} strokeWidth={2} />
+                            复制
+                          </>
+                        )}
+                      </button>
+                    )}
+                    {msg.error && !isStreaming && (
+                      <button
+                        type="button"
+                        className="chat-msg-action-btn retry"
+                        onClick={() => retryFromError(i)}
+                      >
+                        <RotateCcw size={12} strokeWidth={2} />
+                        重试
+                      </button>
+                    )}
                   </div>
-                ) : (
-                  msg.content
                 )}
               </div>
             </div>
           );
         })}
+
         {isStreaming && messages[messages.length - 1]?.content === "" && (
-          <div className="stats-typing">思考中…</div>
+          <div role="status" className="stats-typing">思考中…</div>
         )}
+
         {showQuickPrompts && (
           <div className="stats-quick-prompts" role="group" aria-label="快捷提问">
             {QUICK_PROMPTS.map((q) => (
               <button
                 key={q.label}
                 type="button"
-                className="stats-quick-btn"
+                className="stats-quick-prompt"
+                disabled={!aiEnabled}
                 onClick={() => {
                   stickBottomRef.current = true;
                   if (q.review && !reviewMode) {
@@ -416,15 +580,25 @@ function StatsChatPanel({
             ))}
           </div>
         )}
-        <div ref={messagesEndRef} />
       </div>
 
-      {/* 复盘模式常驻状态条（mode=review）：钉在消息流与输入框之间——模式可见性
-          与一键退出；非消息（不进组件消息状态、不落库、不进 history 过滤），
-          facts 确认条处理完前两者短暂同框属正确状态（确认即复盘收尾） */}
+      {hasNewBelow && (
+        <button
+          type="button"
+          className="stats-new-msg-btn"
+          onClick={scrollToBottom}
+        >
+          ↓ 新消息
+        </button>
+      )}
+
+      {/* 复盘模式常驻状态条（轻量化避免与下方沉淀条双叠同底） */}
       {reviewMode && (
-        <div className="stats-review-bar">
-          <span className="stats-review-bar-label">复盘引导中</span>
+        <div className="stats-review-bar" role="status">
+          <span className="stats-review-bar-label">
+            <span className="stats-review-dot" aria-hidden="true" />
+            复盘中
+          </span>
           <button
             type="button"
             className="stats-review-bar-exit"
@@ -435,30 +609,47 @@ function StatsChatPanel({
         </div>
       )}
 
-      {/* 复盘总结轮的沉淀候选确认条（facts 帧；确认制——不自动落库） */}
+      {/* 复盘总结轮沉淀候选确认条（支持逐条剔除 + 失败保活重试 + 全局按钮族） */}
       {pendingFacts && pendingFacts.length > 0 && (
         <div className="stats-facts-bar">
-          <span className="stats-facts-title">反思结论沉淀</span>
+          <span className="stats-facts-title">存为记忆</span>
           {pendingFacts.map((f, i) => (
-            <div key={i} className="stats-facts-item">
-              <span className="stats-facts-topic">[{f.topic}]</span> {f.fact}
+            <div key={`${f.topic}-${i}`} className="stats-facts-item">
+              <span className="stats-facts-item-text">
+                <span className="stats-facts-topic">[{f.topic}]</span> {f.fact}
+              </span>
+              <button
+                type="button"
+                className="stats-facts-remove"
+                aria-label="移除此条结论"
+                title="移除此条"
+                disabled={factSaving}
+                onClick={() => removePendingFact(i)}
+              >
+                <X size={12} strokeWidth={2} />
+              </button>
             </div>
           ))}
+          {factError && (
+            <p role="alert" className="stats-facts-error">{factError}</p>
+          )}
           <div className="stats-facts-actions">
             <button
               type="button"
-              className="stats-facts-save"
+              className="copilot-prop-btn primary"
               onClick={saveFacts}
               disabled={factSaving}
             >
-              {factSaving ? "保存中…" : "记住这些反思"}
+              {factSaving ? "保存中…" : "保存"}
             </button>
             <button
               type="button"
-              className="stats-facts-skip"
+              className="copilot-prop-btn secondary"
+              disabled={factSaving}
               onClick={() => {
                 setPendingFacts(null);
-                exitReview(); // 自动收尾：忽略同样是复盘终点
+                setFactError(null);
+                exitReview();
               }}
             >
               忽略
@@ -468,71 +659,29 @@ function StatsChatPanel({
       )}
 
       <footer className="stats-chat-footer">
-        {cmdMatches.length > 0 && (
-          <div className="stats-cmd-pop" role="listbox" aria-label="可用斜杠命令">
-            {cmdMatches.map((c, idx) => (
-              <button
-                key={c.name}
-                type="button"
-                role="option"
-                aria-selected={idx === activeCmdIdx}
-                className={`stats-cmd-item${idx === activeCmdIdx ? " active" : ""}`}
-                onMouseEnter={() => setCmdIdx(idx)}
-                onClick={() => runCommand(c.name)}
-              >
-                <span className="stats-cmd-name">{c.name}</span>
-                <span className="stats-cmd-desc">{c.desc}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="stats-chat-input">
-          <textarea
-            className="stats-input-text"
-            placeholder={
-              reviewMode
-                ? "回答当前问题…（输入「退出复盘」结束）"
-                : `问关于近 ${days} 天的数据…（/ 查看命令）`
-            }
-            value={input}
-            onChange={(e) => {
-              setInput(e.target.value);
-              setCmdIdx(0);
-              setCmdDismissed(false);
-            }}
-            onKeyDown={handleKeyDown}
-            rows={1}
-          />
-          {isStreaming ? (
-            <button
-              type="button"
-              className="stats-send stopping"
-              aria-label="停止生成"
-              title="停止生成"
-              onClick={() => abortRef.current?.abort()}
-            >
-              <Square size={12} strokeWidth={2} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="stats-send"
-              aria-label="发送"
-              disabled={!input.trim()}
-              onClick={() => {
-                stickBottomRef.current = true;
-                void handleSend();
-              }}
-            >
-              <ArrowUp size={15} strokeWidth={2} className="stats-send-icon" />
-            </button>
-          )}
-        </div>
+        <ChatComposer
+          prefix="stats"
+          input={input}
+          onInputChange={setInput}
+          onSend={handleSend}
+          onStop={stopStream}
+          onRunCommand={runCommand}
+          commands={COMMANDS}
+          placeholder={
+            !aiEnabled
+              ? "AI 已关闭"
+              : reviewMode
+                ? "继续复盘…"
+                : `问近 ${days} 天数据…`
+          }
+          inputAriaLabel="统计问答输入框"
+          disabled={!aiEnabled}
+          streaming={isStreaming}
+          clearConfirmDesc="清空对话？（同步清除其他设备）"
+        />
       </footer>
-    </div>
+    </section>
   );
 }
 
-// （ui-convergence 票 03）memo：面板不接任务数据，外壳任务提交不再陪跑；
-// days/栏宽变化照常重渲染（内部流式/对话 state 不受影响）
 export default memo(StatsChatPanel);

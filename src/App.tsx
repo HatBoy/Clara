@@ -2034,11 +2034,16 @@ function App() {
       )}
       {/* 统计问答面板常驻渲染（照 CopilotPanel 先例）：仅统计页且未折叠时可见，
           切页/折叠只切 display 不卸载——问答历史与在途 SSE 流都保留 */}
-      <StatsChatPanel
-        style={statsChatStyle}
-        onCollapse={collapseRight}
-        days={statsDays}
-      />
+      <ErrorBoundary compact label="统计问答">
+        <StatsChatPanel
+          style={statsChatStyle}
+          onCollapse={collapseRight}
+          days={statsDays}
+          aiEnabled={settings.aiEnabled}
+          onOpenSettings={handleOpenSettings}
+          refreshKey={aiRefreshKey}
+        />
+      </ErrorBoundary>
 
       {/* 批量排期确认弹窗（bulk 帧驱动，2026-10-25 功能边界）：骨架复用
           FormModal（Esc/遮罩关闭走取消回写） */}

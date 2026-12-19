@@ -174,10 +174,12 @@ export async function scenarioStatsChat(page) {
   await askAndWait("本周时间使用情况如何");
   await page.evaluate(() => window.__claraPerf.endWindow());
 
-  // 窗口 2：高频口径（1 字/帧 × 5ms）——/clear 清屏让尾段等待条件对新流重新生效
+  // 窗口 2：高频口径（1 字/帧 × 5ms）——/clear 触发内联二次确认后点击「确认清空」
   await page.evaluate((p) => window.__claraPerf.setStatsSseMock(true, p), "hifreq");
   await page.fill(".stats-chat-input textarea", "/clear");
   await page.click("button.stats-send");
+  await page.waitForSelector(".chat-clear-confirm button.danger-solid", { timeout: 5_000 });
+  await page.click(".chat-clear-confirm button.danger-solid");
   await page.waitForTimeout(400); // 清屏消息落定后再开窗（/clear 的 setMessages 不进窗口）
   await page.evaluate(() => window.__claraPerf.startWindow("s4-stats-stream-hifreq"));
   await askAndWait("本周时间使用情况如何");

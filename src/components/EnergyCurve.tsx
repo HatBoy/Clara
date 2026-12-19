@@ -149,7 +149,7 @@ export default function EnergyCurve({
             </button>
           </div>
         ) : (
-          <div className="report-loading">加载精力画像中…</div>
+          <div className="report-loading">加载中…</div>
         )}
       </section>
     );
@@ -163,26 +163,23 @@ export default function EnergyCurve({
             <Zap size={13} strokeWidth={2} className="report-title-ico" />
             时段效率
           </h3>
-          <span className="energy-head-sub">柱高 = 完成率（完成 ÷ 完成+改期）</span>
+          <span className="energy-head-sub">完成 ÷ (完成+改期)</span>
         </div>
 
         {data.status === "collecting" ? (
           <div className="energy-collecting">
-            数据积累中（已完成/改期共 {data.sample_count} 次，至少需要{" "}
-            {data.total_threshold} 次）；右侧可先查看作息规则。
+            样本积累中（{data.sample_count}/{data.total_threshold}）
           </div>
         ) : (
           <div className="energy-chips">
             {chipPeak && (
               <span className="energy-chip up">
-                高峰 {String(chipPeak.hour).padStart(2, "0")}:00 · 完成率{" "}
-                {chipPeak.score}%
+                高峰 {String(chipPeak.hour).padStart(2, "0")}:00 · {chipPeak.score}%
               </span>
             )}
             {chipLow && chipPeak && chipLow.hour !== chipPeak.hour && (
               <span className="energy-chip down">
-                低谷 {String(chipLow.hour).padStart(2, "0")}:00 · 完成率{" "}
-                {chipLow.score}%
+                低谷 {String(chipLow.hour).padStart(2, "0")}:00 · {chipLow.score}%
               </span>
             )}
           </div>
@@ -292,7 +289,7 @@ export default function EnergyCurve({
             })}
             {!hasScore && (
               <text className="energy-axis" x={chartW / 2} y={H / 2} textAnchor="middle">
-                当前筛选下样本不足（每时段 ≥{data.threshold} 次才出柱）
+                样本不足（每时段需 ≥{data.threshold} 次）
               </text>
             )}
           </svg>
@@ -324,7 +321,7 @@ export default function EnergyCurve({
         </div>
         {data.profile.rules.length === 0 ? (
           <div className="energy-rule-empty">
-            暂无作息规则，系统会根据使用习惯自动总结，也可手动添加。
+            暂无规则，可自动总结或手动添加
           </div>
         ) : (
           <ul className="energy-rules">
@@ -333,8 +330,8 @@ export default function EnergyCurve({
                 <span className="energy-rule-content">{r.content}</span>
                 <span className="energy-rule-meta">
                   {r.category} ·{" "}
-                  {r.source === "user_manual" ? "手动添加" : `自动总结 · 置信度 ${r.confidence}`}
-                  {r.evidence ? ` · 依据：${r.evidence}` : ""}
+                  {r.source === "user_manual" ? "手动" : `自动 · 置信 ${r.confidence}`}
+                  {r.evidence ? ` · ${r.evidence}` : ""}
                 </span>
               </li>
             ))}

@@ -1,9 +1,9 @@
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { ArrowUp, Check, ChevronDown, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Square, Timer, Trash2, X } from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import { Calendar, Check, ChevronDown, Copy, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
+import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
+import { ChatMarkdown } from "./chat/ChatMarkdown";
 import {
   clearAiSession,
   compactAiSession,
@@ -45,6 +45,7 @@ type PanelMessage = {
   createdAt?: string; // 后端 ISO 创建时刻（用于自然日分隔线与非当日简报折叠）
   error?: boolean; // 后端 error 帧 / 网络失败 → 警示样式气泡
   streaming?: boolean; // 打字机流式中（纯文本 + 光标；reply 终帧撤除切 md 渲染）
+  stopped?: boolean; // 用户主动停止生成：保留已输出部分并尾部标注（已停止）
 };
 
 function msgDayKey(iso?: string): string {
@@ -68,43 +69,39 @@ const SOURCE_LABELS: Record<string, string> = {
   wechat: "微信",
 };
 
-// 问号按钮悬停语句（2026-10-20）：覆盖 chat 六意图 + 批量排期，点击直接发送——
-// 新用户快速体验的入口（批量排期引导文字已从收件箱 footer 移除，此处统一承接）；
-// 末两条是本地指令（纯指令名直发即执行，2026-10-21 按用户要求去说明后缀）
-const HINT_PHRASES = [
-  "把所有待办排期",
-  "记一下，明天上午10点体检",
+// 问号按钮精简分组语句（2 组 × 3 条，不含高危指令/删除例句；点击回填输入框并聚焦，避免误触盲发）
+const HINT_GROUPS: { title: string; items: string[] }[] = [
+  {
+    title: "安排与查询",
+    items: [
+      "今天有什么安排？",
+      "明天下午 3 点开会 1 小时",
+      "帮我把收件箱待办排进今天",
+    ],
+  },
+  {
+    title: "整理与拆解",
+    items: [
+      "我现在该做什么？",
+      "把一个大任务拆成几步来排",
+      "我最近的排期习惯怎么样？",
+    ],
+  },
+];
+
+// 空态安全起步胶囊（点击直发）
+const COPILOT_QUICK_PROMPTS = [
   "今天有什么安排？",
-  "明天的高优任务我要怎么准备？",
   "我现在该做什么？",
-  "今天太忙了，帮我理一理",
-  "看看接入源里有什么要做的",
-  "删掉牙医",
-  "讲个冷笑话",
-  "/clear",
-  "/compact",
-  "/stop",
+  "帮我把收件箱待办排进今天",
 ];
 
-// 本地指令表（2026-10-21）：输入 "/" 联想选择，精确匹配即执行——不经 SSE
-// 零 LLM 成本零延迟。只收对话框做不到或很绕的操作（清空重来 / 打断生成 /
-// 手动整理上下文）；排期、查询、删除本来就是对话强项，不做指令
-const COMMANDS = [
-  { name: "/clear", desc: "清空会话历史" },
-  { name: "/compact", desc: "压缩对话上下文" },
-  { name: "/stop", desc: "停止当前回复" },
+// 本地指令表：/clear 置于末尾防 `/` + Enter 误触（且经 ChatComposer 内联二次确认）
+const COMMANDS: SlashCommand[] = [
+  { name: "/stop", desc: "停止" },
+  { name: "/compact", desc: "压缩上下文" },
+  { name: "/clear", desc: "清空对话" },
 ];
-
-// 助手气泡的 Markdown 渲染（2026-10-16）：react-markdown + GFM（表格 / 删除线 /
-// 任务列表）；默认不渲染原始 HTML（LLM 输出按不可信内容处理，无 XSS 面）。
-// memo：流式 rAF 高频刷新时未变气泡保持引用稳定，跳过 md 重解析。
-const CopilotMarkdown = memo(function CopilotMarkdown({ content }: { content: string }) {
-  return (
-    <div className="copilot-md">
-      <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
-    </div>
-  );
-});
 
 // 报告类卡（2026-10-25 问题 1 修复）：preflight 日程简报 / brief 自定义简报 /
 // prep 会前准备是纯信息输出，采纳/拒绝无任何落库副作用——按钮无意义，直接
@@ -325,6 +322,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             type="button"
             className={`copilot-proposal-trace-toggle${traceOpen ? " open" : ""}`}
             aria-label={traceOpen ? "收起源链" : "展开溯源"}
+            aria-expanded={traceOpen}
             onClick={() => setTraceOpen((v) => !v)}
           >
             <ChevronDown size={13} strokeWidth={2} />
@@ -335,9 +333,19 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
         )}
       </div>
 
-      {pending && proposal.kind === "schedule" && !editing && [...new Set(draftItems.map(item => typeof item?.start === "string" ? item.start.slice(0, 10) : "").filter(Boolean))].map(day => (
-        <button key={day} type="button" className="copilot-proposal-trace-toggle" onClick={() => onPreviewDay(draftItems, day)}>查看 {day} 预览</button>
-      ))}
+      {pending && proposal.kind === "schedule" && !editing && (() => {
+        const previewDays = [...new Set(draftItems.map(item => typeof item?.start === "string" ? item.start.slice(0, 10) : "").filter(Boolean))];
+        return previewDays.length > 0 ? (
+          <div className="copilot-preview-pills">
+            {previewDays.map(day => (
+              <button key={day} type="button" className="copilot-preview-pill" onClick={() => onPreviewDay(draftItems, day)}>
+                <Calendar size={12} strokeWidth={2} />
+                查看 {day} 预览
+              </button>
+            ))}
+          </div>
+        ) : null;
+      })()}
       {proposal.kind === "schedule" && !editing && (
         <ul className="copilot-proposal-items">
           {draftItems.map((item, i) => (
@@ -370,7 +378,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           </div>
           {payload.fallback_rule === true && (
             <div className="copilot-split-fallback-hint" role="note">
-              <span>当前为规则均匀分块，配置模型后可按内容语义智能拆解</span>
+              <span>当前按规则均分，配好模型后可按内容拆分</span>
               {onConfigureModel && (
                 <button
                   type="button"
@@ -431,7 +439,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                         </span>
                       ) : (
                         <span className="copilot-split-unscheduled">
-                          <span>暂无空档 · 暂入收件箱（{item.duration}m）</span>
+                          <span>无空档 · 入收件箱（{item.duration}m）</span>
                           {pending && (
                             <button
                               type="button"
@@ -453,7 +461,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             })}
           </ul>
           <p className="copilot-proposal-note">
-            采纳后将创建上述拆解任务块并替代原任务（支持单步撤销）
+            采纳后替换原任务，可撤销
           </p>
         </div>
       )}
@@ -464,7 +472,15 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           优先级）、hardtask 纯标题（标题）；统一条目删除：标删行灰化划线可恢复，
           确认时整组在后端同时提交 */}
       {editing && (
-        <div className="copilot-edit">
+        <div
+          className="copilot-edit"
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null) {
+              e.preventDefault();
+              setEditing(false);
+            }
+          }}
+        >
           {edits.map((d, i) => {
             const off = removed.has(i);
             return (
@@ -524,6 +540,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                     <button
                       key={p.minutes}
                       type="button"
+                      aria-pressed={d.minutes === p.minutes}
                       className={`inbox-todo-duration${d.minutes === p.minutes ? " on" : ""}`}
                       onClick={() =>
                         setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, minutes: p.minutes } : q)))
@@ -542,6 +559,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                       style={{ color: PRIORITY_COLORS[pl] }}
                       className={`inbox-todo-prio-item${d.priority === pi + 1 ? " on" : ""}`}
                       aria-label={{ high: "高", medium: "中", low: "低" }[pl]}
+                      aria-pressed={d.priority === pi + 1}
                       title={`设为${{ high: "高", medium: "中", low: "低" }[pl]}优先级`}
                       onClick={() =>
                         setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, priority: pi + 1 } : q)))
@@ -674,7 +692,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             <p className="copilot-proposal-headline">{proposal.payload.headline}</p>
           )}
           {typeof proposal.payload.body === "string" && (
-            <CopilotMarkdown content={proposal.payload.body} />
+            <ChatMarkdown content={proposal.payload.body} className="copilot-md" />
           )}
         </div>
       )}
@@ -738,7 +756,14 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                       if (inviteError) setInviteError(null);
                     }}
                     onKeyDown={(e) => {
-                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !e.nativeEvent.isComposing)
+                      if (e.nativeEvent.isComposing) return;
+                      if (e.key === "Escape" && !inviteBusy) {
+                        e.preventDefault();
+                        setInviteOpen(false);
+                        setInviteError(null);
+                        return;
+                      }
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey))
                         void submitInvite();
                     }}
                   />
@@ -767,7 +792,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                     {inviteBusy ? "提炼中…" : "提炼行动项"}
                   </button>
                 </div>
-                {inviteError && <p className="copilot-invite-error">{inviteError}</p>}
+                {inviteError && <p role="alert" className="copilot-invite-error">{inviteError}</p>}
               </>
             ) : (
               <div className="copilot-prop-actions">
@@ -788,7 +813,17 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
         !editing &&
         !REPORT_KINDS.has(proposal.kind) &&
         proposal.kind !== "minutes_invite" &&
-        (rejecting ? (
+        (proposal.kind === "delete" ? (
+          <div className="copilot-prop-actions">
+            <button type="button" disabled={busy} className="copilot-prop-btn danger-solid" onClick={() => void all("accept")}>
+              <Trash2 size={13} strokeWidth={2} />
+              {busy ? "删除中…" : "确认删除"}
+            </button>
+            <button type="button" disabled={busy} className="copilot-prop-btn secondary" onClick={() => void all("reject")}>
+              保留
+            </button>
+          </div>
+        ) : rejecting ? (
           <div className="copilot-reject-row">
             <input
               className="copilot-reject-input"
@@ -798,7 +833,13 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
               autoFocus
               onChange={(e) => setReason(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.nativeEvent.isComposing)
+                if (e.nativeEvent.isComposing) return;
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  setRejecting(false);
+                  return;
+                }
+                if (e.key === "Enter")
                   void all("reject", reason.trim() || undefined);
               }}
             />
@@ -822,7 +863,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           <div className="copilot-prop-actions">
             <button type="button" disabled={busy} className="copilot-prop-btn primary" onClick={() => void all("accept")}>
               <Check size={13} strokeWidth={2} />
-              {busy ? "提交中…" : proposal.kind === "delete" ? "删除" : proposal.kind === "minutes" && !minutesItems.length ? "知道了" : "采纳"}
+              {busy ? "提交中…" : proposal.kind === "minutes" && !minutesItems.length ? "知道了" : "采纳"}
             </button>
             {!busy && EDITABLE_KINDS.has(proposal.kind) && editSource.length > 0 && (
               <button type="button" className="copilot-prop-btn secondary" onClick={() => openEdit(null)}>
@@ -979,18 +1020,29 @@ function CopilotPanel({
   const [guideDismissed, setGuideDismissed] = useState(false);
   // 问号常用语句弹层（hover 开合；120ms 延迟关兜底按钮→弹层间隙的 mouseleave）
   const [hintsOpen, setHintsOpen] = useState(false);
-  // 指令联想（2026-10-21）：输入以 / 开头时前缀过滤弹层；Esc 关闭当次，输入变化重开
-  const [cmdIdx, setCmdIdx] = useState(0);
-  const [cmdDismissed, setCmdDismissed] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const copiedTimerRef = useRef<number | undefined>(undefined);
   const feedRef = useRef<HTMLDivElement>(null);
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  // 用户 /stop 主动中止标志：中止轮 finally 跳过消息重拉（保留本地停止反馈气泡）
+  // 用户 /stop 主动中止标志：中止轮 finally 跳过消息重拉（保留已流式输出的文本）
   const stopFlagRef = useRef(false);
+  const activeStreamRef = useRef<{ key: string; flush: () => string } | null>(null);
   const keySeqRef = useRef(0);
   const hintsTimerRef = useRef<number | undefined>(undefined);
 
-  useEffect(() => () => window.clearTimeout(hintsTimerRef.current), []);
+  useEffect(() => () => {
+    window.clearTimeout(hintsTimerRef.current);
+    window.clearTimeout(copiedTimerRef.current);
+  }, []);
+
+  const copyMessage = (key: string, content: string) => {
+    void navigator.clipboard?.writeText(content).then(() => {
+      setCopiedKey(key);
+      window.clearTimeout(copiedTimerRef.current);
+      copiedTimerRef.current = window.setTimeout(() => setCopiedKey(null), 1500);
+    }).catch(() => {});
+  };
 
   // 全局快捷键「进入日程助手」（经 App 转派）：唤窗与展开右栏已由 App 完成，此处只
   // 把光标落到对话框。面板常驻渲染（display:none 切换），隐藏态下 focus 是 no-op——
@@ -1120,8 +1172,45 @@ function CopilotPanel({
   // /stop：中止在途流（abort → catch AbortError 静默；置 stopFlag 让 finally
   // 跳过消息重拉——重拉整组替换会抹掉本地停止反馈。user 消息已在后端、
   // assistant 未落即丢弃，这轮作废）
+  const stopStream = () => {
+    if (!sending || !abortRef.current) {
+      setMessages((prev) => [
+        ...prev,
+        {
+          key: `local-${++keySeqRef.current}`,
+          role: "assistant",
+          content: "当前未在生成",
+          proposalId: null,
+        },
+      ]);
+      return;
+    }
+    const active = activeStreamRef.current;
+    const partial = active ? active.flush() : "";
+    stopFlagRef.current = true;
+    abortRef.current.abort();
+    if (active) {
+      if (partial) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.key === active.key
+              ? { ...m, content: partial, streaming: undefined, stopped: true }
+              : m,
+          ),
+        );
+      } else {
+        setMessages((prev) => prev.filter((m) => m.key !== active.key));
+      }
+      activeStreamRef.current = null;
+    }
+  };
+
   const runCommand = (name: string) => {
     setInput("");
+    if (name === "/stop") {
+      stopStream();
+      return;
+    }
     setMessages((prev) => [
       ...prev,
       { key: `local-${++keySeqRef.current}`, role: "user", content: name, proposalId: null },
@@ -1130,7 +1219,6 @@ function CopilotPanel({
       void clearAiSession()
         .then(() => {
           setMessages([
-            { key: `local-${++keySeqRef.current}`, role: "user", content: name, proposalId: null },
             { key: `local-${++keySeqRef.current}`, role: "assistant", content: "已清空会话历史", proposalId: null },
           ]);
           refreshProposals();
@@ -1141,7 +1229,7 @@ function CopilotPanel({
             {
               key: `local-${++keySeqRef.current}`,
               role: "assistant",
-              content: "清空失败，请稍后重试",
+              content: "清空失败",
               proposalId: null,
               error: true,
             },
@@ -1154,12 +1242,12 @@ function CopilotPanel({
             r.compacted > 0
               ? `已把 ${r.compacted} 条较早对话并入滚动摘要`
               : r.reason === "no_model"
-                ? "尚未激活模型，请先到 设置 → 模型接入 激活"
+                ? "未激活模型，请到 设置 → 模型接入 配置"
                 : r.reason === "disabled"
-                  ? "AI 功能已在设置中关闭，无法压缩"
+                  ? "AI 已关闭"
                   : r.reason === "partial" || r.reason === "error"
-                    ? "压缩未完成（部分成果已保留），请稍后重试"
-                    : "当前没有需要压缩的对话";
+                    ? "压缩未完成，请重试"
+                    : "暂无可压缩对话";
           setMessages((prev) => [
             ...prev,
             { key: `local-${++keySeqRef.current}`, role: "assistant", content, proposalId: null },
@@ -1171,49 +1259,34 @@ function CopilotPanel({
             {
               key: `local-${++keySeqRef.current}`,
               role: "assistant",
-              content: "压缩失败，请稍后重试",
+              content: "压缩失败",
               proposalId: null,
               error: true,
             },
           ]);
         });
-    } else if (name === "/stop") {
-      if (sending && abortRef.current) {
-        setMessages((prev) => [
-          ...prev,
-          { key: `local-${++keySeqRef.current}`, role: "assistant", content: "已停止回复", proposalId: null },
-        ]);
-        stopFlagRef.current = true;
-        abortRef.current.abort();
-      } else {
-        setMessages((prev) => [
-          ...prev,
-          {
-            key: `local-${++keySeqRef.current}`,
-            role: "assistant",
-            content: "当前没有正在生成的回复",
-            proposalId: null,
-          },
-        ]);
-      }
     }
   };
 
-  // 发送任意文本：问号语句点击与输入框 send 共用管线（语句点击不清输入框——
-  // 清空是"从输入框发送"的语义，用户草稿与所点语句无关不应被丢弃）
+  // 发送任意文本：起步胶囊点击与输入框发送共用管线
   const sendText = (raw: string) => {
     const text = raw.trim();
-    if (!text || sending) return;
+    if (!text) return;
+    if (text === "/stop") {
+      stopStream();
+      return;
+    }
+    if (sending) return;
     const cmd = COMMANDS.find((c) => c.name === text);
     if (cmd) {
       runCommand(cmd.name);
       return;
     }
+    setInput("");
     stopFlagRef.current = false;
     setSending(true);
     setStreamNotice("");
-    setStatusText(""); // 轮始清残留（上轮 status 短路后可能滞留）
-    // 乐观 user 气泡（后端 message 回显帧跳过防重复；finally 重拉以真值纠偏）
+    setStatusText("");
     setMessages((prev) => [
       ...prev,
       { key: `local-${++keySeqRef.current}`, role: "user", content: text, proposalId: null },
@@ -1222,10 +1295,6 @@ function CopilotPanel({
     abortRef.current = controller;
     const push = (m: Omit<PanelMessage, "key">) =>
       setMessages((prev) => [...prev, { ...m, key: `local-${++keySeqRef.current}` }]);
-    // —— 打字机流式（2026-10-16）：delta 累积进闭包（不进 state），rAF 合并刷进
-    // 固定 key 的流式气泡（高频 token 只触发每帧一次 re-render）；reply 终帧以
-    // 权威文本原地转正（streaming 撤除切 md 渲染）；error / finally 清残留气泡，
-    // 防半截文本与警示气泡并列。json_mode 分支无 delta，reply 直接整段。 ——
     const streamKey = `local-${++keySeqRef.current}`;
     let streamText = "";
     let streaming = false;
@@ -1238,10 +1307,18 @@ function CopilotPanel({
     };
     const dropStreamBubble = () => {
       cancelFlush();
-      if (streaming) {
+      if (streaming && !stopFlagRef.current) {
         streaming = false;
         setMessages((prev) => prev.filter((m) => m.key !== streamKey));
       }
+    };
+    activeStreamRef.current = {
+      key: streamKey,
+      flush: () => {
+        cancelFlush();
+        streaming = false;
+        return streamText;
+      },
     };
     streamChat(
       text,
@@ -1343,31 +1420,30 @@ function CopilotPanel({
         // fetch 网络层失败（后端未起等）——显示为警示气泡；卸载中断不算错
         if (e instanceof DOMException && e.name === "AbortError") return;
         dropStreamBubble();
-        setStreamNotice("助手连接中断，回复可能不完整。已请求核对结果，不会自动重发。");
+        setStreamNotice("连接中断，请核对后重试");
       })
       .finally(() => {
-        // 正常路径 reply 已转正（streaming=false 此处零动作）；异常/中断路径兜底清残留
+        activeStreamRef.current = null;
         dropStreamBubble();
         setSending(false);
-        setStatusText(""); // 轮末清阶段文案（下一轮从「思考中…」重新开始）
+        setStatusText("");
         abortRef.current = null;
-        // 用户 /stop 中止：本轮 assistant 已丢弃，消息重拉会整组替换抹掉本地
-        // 停止反馈——只重拉建议纠偏（半途 draft/proposal 本地行的真值对账）
         if (stopFlagRef.current) {
           refreshProposals();
         } else {
-          // 重拉真值纠偏（id 关联与时间戳落定、乐观临时键替换、模型态刷新）
           refreshAll();
         }
         refreshModelReady();
       });
   };
 
-  const send = () => {
-    const text = input.trim();
-    if (!text || sending) return;
-    setInput("");
-    sendText(text);
+  const retryLastUser = (idx: number) => {
+    for (let i = idx - 1; i >= 0; i--) {
+      if (messages[i].role === "user") {
+        sendText(messages[i].content);
+        return;
+      }
+    }
   };
 
   const commitDecision = async (p: AiProposal, items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => {
@@ -1380,7 +1456,7 @@ function CopilotPanel({
       setStreamNotice("");
       return true;
     } catch (e) {
-      setStreamNotice((e as {status?:number}).status === 409 ? "建议已由其他操作变更，正在刷新。" : "未收到结算回执，请核对结果后重试，不会重复写入。");
+      setStreamNotice((e as {status?:number}).status === 409 ? "已变更，刷新中" : "操作超时，请核对结果");
       refreshAll();
       return false;
     }
@@ -1407,70 +1483,84 @@ function CopilotPanel({
       refreshAll();
       return null;
     } catch (e) {
-      return (e as { detail?: string }).detail || "提炼失败，请稍后重试";
+      return (e as { detail?: string }).detail || "提炼失败，请重试";
     }
   };
 
-  // 指令联想派生：以 / 开头时按输入前缀过滤；无匹配或已 Esc 关闭则不弹
-  const cmdInput = input.trim();
-  const cmdMatches = cmdInput.startsWith("/")
-    ? COMMANDS.filter((c) => c.name.startsWith(cmdInput))
-    : [];
-  const cmdOpen = cmdMatches.length > 0 && !cmdDismissed;
-
   return (
-    <section className="copilot" style={style}>
+    <section className="copilot" aria-label="日程助手" style={style}>
       <header className="copilot-header">
         <div className="copilot-title">
           <Sparkles size={16} strokeWidth={2} className="copilot-title-icon" />
           <span className="copilot-title-text">日程助手</span>
         </div>
         <div className="copilot-header-actions">
-          <div className="copilot-hints" onMouseEnter={openHints} onMouseLeave={scheduleCloseHints}>
+          <div
+            className="copilot-hints"
+            onMouseEnter={openHints}
+            onMouseLeave={scheduleCloseHints}
+            onKeyDown={(e) => {
+              if (e.key === "Escape" && !e.nativeEvent.isComposing && hintsOpen) {
+                e.preventDefault();
+                setHintsOpen(false);
+              }
+            }}
+          >
             <button
               type="button"
               className="copilot-collapse"
               aria-label="常用语句"
+              aria-expanded={hintsOpen}
+              title="常用语句"
               onClick={() => setHintsOpen((v) => !v)}
             >
               <HelpCircle size={18} strokeWidth={2} />
             </button>
             {hintsOpen && (
               <div className="copilot-hints-pop">
-                <span className="copilot-hints-title">试试这样说</span>
-                {HINT_PHRASES.map((phrase) => (
-                  <button
-                    key={phrase}
-                    type="button"
-                    className="copilot-hints-item"
-                    onClick={() => {
-                      setHintsOpen(false);
-                      window.clearTimeout(hintsTimerRef.current);
-                      sendText(phrase);
-                    }}
-                  >
-                    {phrase}
-                  </button>
+                {HINT_GROUPS.map((group) => (
+                  <div key={group.title} className="copilot-hints-group">
+                    <span className="copilot-hints-title">{group.title}</span>
+                    {group.items.map((phrase) => (
+                      <button
+                        key={phrase}
+                        type="button"
+                        className="copilot-hints-item"
+                        onClick={() => {
+                          setHintsOpen(false);
+                          window.clearTimeout(hintsTimerRef.current);
+                          setInput(phrase);
+                          requestAnimationFrame(() => inputRef.current?.focus());
+                        }}
+                      >
+                        {phrase}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
             )}
           </div>
-          <button className="copilot-collapse" onClick={onCollapse} aria-label="折叠日程助手面板">
+          <button
+            type="button"
+            className="copilot-collapse"
+            onClick={onCollapse}
+            aria-label="折叠日程助手面板"
+            title="折叠面板"
+          >
             <PanelRightClose size={18} strokeWidth={2} />
           </button>
         </div>
       </header>
 
-      <div className="copilot-feed" ref={feedRef}>
+      <div className="copilot-feed" ref={feedRef} role="log" aria-live="polite">
         {/* AI 总闸关闭引导卡：对话与定时增强全停，一键直达设置-智能体（复刻零激活
             引导卡；点击灰化入口按钮展开面板即见此卡——"点击提示开启"的落地） */}
         {!aiEnabled && !guideDismissed && (
           <div className="copilot-guide">
             <div className="copilot-guide-text">
-              <span className="copilot-guide-title">AI 助手已关闭</span>
-              <span className="copilot-guide-sub">
-                对话与晨间、夜间、定时增强已全部停用，开启后恢复
-              </span>
+              <span className="copilot-guide-title">AI 已关闭</span>
+              <span className="copilot-guide-sub">对话与定时任务已停用</span>
             </div>
             <div className="copilot-guide-actions">
               <button type="button" className="copilot-prop-btn primary" onClick={() => onOpenSettings("agent")}>
@@ -1487,8 +1577,8 @@ function CopilotPanel({
         {modelReady === false && aiEnabled && !guideDismissed && (
           <div className="copilot-guide">
             <div className="copilot-guide-text">
-              <span className="copilot-guide-title">配置模型后解锁 AI 对话</span>
-              <span className="copilot-guide-sub">日程助手需要一个大模型来理解你的安排</span>
+              <span className="copilot-guide-title">未配置模型</span>
+              <span className="copilot-guide-sub">激活模型后可用</span>
             </div>
             <div className="copilot-guide-actions">
               <button type="button" className="copilot-prop-btn primary" onClick={() => onOpenSettings("model")}>
@@ -1543,6 +1633,7 @@ function CopilotPanel({
                   <button
                     type="button"
                     className="copilot-fold-pill"
+                    aria-expanded={false}
                     onClick={() => toggleCardExpand(m.key)}
                   >
                     <span className="copilot-fold-date">{dKey.slice(5)}</span>
@@ -1558,15 +1649,51 @@ function CopilotPanel({
                     )}
                     <div className={`copilot-bubble${m.streaming ? " streaming" : ""}`}>
                       {m.role === "assistant" && !m.error && !m.streaming ? (
-                        <CopilotMarkdown content={m.content} />
+                        <ChatMarkdown content={m.content} className="copilot-md" />
                       ) : (
                         m.content
                       )}
+                      {m.stopped && <span className="chat-stopped-tag">（已停止）</span>}
                     </div>
+                    {m.role === "assistant" && !m.streaming && (
+                      <div className="chat-msg-actions">
+                        {!m.error && (
+                          <button
+                            type="button"
+                            className={`chat-msg-action-btn${copiedKey === m.key ? " copied" : ""}`}
+                            onClick={() => copyMessage(m.key, m.content)}
+                            aria-label="复制回复"
+                          >
+                            {copiedKey === m.key ? (
+                              <>
+                                <Check size={12} strokeWidth={2} />
+                                已复制
+                              </>
+                            ) : (
+                              <>
+                                <Copy size={12} strokeWidth={2} />
+                                复制
+                              </>
+                            )}
+                          </button>
+                        )}
+                        {m.error && !sending && (
+                          <button
+                            type="button"
+                            className="chat-msg-action-btn retry"
+                            onClick={() => retryLastUser(idx)}
+                          >
+                            <RotateCcw size={12} strokeWidth={2} />
+                            重试
+                          </button>
+                        )}
+                      </div>
+                    )}
                     {isFoldable && (
                       <button
                         type="button"
                         className="copilot-fold-toggle"
+                        aria-expanded={true}
                         onClick={() => toggleCardExpand(m.key)}
                       >
                         收起历史卡片
@@ -1602,17 +1729,31 @@ function CopilotPanel({
             status 帧到达后替换为当前阶段文案（非流式分支过程反馈，提速批 2） */}
         {streamNotice && <div role="status" className="copilot-typing">{streamNotice}</div>}
         {sending && !messages[messages.length - 1]?.streaming && (
-          <div className="copilot-typing">{statusText || "思考中…"}</div>
+          <div role="status" className="copilot-typing">{statusText || "思考中…"}</div>
         )}
         {messages.length === 0 && modelReady !== false && aiEnabled && (
-          <div className="copilot-empty">和助手聊聊今天的安排，或让它帮你排期待办</div>
+          <div className="copilot-empty">
+            <div>说个安排，或点下面试试</div>
+            <div className="copilot-quick-prompts">
+              {COPILOT_QUICK_PROMPTS.map((q) => (
+                <button
+                  key={q}
+                  type="button"
+                  className="copilot-quick-prompt"
+                  onClick={() => sendText(q)}
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 
       {hasNewBelow && (
         <button
           type="button"
-          className="copilot-prop-btn primary copilot-new-msg-btn"
+          className="copilot-new-msg-btn"
           onClick={scrollToBottom}
         >
           ↓ 新消息
@@ -1620,85 +1761,23 @@ function CopilotPanel({
       )}
 
       <footer className="copilot-footer">
-        {/* 指令联想弹层：输入 / 前缀过滤；↑↓ 移高亮、Enter 执行、Esc 关闭当次 */}
-        {cmdOpen && (
-          <div className="copilot-cmd-pop">
-            {cmdMatches.map((c, i) => (
-              <button
-                key={c.name}
-                type="button"
-                className={`copilot-cmd-item${i === cmdIdx ? " active" : ""}`}
-                onMouseEnter={() => setCmdIdx(i)}
-                onClick={() => runCommand(c.name)}
-              >
-                <span className="copilot-cmd-name">{c.name}</span>
-                <span className="copilot-cmd-desc">{c.desc}</span>
-              </button>
-            ))}
-          </div>
-        )}
-        <div className="copilot-input">
-          <input
-            className="copilot-input-text"
-            ref={inputRef}
-            placeholder={aiEnabled ? "对话或追加要求...（/ 查看指令）" : "AI 助手已关闭，到 设置-智能体 开启"}
-            maxLength={2000}
-            value={input}
-            disabled={!aiEnabled}
-            onChange={(e) => {
-              setInput(e.target.value);
-              setCmdIdx(0);
-              setCmdDismissed(false);
-            }}
-            onKeyDown={(e) => {
-              const composing = e.nativeEvent.isComposing;
-              if (e.key === "Escape" && cmdOpen && !composing) {
-                setCmdDismissed(true);
-                return;
-              }
-              if (cmdOpen && !composing) {
-                if (e.key === "ArrowDown") {
-                  e.preventDefault();
-                  setCmdIdx((i) => Math.min(i + 1, cmdMatches.length - 1));
-                  return;
-                }
-                if (e.key === "ArrowUp") {
-                  e.preventDefault();
-                  setCmdIdx((i) => Math.max(i - 1, 0));
-                  return;
-                }
-                // 联想激活时 Enter 执行高亮指令（防 "/cl" 半截指令误发成对话）
-                if (e.key === "Enter") {
-                  e.preventDefault();
-                  runCommand(cmdMatches[cmdIdx].name);
-                  return;
-                }
-              }
-              if (e.key === "Enter" && !composing) send();
-            }}
-          />
-          {sending ? (
-            <button
-              type="button"
-              className="copilot-send stopping"
-              aria-label="停止生成"
-              title="停止生成"
-              onClick={() => runCommand("/stop")}
-            >
-              <Square size={12} strokeWidth={2} fill="currentColor" />
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="copilot-send"
-              aria-label="发送"
-              disabled={!input.trim() || !aiEnabled}
-              onClick={send}
-            >
-              <ArrowUp size={15} strokeWidth={2} className="copilot-send-icon" />
-            </button>
-          )}
-        </div>
+        <ChatComposer
+          prefix="copilot"
+          input={input}
+          onInputChange={setInput}
+          onSend={sendText}
+          onStop={stopStream}
+          onRunCommand={runCommand}
+          commands={COMMANDS}
+          placeholder={
+            aiEnabled ? "说个安排…" : "AI 已关闭"
+          }
+          inputAriaLabel="日程助手输入框"
+          disabled={!aiEnabled}
+          streaming={sending}
+          clearConfirmDesc="清空对话？"
+          inputRef={inputRef}
+        />
       </footer>
     </section>
   );

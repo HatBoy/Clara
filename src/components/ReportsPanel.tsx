@@ -236,12 +236,10 @@ function AdviceChecklist({
           <ListChecks size={12} strokeWidth={2} />
           {title}
         </span>
-        {errorText ? (
+        {errorText && (
           <span className="report-advice-hint bad" role="alert" title={errorText}>
             {errorText}
           </span>
-        ) : (
-          <span className="report-advice-hint">完成 · 放弃 · 转待办</span>
         )}
       </div>
       {items.map((it, i) => {
@@ -652,7 +650,7 @@ function ReportsPanel({
               action={{ label: "重试", onClick: () => setSummarySeq((n) => n + 1) }}
             />
           ) : (
-            <div className="report-loading">加载统计数据中…</div>
+            <div className="report-loading">加载中…</div>
           )
         ) : (
           <div className="report-body-inner" ref={bodyInnerRef}>
@@ -824,7 +822,7 @@ function ReportsPanel({
                         onClick={onOpenDataSource}
                         title="前往数据源确认采集条目"
                       >
-                        <span className="report-metric-label">数据源待确认</span>
+                        <span className="report-metric-label">数据源</span>
                         <span className="report-metric-val">{dsPending ?? 0}</span>
                       </button>
                     </div>
@@ -844,7 +842,7 @@ function ReportsPanel({
                         className="report-text-link"
                         onClick={() => setActiveTab("review")}
                       >
-                        查看最新{latest.period_type === "week" ? "周报" : "月报"}
+                        最新{latest.period_type === "week" ? "周报" : "月报"}
                       </button>
                     )}
                   </div>
@@ -852,20 +850,20 @@ function ReportsPanel({
                     <AdviceChecklist
                       report={latest}
                       onUpdate={patchReport}
-                      title={`最近${latest.period_type === "week" ? "周报" : "月报"}的建议`}
+                      title={latest.period_type === "week" ? "周报建议" : "月报建议"}
                       embedded
                     />
                   )}
                   <WeeklyCalibration refreshKey={refreshKey} embedded />
                   {!latestHasAdvice && (
                     <div className="report-decisions-empty">
-                      <span>暂无待处理的建议，可在「周报月报」中生成最新报告。</span>
+                      <span>暂无待处理建议</span>
                       <button
                         type="button"
                         className="model-btn ghost report-mini-btn"
                         onClick={() => setActiveTab("review")}
                       >
-                        去生成
+                        生成报告
                       </button>
                     </div>
                   )}
@@ -876,7 +874,7 @@ function ReportsPanel({
                   <section className="report-card">
                     <h3 className="report-card-title">
                       <LineChart size={13} strokeWidth={2} className="report-title-ico" />
-                      每日趋势（完成与花费）
+                      每日趋势
                     </h3>
                     <MultiLineTrend
                       data={summary.daily_done.map((d) => ({
@@ -893,7 +891,7 @@ function ReportsPanel({
                       title="按已发生日程实例的排期计划时长近似（全天不计）"
                     >
                       <PieChart size={13} strokeWidth={2} className="report-title-ico" />
-                      时间花费 · 按项目（计划时长）
+                      项目耗时
                     </h3>
                     {summary.by_project.length > 0 ? (
                       <>
@@ -908,14 +906,14 @@ function ReportsPanel({
                         />
                         {summary.behavior.avg_delta_min !== null && (
                           <span className="report-card-footnote">
-                            按排期计划时长近似；实际平均比预估
-                            {summary.behavior.avg_delta_min > 0 ? "多" : "少"}
-                            {Math.abs(summary.behavior.avg_delta_min)} 分钟/项
+                            按计划时长；实测
+                            {summary.behavior.avg_delta_min > 0 ? " +" : " -"}
+                            {Math.abs(summary.behavior.avg_delta_min)}m/项
                           </span>
                         )}
                       </>
                     ) : (
-                      <span className="report-empty">窗口内暂无已完成日程</span>
+                      <span className="report-empty">暂无日程</span>
                     )}
                   </section>
                 </div>
@@ -943,7 +941,7 @@ function ReportsPanel({
                               className={`report-seg-btn${heatmapMode === "done" ? " active" : ""}`}
                               onClick={() => setHeatmapMode("done")}
                             >
-                              完成分布
+                              完成
                             </button>
                             <button
                               type="button"
@@ -951,7 +949,7 @@ function ReportsPanel({
                               className={`report-seg-btn${heatmapMode === "defer" ? " active" : ""}`}
                               onClick={() => setHeatmapMode("defer")}
                             >
-                              推迟热点
+                              推迟
                             </button>
                           </div>
                         )}
@@ -960,7 +958,7 @@ function ReportsPanel({
                         {habits.top_project && habits.top_project_pct && (
                           <div className="report-habit-chips">
                             <span className="report-habit-chip">
-                              最常投入项目 · {habits.top_project} {habits.top_project_pct}%
+                              主力项目 · {habits.top_project} {habits.top_project_pct}%
                             </span>
                           </div>
                         )}
@@ -983,7 +981,7 @@ function ReportsPanel({
                   <section className="report-card">
                     <h3 className="report-card-title">
                       <ListFilter size={13} strokeWidth={2} className="report-title-ico" />
-                      完成分布 · 按优先级
+                      优先级分布
                     </h3>
                     {ov.todos_done > 0 ? (
                       <HBars
@@ -994,7 +992,7 @@ function ReportsPanel({
                         ]}
                       />
                     ) : (
-                      <span className="report-empty">窗口内暂无完成待办</span>
+                      <span className="report-empty">暂无完成待办</span>
                     )}
                     {habits && (
                       <div className="report-prio-rates">
@@ -1042,21 +1040,20 @@ function ReportsPanel({
                         <Activity size={13} strokeWidth={2} className="report-title-ico" />
                         执行明细
                       </h3>
-                      <span className="report-scope-pill">含近14天统计</span>
                     </div>
                     <div className="report-kv">
                       {rhythm && (
                         <>
-                          <KVRow label="计划排期（近14天）" value={`${rhythm.planned_count} 项`} />
-                          <KVRow label="勾选完成（近14天）" value={`${rhythm.done_count} 项`} />
+                          <KVRow label="排期（14天）" value={`${rhythm.planned_count} 项`} />
+                          <KVRow label="完成（14天）" value={`${rhythm.done_count} 项`} />
                           <KVRow
-                            label="完成任务均时长"
+                            label="平均耗时"
                             value={rhythm.avg_done_mins !== null ? fmtHours(rhythm.avg_done_mins) : "—"}
                           />
                           {rhythm.top_deferred.length > 0 && (
                             <KVRow
-                              label="最常改期任务"
-                              value={`${rhythm.top_deferred[0].title}（${rhythm.top_deferred[0].count} 次）`}
+                              label="频繁改期"
+                              value={`${rhythm.top_deferred[0].title}（${rhythm.top_deferred[0].count}次）`}
                               title={rhythm.top_deferred[0].title}
                             />
                           )}
@@ -1064,23 +1061,23 @@ function ReportsPanel({
                       )}
                       <KVRow label="改期次数" value={`${summary.behavior.reschedules} 次`} />
                       <KVRow
-                        label="实际与预估偏差"
+                        label="预估偏差"
                         value={
                           summary.behavior.avg_delta_min !== null
-                            ? `${summary.behavior.avg_delta_min > 0 ? "+" : ""}${summary.behavior.avg_delta_min} 分钟/项`
+                            ? `${summary.behavior.avg_delta_min > 0 ? "+" : ""}${summary.behavior.avg_delta_min}m/项`
                             : "—"
                         }
                       />
                       <KVRow
-                        label="待办平均拖延天数"
+                        label="平均拖延"
                         value={summary.lag.todos_days !== null ? `${summary.lag.todos_days} 天` : "—"}
                       />
                       <KVRow
-                        label="日程提前规划天数"
+                        label="提前规划"
                         value={summary.lag.lead_days !== null ? `${summary.lag.lead_days} 天` : "—"}
                       />
                       <KVRow
-                        label="AI 建议采纳率（近14天）"
+                        label="建议采纳（14天）"
                         value={`${Math.round(summary.ai.adoption.rate * 100)}%（${summary.ai.adoption.accepted_modified}/${summary.ai.adoption.total}）`}
                       />
                     </div>
@@ -1102,7 +1099,7 @@ function ReportsPanel({
                         onClick={() => genAbortRef.current?.abort()}
                       >
                         <Square size={11} strokeWidth={2} />
-                        取消生成{generating === "week" ? "周报" : "月报"}
+                        取消
                       </button>
                     ) : (
                       <>
@@ -1150,7 +1147,7 @@ function ReportsPanel({
                 )}
                 {reports.length === 0 ? (
                   <span className="report-empty">
-                    还没有报告。每周日晚自动生成周报，也可点右上角手动生成。
+                    暂无报告（每周日晚自动生成）
                   </span>
                 ) : (
                   <>

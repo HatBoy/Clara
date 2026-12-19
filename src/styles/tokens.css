@@ -55,6 +55,7 @@
   /* 删除与策略警告语义族（亮暗双套收编，禁止组件 CSS 硬编码 rgba） */
   --danger-softer: #fef2f2;
   --danger-deep: #dc2626;
+  --danger-hover: #dc2626;
   --danger-tint: rgba(239, 68, 68, 0.06);
   --warn-tint: rgba(245, 158, 11, 0.08);
   --warn-border: rgba(245, 158, 11, 0.35);
@@ -155,7 +156,8 @@ html[data-theme="dark"] {
   --lunch-icon: #4ca877;
   --lunch-text: #6fc796;
   --danger-softer: rgba(248, 113, 113, 0.12);
-  --danger-deep: #b91c1c;
+  --danger-deep: #fca5a5;
+  --danger-hover: #ef4444;
   --danger-tint: rgba(248, 113, 113, 0.1);
   --warn-tint: rgba(251, 191, 36, 0.1);
   --warn-border: rgba(251, 191, 36, 0.32);
@@ -352,6 +354,17 @@ html[data-theme="dark"] body {
 .copilot-prop-btn.danger:hover:not(:disabled) {
   border-color: color-mix(in srgb, var(--danger) 45%, transparent);
   background: var(--danger-softer);
+}
+
+/* —— 实底危险确认（不可逆删除 / 清空）：朱批实底高对比白字 —— */
+.copilot-prop-btn.danger-solid {
+  border: none;
+  background: var(--danger);
+  color: #ffffff;
+}
+
+.copilot-prop-btn.danger-solid:hover:not(:disabled) {
+  background: var(--danger-hover);
 }
 
 /* —— 弱化（收起 / 知道了 / 转收件箱等）：无边框玻璃弱底 —— */

@@ -1,92 +1,65 @@
-/* 统计问答面板（右栏）：UI 规格与日程助手 CopilotPanel 统一（2026-11-08 定稿）
-   ——同规格公共规则单源在 styles/chat-common.css（显式共享 · 票 08 建 /
-   票 10 扩）：面板底/header/header-actions/折叠钮/feed/气泡/md（含任务列表
-   与 pre 滚动条）/流式光标/typing/footer/指令联想弹层/输入内芯公共核/
-   发送钮族；本文件只留统计问答独有件（复盘条/facts 确认条）与差异声明
-   （面板左缝、多行自增高内芯）。半透明 tint 不挂 blur（栏内弹层无关，
-   同 Copilot 毛玻璃红线——背后是平滑渐变，挂 blur 无增益）。 */
+/* 统计问答面板（右栏）：同规格公共规则单源在 styles/chat-common.css；
+   本文件仅保留统计问答独有件（轻量复盘状态条 / 沉淀确认卡 / 范围标签）。 */
 .stats-chat-panel {
-  /* 面板底公共规则在 chat-common.css；差异：右栏面板左缝 + 限高 */
   border-left: 1px solid var(--border);
   height: 100%;
 }
 
-/* 头部（header/header-actions/折叠钮公共规格在 chat-common.css） */
 .stats-chat-range {
   font-size: 11px;
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
 }
 
-/* 欢迎态快捷提问胶囊（替代此前像假链接的加粗列表） */
-.stats-quick-prompts {
+.stats-msg-group {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 2px;
+  flex-direction: column;
+  gap: 8px;
 }
 
-.stats-quick-btn {
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--glass-card);
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-
-.stats-quick-btn:hover {
-  background: var(--accent-softer);
-  border-color: var(--accent-border);
-  color: var(--accent-deep);
-}
-
-.stats-quick-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-}
-
-/* 复盘模式常驻状态条（mode=review）：消息流与输入框之间的精简模式条——
-   「复盘引导中」+「退出」文字链；非消息不落库（与 facts 确认条短暂同框正确） */
+/* 复盘模式常驻状态条：轻量淡底 + 左靛点，与下方沉淀卡视觉分层防双叠同底 */
 .stats-review-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: 0 18px 10px;
-  padding: 6px 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: 10px;
-  background: var(--accent-softer);
+  padding: 6px 18px;
+  border-top: 1px solid var(--border);
+  background: var(--glass-panel);
 }
 
 .stats-review-bar-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 12px;
   font-weight: 500;
   color: var(--accent-deep);
+}
+
+.stats-review-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
 }
 
 .stats-review-bar-exit {
   border: none;
   background: transparent;
-  padding: 2px 4px;
+  padding: 2px 6px;
   font-size: 12px;
   font-family: inherit;
   color: var(--text-muted);
   cursor: pointer;
   border-radius: 4px;
-  transition: color 0.15s;
+  transition:
+    color 0.15s,
+    background 0.15s;
 }
 
 .stats-review-bar-exit:hover {
   color: var(--accent-deep);
+  background: var(--grid-line);
 }
 
 .stats-review-bar-exit:focus-visible {
@@ -94,13 +67,14 @@
   outline-offset: 2px;
 }
 
-/* 复盘沉淀确认条（facts 帧）：feed 与输入框之间的提示卡——确认制不自动落库 */
+/* 复盘沉淀确认条：--glass-card 底 + --accent-border 边，衬托全局 .copilot-prop-btn */
 .stats-facts-bar {
   margin: 0 18px 10px;
   padding: 12px 14px;
   border: 1px solid var(--accent-border);
   border-radius: 12px;
-  background: var(--accent-softer);
+  background: var(--glass-card);
+  box-shadow: var(--glass-rim);
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -113,9 +87,19 @@
 }
 
 .stats-facts-item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
   font-size: 12.5px;
-  line-height: 1.6;
+  line-height: 1.55;
   color: var(--text-secondary);
+}
+
+.stats-facts-item-text {
+  flex: 1;
+  min-width: 0;
+  word-break: break-word;
 }
 
 .stats-facts-topic {
@@ -123,86 +107,54 @@
   font-weight: 500;
 }
 
-.stats-facts-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.stats-facts-save {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--accent-border);
-  border-radius: 8px;
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
+.stats-facts-remove {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
-.stats-facts-save:hover:not(:disabled) {
-  background: var(--accent-border);
+.stats-facts-remove:hover:not(:disabled) {
+  background: var(--grid-line);
+  color: var(--text-primary);
 }
 
-.stats-facts-save:focus-visible,
-.stats-facts-skip:focus-visible {
+.stats-facts-remove:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.stats-facts-remove:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 
-.stats-facts-save:disabled {
-  opacity: 0.6;
-  cursor: default;
-}
-
-.stats-facts-skip {
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  color: var(--text-body);
-  font-family: inherit;
+.stats-facts-error {
+  margin: 2px 0 0;
   font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    color 0.15s,
-    background 0.15s,
-    border-color 0.15s;
+  color: var(--danger-deep);
 }
 
-.stats-facts-skip:hover {
-  color: var(--text-primary);
-  background: var(--grid-line);
-}
-
-/* 消息流 / 气泡 / 流式光标 / md 族 / typing：公共规格在 chat-common.css */
-
-/* 底部（footer 公共规格在 chat-common.css；命令弹层定位锚随公共规则） */
-
-/* 一体胶囊输入：盒视觉（圆角 12 边框底 + 焦点）走全局输入族胶囊壳
-   （tokens.css，与 .copilot-input 同桥接）；内芯公共核与发送钮族在
-   chat-common.css；此处只留多行自增高的舱内布局差异（copilot 单行） */
-.stats-chat-input {
+.stats-facts-actions {
   display: flex;
-  align-items: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
-  padding: 5px 6px 5px 14px;
+  margin-top: 4px;
 }
 
-.stats-input-text {
-  min-height: 32px;
-  max-height: 120px;
-  resize: none;
-  overflow-y: auto;
-  line-height: 1.5;
-  padding: 6px 0;
+@media (prefers-reduced-motion: reduce) {
+  .stats-review-bar-exit,
+  .stats-facts-remove {
+    transition: none;
+  }
 }
-
-/* 斜杠命令联想弹层（cmd-pop 族）公共规格在 chat-common.css（票 10 收编单源：
-   旧本地版贴边全宽 + --glass-pop 底，现与 copilot 版同规——左右对齐胶囊壳
-   18px / 0.55 透底 / item 6px / name 13px·600） */

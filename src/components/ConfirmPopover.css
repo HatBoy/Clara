@@ -89,7 +89,7 @@
 }
 
 .confirm-pop-action:hover {
-  background: var(--danger-deep);
+  background: var(--danger-hover);
 }
 
 .confirm-pop-action.outline {
@@ -121,7 +121,7 @@
 }
 
 .confirm-pop-ok:hover {
-  background: var(--danger-deep);
+  background: var(--danger-hover);
 }
 
 /* 键盘焦点态（票 13 收件箱批带齐——卡内删除流属面板交互面；规格同全局按钮族；

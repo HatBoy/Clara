@@ -42,7 +42,7 @@ export default function WeeklyCalibration({
       </div>
       {loadFailed && (
         <p className="calib-notice bad" role="status">
-          暂未能读取估时校准建议，稍后重试。
+          加载失败，请重试
         </p>
       )}
       {cards.length > 0 && (
@@ -50,8 +50,7 @@ export default function WeeklyCalibration({
           {cards.map((card) => (
             <div key={card.title} className="calib-row">
               <span className="calib-text">
-                近 {card.days} 个工作日，「{card.title}」的计划时长常从 {card.previous} 分钟调到{" "}
-                {card.minutes} 分钟。下次按此预留？
+                「{card.title}」{card.previous}m → {card.minutes}m（{card.days}日）
               </span>
               <button
                 type="button"
@@ -66,15 +65,13 @@ export default function WeeklyCalibration({
                       })}`,
                     );
                     setCards((prev) => prev.filter((v) => v.title !== card.title));
-                    setNotice(
-                      `已将「${card.title}」的建议估时设为 ${card.minutes} 分钟（明确指定时长仍优先）。`,
-                    );
+                    setNotice(`已设为 ${card.minutes}m`);
                   } catch {
-                    setNotice("未能采纳，请刷新后重试。");
+                    setNotice("保存失败");
                   }
                 }}
               >
-                按 {card.minutes} 分钟预留
+                设为 {card.minutes}m
               </button>
             </div>
           ))}

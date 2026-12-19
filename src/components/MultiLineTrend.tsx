@@ -231,30 +231,30 @@ export default function MultiLineTrend({ data, minHeight = 200 }: MultiLineTrend
           <div className="multi-line-tooltip-date">{hover.date}</div>
           <div className="multi-line-tooltip-row">
             <span className="multi-line-tooltip-dot c1" />
-            完成待办：{hover.todos}
+            待办 {hover.todos}
           </div>
           <div className="multi-line-tooltip-row">
             <span className="multi-line-tooltip-dot c2" />
-            日程发生：{hover.events}
+            日程 {hover.events}
           </div>
           <div className="multi-line-tooltip-row">
             <span className="multi-line-tooltip-dot c3" />
-            时间花费：{hover.hours}h
+            时长 {hover.hours}h
           </div>
         </div>
       )}
       <div className="multi-line-legend">
         <span className="multi-line-legend-item">
           <span className="multi-line-legend-dot c1" />
-          完成待办（左轴）
+          待办
         </span>
         <span className="multi-line-legend-item">
           <span className="multi-line-legend-dot c2" />
-          日程发生（左轴）
+          日程
         </span>
         <span className="multi-line-legend-item">
           <span className="multi-line-legend-line c3" />
-          时间花费（右轴·虚线）
+          时长（虚线）
         </span>
       </div>
     </div>
