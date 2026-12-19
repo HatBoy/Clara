@@ -6,11 +6,17 @@ import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 import EmptyState from "../EmptyState";
 import { fetchAiUsage, type AiUsageSummary } from "../../lib/api";
+import { SetSegmented, type SegmentOption } from "./SettingsControls";
 import "../../styles/settings-skeleton.css"; // .settings-card / .settings-row-name 行节奏
 import "./AiUsageCard.css";
 
-const RANGES = [7, 30, 90] as const;
-type RangeDays = (typeof RANGES)[number];
+type RangeDays = 7 | 30 | 90;
+
+const RANGE_OPTIONS: readonly SegmentOption<`${RangeDays}`>[] = [
+  { value: "7", label: "7天" },
+  { value: "30", label: "30天" },
+  { value: "90", label: "90天" },
+];
 
 const fmtTokens = (n: number) =>
   n >= 1_000_000
@@ -71,17 +77,13 @@ export default function AiUsageCard() {
             <Activity size={13} strokeWidth={2} className="ai-usage-ico" />近{" "}
             {days} 天调用统计
           </span>
-          <div className="ai-usage-range">
-            {RANGES.map((r) => (
-              <button
-                key={r}
-                type="button"
-                className={`ai-usage-range-btn${days === r ? " active" : ""}`}
-                onClick={() => setDays(r)}
-              >
-                {r}天
-              </button>
-            ))}
+          <div className="ai-usage-range-wrap">
+            <SetSegmented
+              value={`${days}` as `${RangeDays}`}
+              options={RANGE_OPTIONS}
+              onChange={(v) => setDays(Number(v) as RangeDays)}
+              ariaLabel="统计时间范围"
+            />
           </div>
         </div>
 
@@ -115,11 +117,10 @@ export default function AiUsageCard() {
                 <span className="ai-usage-kpi-value">
                   {fmtTokens(data.total_tokens)}
                 </span>
-                <span
-                  className="ai-usage-kpi-label"
-                  title={`输入 ${fmtTokens(data.prompt_tokens)} / 输出 ${fmtTokens(data.completion_tokens)}`}
-                >
-                  Token 总量（悬停看明细）
+                <span className="ai-usage-kpi-label">Token 总量</span>
+                <span className="ai-usage-kpi-sub">
+                  入 {fmtTokens(data.prompt_tokens)} · 出{" "}
+                  {fmtTokens(data.completion_tokens)}
                 </span>
               </div>
               <div className="ai-usage-kpi">

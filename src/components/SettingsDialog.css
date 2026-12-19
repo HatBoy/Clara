@@ -65,7 +65,53 @@
 .settings-menu-list {
   display: flex;
   flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+}
+
+.settings-menu-list:hover {
+  scrollbar-color: var(--scrim-soft) transparent;
+}
+
+.settings-menu-list::-webkit-scrollbar {
+  width: 5px;
+}
+
+.settings-menu-list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.settings-menu-list::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.settings-menu-list:hover::-webkit-scrollbar-thumb {
+  background: var(--scrim-soft);
+}
+
+.settings-menu-group {
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+}
+
+.settings-menu-group.footer {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.settings-menu-group-label {
+  padding: 0 10px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.4px;
+  color: var(--text-muted);
 }
 
 /* 菜单项：三态规格复刻 .sidebar-nav-item（基线 border transparent，active 换色不跳动） */

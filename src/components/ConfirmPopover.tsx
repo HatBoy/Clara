@@ -16,6 +16,8 @@ export default function ConfirmPopover({
   buttonTitle,
   icon,
   label,
+  disabled,
+  confirmLabel = "删除",
 }: {
   message: string;
   onConfirm: () => void;
@@ -27,6 +29,8 @@ export default function ConfirmPopover({
   buttonTitle: string;
   icon?: ReactNode; // 可选前置图标（数据接入卡按钮为纯文字，不传即无）
   label?: string; // 可选按钮文字（浮层删除钮的"删除"）
+  disabled?: boolean;
+  confirmLabel?: string; // 确认按钮文案（默认"删除"，恢复默认等非删除操作可覆盖）
 }) {
   const [open, setOpen] = useState(false);
   const [style, setStyle] = useState<CSSProperties>({ top: -9999, left: -9999 });
@@ -37,6 +41,7 @@ export default function ConfirmPopover({
 
   const toggle = (e: ReactMouseEvent) => {
     e.stopPropagation(); // 防冒泡触发外层（项目行/待办卡）既有的点击/收起逻辑
+    if (disabled) return;
     if (open) {
       close();
       return;
@@ -107,6 +112,7 @@ export default function ConfirmPopover({
         title={buttonTitle}
         aria-label={buttonTitle}
         aria-expanded={open}
+        disabled={disabled}
         onClick={toggle}
       >
         {icon}
@@ -149,7 +155,7 @@ export default function ConfirmPopover({
                 取消
               </button>
               <button type="button" className="confirm-pop-ok" onClick={confirm}>
-                删除
+                {confirmLabel}
               </button>
             </div>
           )}

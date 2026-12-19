@@ -31,7 +31,7 @@ function PersonalizeSettings({
   onUpdate: (patch: Partial<Settings>) => void;
 }) {
   const [philosophies, setPhilosophies] = useState<Philosophy[]>([]);
-  const [conflictHint, setConflictHint] = useState<string | null>(null);
+  const [conflictCard, setConflictCard] = useState<{ id: string; text: string } | null>(null);
   const hintTimer = useRef<number | null>(null);
   useEffect(() => {
     void fetchPhilosophies()
@@ -42,14 +42,15 @@ function PersonalizeSettings({
     };
   }, []);
 
-  // 冲突拦截（2026-10-20）：目标卡片与任一已选哲学互斥时拒绝上抛并提示 4s 自清
+  // 冲突拦截（2026-10-20）：目标卡片与任一已选哲学互斥时拒绝上抛并就近提示 4s 自清
   // （后端 PATCH 不校验冲突——防 services→agents 反向依赖，同 id 存在性先例）
   const showConflict = (p: Philosophy, heldBy: Philosophy) => {
-    setConflictHint(
-      `「${p.name}」与已选「${heldBy.name}」理念冲突，请先取消「${heldBy.name}」`,
-    );
+    setConflictCard({
+      id: p.id,
+      text: `与已选「${heldBy.name}」冲突，请先取消后再开启`,
+    });
     if (hintTimer.current != null) window.clearTimeout(hintTimer.current);
-    hintTimer.current = window.setTimeout(() => setConflictHint(null), 4000);
+    hintTimer.current = window.setTimeout(() => setConflictCard(null), 4000);
   };
 
   // 哲学卡片点选：增删 id 后整组上抛（toSettingsPatch 以 "aiPhilosophy" in patch 判
@@ -76,12 +77,12 @@ function PersonalizeSettings({
       <div className="settings-page-head">
         <span className="settings-page-title">个性化</span>
         <span className="settings-page-sub">
-          定义日程助手的回复风格与思考哲学，对话、简报与排期同步生效
+          设置助手的回复风格与时间管理原则，对话、简报与排期同步生效
         </span>
       </div>
 
       <div className="settings-group">
-        <span className="settings-group-title">回复风格</span>
+        <span className="settings-group-title">表达风格</span>
         <div className="settings-card">
           <div className="settings-row">
             <div className="settings-row-info">
@@ -95,6 +96,7 @@ function PersonalizeSettings({
                 value={s.aiStyle}
                 options={STYLE_OPTIONS}
                 onChange={(v) => onUpdate({ aiStyle: v })}
+                ariaLabel="回复风格"
               />
             </div>
           </div>
@@ -103,38 +105,44 @@ function PersonalizeSettings({
 
       {philosophies.length > 0 && (
         <div className="settings-group">
-          <span className="settings-group-title">管理哲学</span>
-          <div className="settings-card">
-            <div className="personalize-philo-grid">
-              {philosophies.map((p) => {
-                // 已选他者占用了与 p 冲突的位置 → p 呈锁定态（开关可点，点了出提示）
-                const holder = philosophies.find(
-                  (q) =>
-                    q.id !== p.id &&
-                    p.conflicts.includes(q.id) &&
-                    s.aiPhilosophy.includes(q.id),
-                );
-                const on = s.aiPhilosophy.includes(p.id);
-                return (
-                  <div
-                    key={p.id}
-                    className={`personalize-philo-card${on ? " on" : ""}${holder ? " locked" : ""}`}
-                  >
-                    <div className="philo-head">
-                      <span className="philo-name">{p.name}</span>
-                      <SetToggle
-                        checked={on}
-                        onChange={() => togglePhilosophy(p)}
-                      />
-                    </div>
-                    <span className="philo-desc">{p.desc}</span>
+          <span className="settings-group-title">时间管理原则</span>
+          <div className="personalize-philo-grid">
+            {philosophies.map((p) => {
+              // 已选他者占用了与 p 冲突的位置 → p 呈锁定态（开关可点，点了就近提示）
+              const holder = philosophies.find(
+                (q) =>
+                  q.id !== p.id &&
+                  p.conflicts.includes(q.id) &&
+                  s.aiPhilosophy.includes(q.id),
+              );
+              const on = s.aiPhilosophy.includes(p.id);
+              const cardHint = conflictCard?.id === p.id ? conflictCard.text : null;
+              return (
+                <div
+                  key={p.id}
+                  className={`personalize-philo-card${on ? " on" : ""}${holder ? " locked" : ""}`}
+                >
+                  <div className="philo-head">
+                    <span className="philo-name">{p.name}</span>
+                    <SetToggle
+                      checked={on}
+                      onChange={() => togglePhilosophy(p)}
+                      ariaLabel={`启用${p.name}`}
+                    />
                   </div>
-                );
-              })}
-            </div>
-            {conflictHint && (
-              <div className="personalize-philo-hint">{conflictHint}</div>
-            )}
+                  <span className="philo-desc">{p.desc}</span>
+                  {cardHint ? (
+                    <span className="philo-conflict-note" role="status">
+                      {cardHint}
+                    </span>
+                  ) : holder ? (
+                    <span className="philo-conflict-note muted">
+                      与「{holder.name}」互斥
+                    </span>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -142,11 +150,11 @@ function PersonalizeSettings({
       {/* 清单拉取失败但已有选中：降级行逐条可移除（否则已启用哲学关不掉） */}
       {philosophies.length === 0 && s.aiPhilosophy.length > 0 && (
         <div className="settings-group">
-          <span className="settings-group-title">管理哲学</span>
+          <span className="settings-group-title">时间管理原则</span>
           <div className="settings-card">
             <div className="settings-row">
               <div className="settings-row-info">
-                <span className="settings-row-name">已启用哲学</span>
+                <span className="settings-row-name">已启用原则</span>
                 <span className="settings-row-desc">
                   清单加载失败，暂只展示已启用的预设——点击可移除，恢复后可重新选择
                 </span>
@@ -173,20 +181,20 @@ function PersonalizeSettings({
       )}
 
       <div className="settings-group">
-        <span className="settings-group-title">自定义哲学</span>
+        <span className="settings-group-title">补充偏好</span>
         <div className="settings-card">
           <div className="settings-row personalize-custom-row">
             <div className="settings-row-info">
-              <span className="settings-row-name">自定义哲学文本</span>
+              <span className="settings-row-name">自定义规则与偏好</span>
               <span className="settings-row-desc">
-                补充你自己的处世或管理信条，失焦保存，Esc 弃改
+                填写你希望助手遵循的个人偏好，失焦自动保存，Esc 取消
               </span>
             </div>
           </div>
           <div className="personalize-custom-editor">
             <SetTextarea
               value={s.aiPhilosophyCustom}
-              placeholder="例：先完成再完美；会议不带结论不放人……"
+              placeholder="例：优先处理截止日期近的任务；会议尽量安排在下午……"
               maxLength={1000}
               rows={4}
               onChange={(v) => onUpdate({ aiPhilosophyCustom: v })}

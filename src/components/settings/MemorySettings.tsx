@@ -25,6 +25,7 @@ import {
 import { request } from "../../lib/api";
 import { dateKeyOfOffset } from "../../data/tasks";
 import ConfirmPopover from "../ConfirmPopover";
+import EmptyState from "../EmptyState";
 import "../../styles/settings-skeleton.css";
 import "./MemorySettings.css";
 
@@ -33,9 +34,9 @@ type RowDraft = { category: string; content: string; evidence: string };
 
 // 槽位分组（后端 slot_of 单源同词表；渲染层硬编码可接受——展示名不出端点）
 const SLOT_GROUPS: { key: string; label: string }[] = [
-  { key: "rhythm", label: "生理节律与作息" },
+  { key: "rhythm", label: "作息与精力" },
   { key: "meeting", label: "会议与沟通" },
-  { key: "boundary", label: "红线与免打扰" },
+  { key: "boundary", label: "免打扰时段" },
   { key: "other", label: "其他" },
 ];
 
@@ -44,7 +45,7 @@ const WEEK_CN = ["周一", "周二", "周三", "周四", "周五", "周六", "�
 const fmtMin = (m: number) =>
   `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 function describeAnchor(anchor: StructuredAnchor | null | undefined): string {
-  if (!anchor) return "硬约束";
+  if (!anchor) return "固定避让";
   const fmtSpan = (s: number, e: number) => (s === 0 && e >= 1440 ? "全天" : `${fmtMin(s)}–${fmtMin(e)}`);
   const lo = typeof anchor.start_min === "number" ? anchor.start_min : 0;
   const hi = typeof anchor.end_min === "number" ? anchor.end_min : 1440;
@@ -54,19 +55,19 @@ function describeAnchor(anchor: StructuredAnchor | null | undefined): string {
         .map((w) => fmtSpan(w.start_min, w.end_min))
     : [];
   const span = [fmtSpan(lo, hi), ...extras].join("、");
-  if (anchor.workdays) return `硬约束 · 工作日 ${span}`;
+  if (anchor.workdays) return `固定避让 · 工作日 ${span}`;
   if (typeof anchor.month_last_days === "number")
-    return `硬约束 · 月末${anchor.month_last_days}天 ${span}`;
+    return `固定避让 · 月末${anchor.month_last_days}天 ${span}`;
   if (typeof anchor.weekday === "number" && anchor.weekday >= 0 && anchor.weekday <= 6)
-    return `硬约束 · ${WEEK_CN[anchor.weekday]} ${span}`;
-  return `硬约束 · 每日 ${span}`;
+    return `固定避让 · ${WEEK_CN[anchor.weekday]} ${span}`;
+  return `固定避让 · 每日 ${span}`;
 }
 
 // 置信分级（三档）：法则 = 用户明示（user_manual/chat 源）；验证 = 0.6-0.8
 // （行为反复印证自动升档）；推测 = 单次归纳软参考
 function tierOf(r: AiMemoryRule): { key: string; label: string } {
   if (r.source === "user_manual" || r.source === "chat" || r.confidence >= 0.99)
-    return { key: "law", label: "法则" };
+    return { key: "law", label: "固定规则" };
   if (r.confidence >= 0.6) return { key: "verified", label: "验证" };
   return { key: "speculative", label: "推测" };
 }
@@ -249,11 +250,11 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
       <div className="settings-page-head">
         <span className="settings-page-title">记忆画像</span>
         <span className="settings-page-sub">
-          AI 对你作息与偏好的长期记忆，注入每次对话
+          记录你的作息与偏好，供对话和排期参考
         </span>
       </div>
 
-      {error && <div className="mem-error">{error}</div>}
+      {error && <div className="settings-error-bar">{error}</div>}
 
       <div className="settings-group">
         <span className="settings-group-title">
@@ -263,21 +264,26 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
           <div className="mem-form">
             <input
               className="mem-input mem-input-cat"
-              placeholder="分类（如 开会习惯 / 改进目标）"
+              aria-label="规则分类"
+              placeholder="分类（如 开会习惯）"
               maxLength={30}
               value={nc}
               onChange={(e) => setNc(e.target.value)}
             />
             <input
               className="mem-input mem-input-content"
+              aria-label="规则内容"
               placeholder="规则内容（如 不排晚 8 点后的会）"
               maxLength={200}
               value={nt}
               onChange={(e) => setNt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) add();
+              }}
             />
             <button
               type="button"
-              className="mem-btn primary"
+              className="settings-action-btn primary"
               disabled={!nc.trim() || !nt.trim() || creating}
               onClick={add}
             >
@@ -285,53 +291,36 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
               添加
             </button>
           </div>
-          {conflict && (
-            <div className="mem-conflict">
+          {conflict && conflict.mode === "create" && (
+            <div className="mem-conflict" role="status">
               <div className="mem-conflict-text">
                 与已有规则疑似重复（相似度{" "}
-                {Math.round(conflict.conflicts[0].similarity * 100)}%）： 「
+                {Math.round(conflict.conflicts[0].similarity * 100)}%）：「
                 {conflict.conflicts[0].content.slice(0, 30)}
                 」——合并覆盖会以新内容替换它。
               </div>
               <div className="mem-conflict-ops">
-                {conflict.mode === "create" ? (
-                  <>
-                    <button
-                      type="button"
-                      className="mem-btn primary"
-                      disabled={creating}
-                      onClick={() =>
-                        doMergeOver(conflict.conflicts[0].id, conflict.draft)
-                      }
-                    >
-                      合并覆盖
-                    </button>
-                    <button
-                      type="button"
-                      className="mem-btn"
-                      disabled={creating}
-                      onClick={() => doCreate(conflict.draft)}
-                    >
-                      两者并存
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="mem-btn primary"
-                      onClick={() =>
-                        conflict.editId &&
-                        doEdit(conflict.editId, conflict.draft)
-                      }
-                    >
-                      仍要保存
-                    </button>
-                  </>
-                )}
                 <button
                   type="button"
-                  className="mem-btn"
+                  className="settings-action-btn primary"
+                  disabled={creating}
+                  onClick={() =>
+                    doMergeOver(conflict.conflicts[0].id, conflict.draft)
+                  }
+                >
+                  合并覆盖
+                </button>
+                <button
+                  type="button"
+                  className="settings-action-btn secondary"
+                  disabled={creating}
+                  onClick={() => doCreate(conflict.draft)}
+                >
+                  两者并存
+                </button>
+                <button
+                  type="button"
+                  className="settings-action-btn secondary"
                   onClick={() => setConflict(null)}
                 >
                   取消
@@ -348,8 +337,12 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         </span>
         <div className="settings-card mem-list">
           {rules.length === 0 && (
-            <div className="mem-empty">
-              暂无记忆规则——AI 归纳与你手动添加的规则都会出现在这里
+            <div className="mem-empty-wrap">
+              <EmptyState
+                compact
+                title="暂无记忆规则"
+                description="AI 归纳与你手动添加的作息偏好规则都会出现在这里"
+              />
             </div>
           )}
           {grouped.map((g) =>
@@ -359,143 +352,186 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
                 {g.rows.map((r) =>
                   editingId === r.id ? (
                     <div key={r.id} className="mem-row editing">
-                      <input
-                        className="mem-input mem-input-cat"
-                        maxLength={30}
-                        value={draft.category}
-                        onChange={(e) =>
-                          setDraft({ ...draft, category: e.target.value })
-                        }
-                      />
-                      <input
-                        className="mem-input mem-input-content"
-                        maxLength={200}
-                        value={draft.content}
-                        onChange={(e) =>
-                          setDraft({ ...draft, content: e.target.value })
-                        }
-                      />
-                      <input
-                        className="mem-input mem-input-evidence"
-                        maxLength={200}
-                        placeholder="证据（选填）"
-                        value={draft.evidence}
-                        onChange={(e) =>
-                          setDraft({ ...draft, evidence: e.target.value })
-                        }
-                      />
-                      <div className="mem-ops">
-                        {r.source !== "user_manual" && (
-                          <span
-                            className="mem-evidence"
-                            style={{ alignSelf: "center", marginRight: 4 }}
-                          >
-                            保存后锁定为手动法则
-                          </span>
-                        )}
-                        <button
-                          type="button"
-                          className="mem-icon-btn"
-                          aria-label="保存"
-                          onClick={() => saveEdit(r.id)}
-                        >
-                          <Check size={14} strokeWidth={2} />
-                        </button>
-                        <button
-                          type="button"
-                          className="mem-icon-btn"
-                          aria-label="取消"
-                          onClick={() => setEditingId(null)}
-                        >
-                          <X size={14} strokeWidth={2} />
-                        </button>
+                      <div className="mem-edit-grid">
+                        <input
+                          className="mem-input mem-input-cat"
+                          aria-label="编辑规则分类"
+                          maxLength={30}
+                          value={draft.category}
+                          onChange={(e) =>
+                            setDraft({ ...draft, category: e.target.value })
+                          }
+                        />
+                        <input
+                          className="mem-input mem-input-content"
+                          aria-label="编辑规则内容"
+                          maxLength={200}
+                          value={draft.content}
+                          onChange={(e) =>
+                            setDraft({ ...draft, content: e.target.value })
+                          }
+                        />
                       </div>
+                      <div className="mem-edit-sub">
+                        <input
+                          className="mem-input mem-input-evidence-full"
+                          aria-label="编辑规则证据"
+                          maxLength={200}
+                          placeholder="证据（选填）"
+                          value={draft.evidence}
+                          onChange={(e) =>
+                            setDraft({ ...draft, evidence: e.target.value })
+                          }
+                        />
+                        <div className="mem-ops">
+                          {r.source !== "user_manual" && (
+                            <span className="mem-edit-note">
+                              保存后转为手动规则
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            className="mem-icon-btn"
+                            aria-label="保存"
+                            onClick={() => saveEdit(r.id)}
+                          >
+                            <Check size={14} strokeWidth={2} />
+                          </button>
+                          <button
+                            type="button"
+                            className="mem-icon-btn"
+                            aria-label="取消"
+                            onClick={() => {
+                              setEditingId(null);
+                              setConflict(null);
+                            }}
+                          >
+                            <X size={14} strokeWidth={2} />
+                          </button>
+                        </div>
+                      </div>
+                      {conflict &&
+                        conflict.mode === "edit" &&
+                        conflict.editId === r.id && (
+                          <div className="mem-conflict inline" role="status">
+                            <div className="mem-conflict-text">
+                              与已有规则疑似重复（相似度{" "}
+                              {Math.round(
+                                conflict.conflicts[0].similarity * 100,
+                              )}
+                              %）：「
+                              {conflict.conflicts[0].content.slice(0, 30)}」
+                            </div>
+                            <div className="mem-conflict-ops">
+                              <button
+                                type="button"
+                                className="settings-action-btn primary"
+                                onClick={() =>
+                                  conflict.editId &&
+                                  doEdit(conflict.editId, conflict.draft)
+                                }
+                              >
+                                仍要保存
+                              </button>
+                              <button
+                                type="button"
+                                className="settings-action-btn secondary"
+                                onClick={() => setConflict(null)}
+                              >
+                                取消
+                              </button>
+                            </div>
+                          </div>
+                        )}
                     </div>
                   ) : (
-                    <div key={r.id} className="mem-row">
-                      <span className="mem-cat">{r.category}</span>
-                      <div className="mem-body">
+                    <div key={r.id} className="mem-row stacked">
+                      <div className="mem-row-main">
+                        <span className="mem-cat">{r.category}</span>
                         <span className="mem-content">{r.content}</span>
-                        {r.evidence && (
-                          <span className="mem-evidence">
+                        <div className="mem-ops">
+                          <button
+                            type="button"
+                            className={`mem-pill-btn${r.pause_until && r.pause_until >= dateKeyOfOffset(0) ? " paused" : ""}`}
+                            title="仅暂停该规则至本周日，不修改原文和置信度"
+                            onClick={async () => {
+                              const pause = !(
+                                r.pause_until &&
+                                r.pause_until >= dateKeyOfOffset(0)
+                              );
+                              try {
+                                const next = await request<AiMemoryRule>(
+                                  "POST",
+                                  `/api/strategy/rules/${r.id}/pause?pause=${pause}`,
+                                );
+                                setRules((prev) =>
+                                  prev.map((x) => (x.id === r.id ? next : x)),
+                                );
+                              } catch (e) {
+                                errText(e, "更新本周例外失败");
+                              }
+                            }}
+                          >
+                            {r.pause_until && r.pause_until >= dateKeyOfOffset(0)
+                              ? `暂停至 ${r.pause_until.slice(5)} · 恢复`
+                              : "本周例外"}
+                          </button>
+                          <button
+                            type="button"
+                            className="mem-icon-btn"
+                            aria-label="编辑"
+                            onClick={() => {
+                              setEditingId(r.id);
+                              setDraft(toDraft(r));
+                              setConflict(null);
+                              setError(null);
+                            }}
+                          >
+                            <Pencil size={13} strokeWidth={2} />
+                          </button>
+                          <ConfirmPopover
+                            message={`删除规则「${r.content.slice(0, 20)}」？此操作不可恢复，AI 将不再归纳同义规则`}
+                            onConfirm={() => remove(r.id)}
+                            buttonClass="mem-icon-btn danger"
+                            buttonTitle="删除规则"
+                            icon={<X size={14} strokeWidth={2} />}
+                          />
+                        </div>
+                      </div>
+                      <div className="mem-row-sub">
+                        {r.evidence ? (
+                          <span className="mem-evidence" title={r.evidence}>
                             证据：{r.evidence}
                           </span>
+                        ) : (
+                          <span className="mem-evidence-spacer" />
                         )}
-                      </div>
-                      <div className="mem-meta">
-                        {r.structured_anchor && (
-                          <span
-                            className="mem-anchor"
-                            title="该规则已解析为结构化避让窗，排期引擎硬性避让"
-                          >
-                            {describeAnchor(r.structured_anchor)}
+                        <div className="mem-meta">
+                          {r.structured_anchor && (
+                            <span
+                              className="mem-anchor"
+                              title="该规则已解析为结构化避让窗，排期引擎硬性避让"
+                            >
+                              {describeAnchor(r.structured_anchor)}
+                            </span>
+                          )}
+                          <span className={`mem-source ${r.source}`}>
+                            {r.source === "user_manual"
+                              ? "手动"
+                              : r.source === "chat"
+                                ? "对话设置"
+                                : "AI 归纳"}
                           </span>
-                        )}
-                        <span className={`mem-source ${r.source}`}>
-                          {r.source === "user_manual"
-                            ? "手动"
-                            : r.source === "chat"
-                              ? "对话设置"
-                              : "AI 归纳"}
-                        </span>
-                        <span
-                          className={`mem-tier ${tierOf(r).key}`}
-                          title={`置信度 ${Math.round(r.confidence * 100)}%${r.observation_count > 0 ? ` · 已印证 ${r.observation_count} 次` : ""}`}
-                        >
-                          {tierOf(r).label}
-                          {r.source === "ai_reflect" && r.confidence < 0.8
-                            ? ` ${Math.min(3, r.observation_count)}/3`
-                            : ""}
-                        </span>
-                      </div>
-                      <div className="mem-ops">
-                        <button
-                          type="button"
-                          className="mem-icon-btn"
-                          style={{ width: "auto" }}
-                          title="仅暂停该规则至本周日，不修改原文和置信度"
-                          onClick={async () => {
-                            const pause = !(
-                              r.pause_until &&
-                              r.pause_until >= dateKeyOfOffset(0)
-                            );
-                            try {
-                              const next = await request<AiMemoryRule>(
-                                "POST",
-                                `/api/strategy/rules/${r.id}/pause?pause=${pause}`,
-                              );
-                              setRules((prev) =>
-                                prev.map((x) => (x.id === r.id ? next : x)),
-                              );
-                            } catch (e) {
-                              errText(e, "更新本周例外失败");
-                            }
-                          }}
-                        >
-                          {r.pause_until && r.pause_until >= dateKeyOfOffset(0)
-                            ? `已暂停至 ${r.pause_until} · 恢复`
-                            : "本周例外"}
-                        </button>
-                        <button
-                          type="button"
-                          className="mem-icon-btn"
-                          aria-label="编辑"
-                          onClick={() => {
-                            setEditingId(r.id);
-                            setDraft(toDraft(r));
-                            setConflict(null);
-                            setError(null);
-                          }}
-                        >
-                          <Pencil size={13} strokeWidth={2} />
-                        </button>
-                        <ConfirmPopover
-                          message={`删除规则「${r.content.slice(0, 20)}」？此操作不可恢复，AI 将不再归纳同义规则`}
-                          onConfirm={() => remove(r.id)}
-                          buttonClass="mem-icon-btn danger"
-                          buttonTitle="删除规则"
-                          icon={<X size={14} strokeWidth={2} />}
-                        />
+                          <span
+                            className={`mem-tier ${tierOf(r).key}`}
+                            title={`置信度 ${Math.round(r.confidence * 100)}%${r.observation_count > 0 ? ` · 已确认 ${r.observation_count} 次` : ""}`}
+                          >
+                            {tierOf(r).label}
+                            {r.source === "ai_reflect" && r.confidence < 0.8
+                              ? ` ${Math.min(3, r.observation_count)}/3`
+                              : ""}
+                          </span>
+                        </div>
                       </div>
                     </div>
                   ),
@@ -512,30 +548,36 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
         </span>
         <div className="settings-card mem-list">
           {facts.length === 0 && (
-            <div className="mem-empty">
-              暂无近期事实——「这周感冒」「下周出差」这类临时状态会记在这里
+            <div className="mem-empty-wrap">
+              <EmptyState
+                compact
+                title="暂无近期事实"
+                description="「这周感冒」「下周出差」这类临时状态会自动记在这里"
+              />
             </div>
           )}
           {facts.map((f) => (
-            <div key={f.id} className="mem-row">
-              <span className="mem-cat">{f.topic}</span>
-              <div className="mem-body">
+            <div key={f.id} className="mem-row stacked">
+              <div className="mem-row-main">
+                <span className="mem-cat">{f.topic}</span>
                 <span className="mem-content">{f.fact}</span>
+                <div className="mem-ops">
+                  <ConfirmPopover
+                    message={`删除事实「${f.fact.slice(0, 20)}」？`}
+                    onConfirm={() => removeFact(f.id)}
+                    buttonClass="mem-icon-btn danger"
+                    buttonTitle="删除事实"
+                    icon={<X size={14} strokeWidth={2} />}
+                  />
+                </div>
+              </div>
+              <div className="mem-row-sub">
                 <span className="mem-evidence">{expiresIn(f.expires_at)}</span>
-              </div>
-              <div className="mem-meta">
-                <span className="mem-source chat">
-                  {f.source === "chat" ? "对话" : "复盘"}
-                </span>
-              </div>
-              <div className="mem-ops">
-                <ConfirmPopover
-                  message={`删除事实「${f.fact.slice(0, 20)}」？`}
-                  onConfirm={() => removeFact(f.id)}
-                  buttonClass="mem-icon-btn danger"
-                  buttonTitle="删除事实"
-                  icon={<X size={14} strokeWidth={2} />}
-                />
+                <div className="mem-meta">
+                  <span className="mem-source chat">
+                    {f.source === "chat" ? "对话" : "复盘"}
+                  </span>
+                </div>
               </div>
             </div>
           ))}

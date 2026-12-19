@@ -93,7 +93,7 @@ html[data-theme="dark"] .data-icon.github {
   font-weight: 500;
   line-height: 1.5;
   color: var(--orange);
-  background: rgba(245, 158, 11, 0.12); /* 黄橙配色惯例同 .model-badge.bad */
+  background: var(--warn-badge-bg);
 }
 
 /* —— 底部极客选项行 —— */

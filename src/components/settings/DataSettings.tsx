@@ -399,6 +399,7 @@ export function FormModal({
       <div
         className="data-modal"
         role="dialog"
+        aria-modal="true"
         aria-label={title}
         onClick={(e) => e.stopPropagation()} // 点卡片本体不透传到遮罩关闭
       >
@@ -1751,6 +1752,7 @@ function DataSettings() {
               <div className="data-key-wrap">
                 <input
                   className="data-key-input mono"
+                  aria-label="Composio API Key"
                   type={showKey ? "text" : "password"}
                   value={keyDraft}
                   maxLength={200}
@@ -1764,6 +1766,7 @@ function DataSettings() {
                 <button
                   type="button"
                   className="data-key-eye"
+                  aria-label={showKey ? "隐藏密钥" : "显示密钥"}
                   title={showKey ? "隐藏密钥" : "显示密钥"}
                   onClick={() => setShowKey((v) => !v)}
                 >
@@ -2493,6 +2496,7 @@ function DataSettings() {
             <Search size={13} strokeWidth={2} />
             <input
               className="data-search-input"
+              aria-label="搜索 Composio 应用"
               value={searchInput}
               maxLength={60}
               placeholder={
@@ -2508,6 +2512,7 @@ function DataSettings() {
               <button
                 type="button"
                 className="data-search-clear"
+                aria-label="清空搜索"
                 title="清空搜索"
                 onClick={() => {
                   setSearchInput("");

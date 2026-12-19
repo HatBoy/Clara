@@ -110,7 +110,12 @@
 
 .model-badge.bad {
   color: var(--orange);
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--warn-badge-bg);
+}
+
+.model-badge.aux {
+  color: var(--accent-deep);
+  background: var(--accent-softer);
 }
 
 .model-badge.idle {
@@ -186,7 +191,22 @@
   color: var(--text-secondary);
 }
 
+.model-card-btn.aux-on {
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+}
+
+.model-card-btn.aux-on:hover {
+  background: var(--accent-border);
+  color: var(--accent-deep);
+}
+
 .model-card-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.model-card:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
@@ -205,8 +225,8 @@
 }
 
 .model-del-btn:hover {
-  background: rgba(239, 68, 68, 0.1);
-  color: var(--danger);
+  background: var(--danger-softer);
+  color: var(--danger-deep);
 }
 
 /* "+ 接入新模型"入口：dashed 幽灵按钮全宽（贴合 settings 语言，替代设计稿黑 pill） */
@@ -314,13 +334,13 @@
 }
 
 .model-experimental {
-  padding: 1px 6px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 9.5px;
-  font-weight: 600;
-  letter-spacing: 0.3px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
   color: var(--orange);
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--warn-badge-bg);
 }
 
 .model-form-adv .settings-row {

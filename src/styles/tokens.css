@@ -427,6 +427,17 @@ html[data-theme="dark"] body {
   border-color: var(--accent-border);
 }
 
+.set-input:disabled,
+.mem-input:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.set-port-input.invalid,
+.set-input.invalid {
+  border-color: var(--danger);
+}
+
 .set-input::placeholder,
 .set-port-input::placeholder,
 .mem-input::placeholder,

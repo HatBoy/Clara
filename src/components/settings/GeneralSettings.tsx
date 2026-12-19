@@ -108,6 +108,7 @@ function GeneralSettings({
   // portDraft = 输入框草稿；挂载拉一次 Tauri 配置（StrictMode 双跑幂等无害）
   const [serverPort, setServerPortState] = useState(8000);
   const [portDraft, setPortDraft] = useState("8000");
+  const [portError, setPortError] = useState<string | null>(null);
   useEffect(() => {
     if (!PORT_EDITABLE) return;
     void fetchServerPort().then((p) => {
@@ -118,13 +119,23 @@ function GeneralSettings({
     });
   }, []);
 
-  // 失焦提交：整数且 1024–65535 且有变化才写 Tauri 配置；非法 / 未变 / 写失败回退旧值
+  // 失焦提交：整数且 1024–65535 且有变化才写 Tauri 配置；非法时显式提示范围并回退
   const commitPort = () => {
     const p = parseInt(portDraft, 10);
-    if (Number.isInteger(p) && p >= 1024 && p <= 65535 && p !== serverPort) {
+    if (!Number.isInteger(p) || p < 1024 || p > 65535) {
+      setPortError("请输入 1024–65535 之间的整数端口，已恢复原值");
+      setPortDraft(String(serverPort));
+      return;
+    }
+    setPortError(null);
+    if (p !== serverPort) {
       void setServerPort(p).then((ok) => {
-        if (ok) setServerPortState(p);
-        else setPortDraft(String(serverPort));
+        if (ok) {
+          setServerPortState(p);
+        } else {
+          setPortError("端口保存失败，已恢复原值");
+          setPortDraft(String(serverPort));
+        }
       });
     } else {
       setPortDraft(String(serverPort));
@@ -154,6 +165,7 @@ function GeneralSettings({
               <SetToggle
                 checked={s.autoStart}
                 onChange={(v) => onUpdate({ autoStart: v })}
+                ariaLabel="开机自启动"
               />
             </div>
           </div>
@@ -166,6 +178,7 @@ function GeneralSettings({
                 value={s.closeAction}
                 options={CLOSE_OPTIONS}
                 onChange={(v) => onUpdate({ closeAction: v })}
+                ariaLabel="关闭主窗口时"
               />
             </div>
           </div>
@@ -177,21 +190,33 @@ function GeneralSettings({
                   ? "后台服务监听的本地端口，修改后重启应用生效"
                   : "开发模式下固定 8000，仅正式版可修改"}
               </span>
+              {portError && (
+                <span role="status" className="settings-feedback-line bad">
+                  {portError}
+                </span>
+              )}
             </div>
             <div className="settings-row-control">
               <input
-                className="set-port-input"
+                className={`set-port-input${portError ? " invalid" : ""}`}
+                aria-label="服务端口"
                 disabled={!PORT_EDITABLE}
                 inputMode="numeric"
                 maxLength={5}
                 value={portDraft}
-                onChange={(e) =>
-                  setPortDraft(e.target.value.replace(/\D/g, "").slice(0, 5))
-                }
+                onChange={(e) => {
+                  if (portError) setPortError(null);
+                  setPortDraft(e.target.value.replace(/\D/g, "").slice(0, 5));
+                }}
                 onBlur={commitPort}
                 onKeyDown={(e) => {
-                  if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter
+                  if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
                   if (e.key === "Enter") e.currentTarget.blur();
+                  if (e.key === "Escape") {
+                    setPortError(null);
+                    setPortDraft(String(serverPort));
+                    e.currentTarget.blur();
+                  }
                 }}
               />
             </div>
@@ -211,6 +236,7 @@ function GeneralSettings({
                 value={s.themeMode}
                 options={THEME_OPTIONS}
                 onChange={(v) => onUpdate({ themeMode: v })}
+                ariaLabel="外观模式"
               />
             </div>
           </div>
@@ -226,6 +252,7 @@ function GeneralSettings({
                 value={s.defaultView}
                 options={VIEW_OPTIONS}
                 onChange={(v) => onUpdate({ defaultView: v })}
+                ariaLabel="启动默认视图"
               />
             </div>
           </div>
@@ -243,6 +270,7 @@ function GeneralSettings({
                 max={80}
                 format={(v) => `${v}%`}
                 onCommit={(v) => onUpdate({ widgetTransparency: v })}
+                ariaLabel="小部件透明度"
               />
             </div>
           </div>
@@ -278,6 +306,7 @@ function GeneralSettings({
                   start={s.lunchStart}
                   end={s.lunchEnd}
                   minSpan={30}
+                  disabled={!s.lunchEnabled}
                   onStartChange={(h) => onUpdate({ lunchStart: h })}
                   onEndChange={(h) => onUpdate({ lunchEnd: h })}
                 />
@@ -285,6 +314,7 @@ function GeneralSettings({
               <SetToggle
                 checked={s.lunchEnabled}
                 onChange={(v) => onUpdate({ lunchEnabled: v })}
+                ariaLabel="启用午休时间"
               />
             </div>
           </div>
@@ -300,6 +330,7 @@ function GeneralSettings({
                 value={s.workHours}
                 options={WORK_HOUR_OPTIONS}
                 onChange={(h) => onUpdate({ workHours: h })}
+                ariaLabel="每日工作时长"
               />
             </div>
           </div>
@@ -319,6 +350,7 @@ function GeneralSettings({
                 value={s.reminderLeadMin}
                 options={REMINDER_OPTIONS}
                 onChange={(v) => onUpdate({ reminderLeadMin: v })}
+                ariaLabel="日程提醒时间"
               />
             </div>
           </div>
@@ -334,6 +366,7 @@ function GeneralSettings({
                 value={s.notifyStyle}
                 options={NOTIFY_OPTIONS}
                 onChange={(v) => onUpdate({ notifyStyle: v })}
+                ariaLabel="通知形式"
               />
             </div>
           </div>
@@ -352,6 +385,7 @@ function GeneralSettings({
                   playSound(v);
                   onUpdate({ sound: v });
                 }}
+                ariaLabel="提示音"
               />
             </div>
           </div>
@@ -368,6 +402,7 @@ function GeneralSettings({
               <SetToggle
                 checked={s.meetingBufferEnabled}
                 onChange={(v) => onUpdate({ meetingBufferEnabled: v })}
+                ariaLabel="会议前后缓冲块"
               />
             </div>
           </div>
@@ -384,6 +419,7 @@ function GeneralSettings({
               <SetToggle
                 checked={s.assistantChime}
                 onChange={(v) => onUpdate({ assistantChime: v })}
+                ariaLabel="助手消息轻提示音"
               />
             </div>
           </div>

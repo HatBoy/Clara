@@ -314,9 +314,17 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                   <div
                     key={m.id}
                     role="radio"
+                    tabIndex={0}
                     aria-checked={m.is_active}
                     className={`model-card${m.is_active ? " active" : ""}`}
                     onClick={() => handleActivate(m.id)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleActivate(m.id);
+                      }
+                    }}
                   >
                     <span className="model-card-radio" />
                     <span className="model-card-icon">
@@ -325,6 +333,9 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                     <div className="model-card-info">
                       <div className="model-card-name-line">
                         <span className="model-card-name">{m.name}</span>
+                        {m.is_aux && (
+                          <span className="model-badge aux">轻量助手</span>
+                        )}
                         {/* 徽标语义绑上次连通测试结果（非激活态）——避免"激活但失联显示在线" */}
                         <span
                           className={`model-badge${
@@ -371,6 +382,10 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                     <div className="model-card-actions">
                       <button
                         type="button"
+                        aria-label={
+                          m.is_aux ? "取消轻量助手模型" : "设为轻量助手模型"
+                        }
+                        aria-pressed={m.is_aux}
                         className={`model-card-btn${m.is_aux ? " aux-on" : ""}`}
                         title={
                           m.is_aux
@@ -386,6 +401,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                       </button>
                       <button
                         type="button"
+                        aria-label={`编辑模型 ${m.name}`}
                         className="model-card-btn"
                         title="编辑模型"
                         onClick={(e) => {
@@ -498,7 +514,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                       {saved?.api_key_set && (
                         <button
                           type="button"
-                          className="about-link"
+                          className="settings-action-btn danger"
                           disabled={clearingKey || saving || testing}
                           onClick={handleClearKey}
                         >
@@ -511,7 +527,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                   <div className="model-form-adv">
                     <div className="model-form-adv-head">
                       <span>进阶设定</span>
-                      <span className="model-experimental">Experimental</span>
+                      <span className="model-experimental">实验性</span>
                     </div>
                     <div className="settings-row">
                       <div className="settings-row-info">
@@ -526,6 +542,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                           options={CONTEXT_OPTIONS}
                           onChange={(v) => patch({ contextLength: v })}
                           width={90}
+                          ariaLabel="上下文长度"
                         />
                       </div>
                     </div>
@@ -542,6 +559,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                         <SetToggle
                           checked={draft.thinkingMode}
                           onChange={(v) => patch({ thinkingMode: v })}
+                          ariaLabel="深度思考模式"
                         />
                       </div>
                     </div>

@@ -3,10 +3,12 @@
 // 采集调用预算，四流各加独立开关）+ AI 自动增强组与监控组
 // （GET /api/jobs 注册表展示：desc 文案与识别口径后端单源，带最近运行时刻；
 // prep / hardtask 行挂受控开关）+ 自定义每日简报组（/api/jobs/briefs 自管理
-// CRUD，≤3 条 / 同刻唯一 / 30 分钟粒度，违规 422 行内提示）。行样式复用通用
-// 偏好与记忆画像页的 .settings-*/.mem-* 类
+// CRUD，≤3 条 / 同刻唯一 / 30 分钟粒度，违规 422 行内提示）。骨架类走
+// styles/settings-skeleton.css，自定义简报自有样式在 JobsSettings.css
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { X } from "lucide-react";
+import ConfirmPopover from "../ConfirmPopover";
+import EmptyState from "../EmptyState";
 import {
   createBrief,
   deleteBrief,
@@ -20,6 +22,7 @@ import { runIngestNow } from "../../lib/api";
 import type { Settings } from "../../lib/settings";
 import { SetSelect, SetToggle, type SelectOption } from "./SettingsControls";
 import "../../styles/settings-skeleton.css";
+import "./JobsSettings.css";
 
 // 时刻档（小时小数）——晨间/采集（7:30–10:00，迁自 AgentSettings）
 const BRIEF_OPTIONS: SelectOption<number>[] = [7.5, 8, 8.5, 9, 9.5, 10].map(
@@ -80,9 +83,11 @@ function fmtLastRun(iso: string | null): string {
 function JobsSettings({
   settings: s,
   onUpdate,
+  onOpenMenu,
 }: {
   settings: Settings;
   onUpdate: (patch: Partial<Settings>) => void;
+  onOpenMenu?: (id: string) => void;
 }) {
   // 注册表（AI 自动增强 / 监控行 + 简报行最近运行时刻）；拉取失败静默（desc 已有静态兜底，
   // 仅缺最近运行时刻）
@@ -174,9 +179,9 @@ function JobsSettings({
   const minutesInvite = jobByKey("minutes_invite");
   const autocompact = jobByKey("chat_autocompact");
   const heartbeat = jobByKey("heartbeat");
-  // 每日节奏行也盖「已随 AI 关闭」（requires_ai 流，角标曾只盖 prep/hardtask）
+  // 每日节奏行也盖「已随 AI 关闭」（requires_ai 流，使用统一胶囊间距）
   const dailyAiOff = (
-    <span className="settings-action-hint bad">已随 AI 关闭</span>
+    <span className="settings-inline-badge bad">已随 AI 关闭</span>
   );
 
   return (
@@ -188,7 +193,24 @@ function JobsSettings({
         </span>
       </div>
 
-      {error && <div className="mem-error">{error}</div>}
+      {!s.aiEnabled && (
+        <div className="settings-banner" role="status">
+          <span className="settings-banner-text">
+            AI 助手已关闭，以下定时任务暂不运行（原有配置已保留）。
+          </span>
+          {onOpenMenu && (
+            <button
+              type="button"
+              className="settings-action-btn"
+              onClick={() => onOpenMenu("agent")}
+            >
+              去开启
+            </button>
+          )}
+        </div>
+      )}
+
+      {error && <div className="settings-error-bar">{error}</div>}
 
       {/* —— 每日节奏（受控走 settings PATCH 链；成对行合并：开关 + 时刻并排一行，
           2026-10-21 五点修缮——原开关/时刻拆行太重复；AI 总闸关闭时全组控件禁点，
@@ -199,12 +221,12 @@ function JobsSettings({
           <div className="settings-row">
             <div className="settings-row-info">
               <span className="settings-row-name">
-                晨间对齐
+                晨间简报
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
                 {morningJob?.desc ??
-                  "每天早上生成今日简报：日程总览、任务预警与防坑指南。"}
+                  "每天早上生成今日日程总览与待办提醒。"}
               </span>
               {morningJob && (
                 <span className="settings-row-desc">
@@ -213,16 +235,18 @@ function JobsSettings({
               )}
             </div>
             <div className="settings-row-control">
-              <SetToggle
-                checked={s.morningEnabled}
-                onChange={(v) => onUpdate({ morningEnabled: v })}
-                disabled={!s.aiEnabled}
-              />
               <SetSelect
                 value={s.morningBriefAt}
                 options={BRIEF_OPTIONS}
                 onChange={(h) => onUpdate({ morningBriefAt: h })}
                 disabled={!s.aiEnabled}
+                ariaLabel="晨间简报时刻"
+              />
+              <SetToggle
+                checked={s.morningEnabled}
+                onChange={(v) => onUpdate({ morningEnabled: v })}
+                disabled={!s.aiEnabled}
+                ariaLabel="启用晨间简报"
               />
             </div>
           </div>
@@ -243,16 +267,18 @@ function JobsSettings({
               )}
             </div>
             <div className="settings-row-control">
-              <SetToggle
-                checked={s.ingestEnabled}
-                onChange={(v) => onUpdate({ ingestEnabled: v })}
-                disabled={!s.aiEnabled}
-              />
               <SetSelect
                 value={s.ingestAt}
                 options={BRIEF_OPTIONS}
                 onChange={(h) => onUpdate({ ingestAt: h })}
                 disabled={!s.aiEnabled}
+                ariaLabel="每日数据采集时刻"
+              />
+              <SetToggle
+                checked={s.ingestEnabled}
+                onChange={(v) => onUpdate({ ingestEnabled: v })}
+                disabled={!s.aiEnabled}
+                ariaLabel="启用每日数据采集"
               />
             </div>
           </div>
@@ -273,6 +299,7 @@ function JobsSettings({
                 options={INGEST_RUNS_OPTIONS}
                 onChange={(n) => onUpdate({ ingestRunsPerDay: n })}
                 disabled={!s.aiEnabled}
+                ariaLabel="采集频率"
               />
             </div>
           </div>
@@ -290,6 +317,7 @@ function JobsSettings({
                 options={BUDGET_OPTIONS}
                 onChange={(n) => onUpdate({ ingestLlmBudget: n })}
                 disabled={!s.aiEnabled}
+                ariaLabel="采集调用预算"
               />
             </div>
           </div>
@@ -299,15 +327,16 @@ function JobsSettings({
               <span className="settings-row-desc">
                 不等采集时刻，手动跑一次全源采集与提炼
               </span>
-            </div>
-            <div className="settings-row-control">
               {runHint && (
                 <span
-                  className={`settings-action-hint${runHint.ok ? " ok" : " bad"}`}
+                  role="status"
+                  className={`settings-feedback-line${runHint.ok ? " ok" : " bad"}`}
                 >
                   {runHint.text}
                 </span>
               )}
+            </div>
+            <div className="settings-row-control">
               <button
                 type="button"
                 className="settings-action-btn"
@@ -334,20 +363,22 @@ function JobsSettings({
                 </span>
               )}
               <span className="settings-row-desc">
-                报点同时触发会前准备与高难协助
+                到点同时触发会前准备与难点任务提醒
               </span>
             </div>
             <div className="settings-row-control">
-              <SetToggle
-                checked={s.nightlyEnabled}
-                onChange={(v) => onUpdate({ nightlyEnabled: v })}
-                disabled={!s.aiEnabled}
-              />
               <SetSelect
                 value={s.nightlyStartAt}
                 options={NIGHT_OPTIONS}
                 onChange={(h) => onUpdate({ nightlyStartAt: h })}
                 disabled={!s.aiEnabled}
+                ariaLabel="夜间重要整理时刻"
+              />
+              <SetToggle
+                checked={s.nightlyEnabled}
+                onChange={(v) => onUpdate({ nightlyEnabled: v })}
+                disabled={!s.aiEnabled}
+                ariaLabel="启用夜间重要整理"
               />
             </div>
           </div>
@@ -367,6 +398,7 @@ function JobsSettings({
                   checked={s.prepEnabled}
                   onChange={(v) => onUpdate({ prepEnabled: v })}
                   disabled={!s.aiEnabled}
+                  ariaLabel={`启用${prep.title}`}
                 />
               }
             />
@@ -380,6 +412,7 @@ function JobsSettings({
                   checked={s.hardtaskEnabled}
                   onChange={(v) => onUpdate({ hardtaskEnabled: v })}
                   disabled={!s.aiEnabled}
+                  ariaLabel={`启用${hardtask.title}`}
                 />
               }
             />
@@ -396,6 +429,7 @@ function JobsSettings({
                   checked={s.weeklyReportEnabled}
                   onChange={(v) => onUpdate({ weeklyReportEnabled: v })}
                   disabled={!s.aiEnabled}
+                  ariaLabel={`启用${weekly.title}`}
                 />
               }
             />
@@ -411,6 +445,7 @@ function JobsSettings({
                   checked={s.minutesEnabled}
                   onChange={(v) => onUpdate({ minutesEnabled: v })}
                   disabled={!s.aiEnabled}
+                  ariaLabel={`启用${minutesInvite.title}`}
                 />
               }
             />
@@ -426,6 +461,7 @@ function JobsSettings({
                   checked={s.chatAutocompactEnabled}
                   onChange={(v) => onUpdate({ chatAutocompactEnabled: v })}
                   disabled={!s.aiEnabled}
+                  ariaLabel={`启用${autocompact.title}`}
                 />
               }
             />
@@ -449,6 +485,7 @@ function JobsSettings({
                 checked={s.coachProbeDeep}
                 onChange={(v) => onUpdate({ coachProbeDeep: v })}
                 disabled={!s.aiEnabled}
+                ariaLabel="启用教练溯源深探"
               />
             }
           />
@@ -460,32 +497,33 @@ function JobsSettings({
         <span className="settings-group-title">
           自定义每日简报（{briefs.length}/3）
         </span>
-        <div className="settings-card mem-list">
+        <div className="settings-card jobs-brief-list">
           {briefs.length === 0 && (
-            <div className="mem-empty">
-              每天固定时刻按你的指令生成简报——比如「早 8 点给我今日待办重点」
+            <div className="jobs-brief-empty">
+              <EmptyState
+                compact
+                title="还没有自定义简报"
+                description="每天固定时刻按你的指令生成简报，比如「早 8 点给我今日待办重点」"
+              />
             </div>
           )}
           {briefs.map((b) => {
             const j = jobByKey(`brief:${b.id}`);
             return (
-              <div key={b.id} className="mem-row">
-                <SetToggle
-                  checked={b.enabled}
-                  onChange={(v) => patchBrief(b.id, { enabled: v })}
-                  disabled={!s.aiEnabled}
-                />
+              <div key={b.id} className="jobs-brief-row">
                 <SetSelect
                   value={b.brief_min / 60}
                   options={ALL_TIME_OPTIONS}
                   width={76}
+                  ariaLabel="简报触发时刻"
                   onChange={(h) =>
                     patchBrief(b.id, { brief_min: Math.round(h * 60) })
                   }
                   disabled={!s.aiEnabled}
                 />
                 <input
-                  className="mem-input mem-input-content"
+                  className="set-input jobs-brief-input"
+                  aria-label="简报指令"
                   maxLength={200}
                   defaultValue={b.instruction}
                   placeholder="简报指令，如：总结今日未完成事项"
@@ -498,36 +536,43 @@ function JobsSettings({
                     else e.target.value = b.instruction; // 空白改回现值
                   }}
                 />
-                <span className="mem-confidence" title="最近一次生成的时刻">
-                  {j ? fmtLastRun(j.last_run_at) : ""}
-                </span>
-                <div className="mem-ops">
-                  <button
-                    type="button"
-                    className="mem-icon-btn danger"
-                    aria-label="删除简报"
-                    onClick={() =>
-                      deleteBrief(b.id)
-                        .then(reload)
-                        .catch((e) => flashError(extractDetail(e)))
-                    }
-                  >
-                    <X size={14} strokeWidth={2} />
-                  </button>
-                </div>
+                {j && (
+                  <span className="jobs-brief-time" title="最近一次生成的时刻">
+                    {fmtLastRun(j.last_run_at)}
+                  </span>
+                )}
+                <SetToggle
+                  checked={b.enabled}
+                  onChange={(v) => patchBrief(b.id, { enabled: v })}
+                  disabled={!s.aiEnabled}
+                  ariaLabel="启用该简报"
+                />
+                <ConfirmPopover
+                  message={`删除自定义简报「${b.instruction.slice(0, 20)}」？`}
+                  buttonClass="jobs-icon-btn"
+                  buttonTitle="删除简报"
+                  icon={<X size={14} strokeWidth={2} />}
+                  onConfirm={() =>
+                    deleteBrief(b.id)
+                      .then(reload)
+                      .catch((e) => flashError(extractDetail(e)))
+                  }
+                />
               </div>
             );
           })}
           {briefs.length < 3 && s.aiEnabled && (
-            <div className="mem-row">
+            <div className="jobs-brief-add">
               <SetSelect
                 value={newMin / 60}
                 options={ALL_TIME_OPTIONS}
                 width={76}
+                ariaLabel="新简报触发时刻"
                 onChange={(h) => setNewMin(Math.round(h * 60))}
               />
               <input
-                className="mem-input mem-input-content"
+                className="set-input jobs-brief-input"
+                aria-label="新简报指令"
                 maxLength={200}
                 value={newInstruction}
                 placeholder="新简报指令（每天此刻按指令汇总当日数据）"
@@ -539,7 +584,7 @@ function JobsSettings({
               />
               <button
                 type="button"
-                className="mem-btn primary"
+                className="settings-action-btn"
                 onClick={addBrief}
               >
                 添加
@@ -577,7 +622,7 @@ function JobRow({
         <span className="settings-row-name">
           {job.title}
           {aiOff && (
-            <span className="settings-action-hint bad">已随 AI 关闭</span>
+            <span className="settings-inline-badge bad">已随 AI 关闭</span>
           )}
         </span>
         <span className="settings-row-desc">{job.desc}</span>

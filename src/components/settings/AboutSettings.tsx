@@ -12,7 +12,7 @@ import "../../styles/settings-skeleton.css";
 import "./AboutSettings.css";
 
 // 非桌面环境回落值（须与 src-tauri/tauri.conf.json 的 version 手动保持一致）
-const FALLBACK_VERSION = "v1.0.0";
+const FALLBACK_VERSION = "v1.1.0";
 const REPO_URL = "https://github.com/HatBoy/Clara";
 
 /** "v1.0.1" / "1.0.1" → [1,0,1]，逐段数字比较（tag 无 v 前缀也能比） */
@@ -70,13 +70,21 @@ export default function AboutSettings() {
 
   const updateHint = () => {
     if (update.kind === "checking")
-      return <span className="settings-action-hint">检查中…</span>;
+      return (
+        <span role="status" className="settings-feedback-line">
+          正在检测最新版本…
+        </span>
+      );
     if (update.kind === "latest")
-      return <span className="settings-action-hint ok">已是最新版本</span>;
+      return (
+        <span role="status" className="settings-feedback-line ok">
+          已是最新版本
+        </span>
+      );
     if (update.kind === "newer")
       return (
-        <>
-          <span className="settings-action-hint ok">发现新版 {update.tag}</span>
+        <span role="status" className="settings-feedback-line ok about-update-newer">
+          发现新版 {update.tag}
           <button
             type="button"
             className="about-link"
@@ -84,10 +92,14 @@ export default function AboutSettings() {
           >
             前往下载
           </button>
-        </>
+        </span>
       );
     if (update.kind === "failed")
-      return <span className="settings-action-hint bad">{update.reason}</span>;
+      return (
+        <span role="status" className="settings-feedback-line bad">
+          {update.reason}
+        </span>
+      );
     return null;
   };
 
@@ -98,22 +110,22 @@ export default function AboutSettings() {
         <span className="settings-page-sub">AI 日程助手桌面应用</span>
       </div>
 
-      {/* 品牌抬头：与 favicon / 应用图标同源矢量（public/clara.svg） */}
-      <div className="about-brand">
-        <img className="about-logo" src="/clara.svg" alt="Clara" />
-        <span className="about-name">Clara</span>
-      </div>
-
       <div className="settings-group">
         <span className="settings-group-title">应用信息</span>
         <div className="settings-card">
-          <div className="settings-row">
-            <div className="settings-row-info">
-              <span className="settings-row-name">版本号</span>
-              <span className="settings-row-desc">当前安装的应用版本</span>
+          {/* 品牌行收进顶部卡首行：40px logo + 16px/600 名称 + 右侧版本胶囊，消除全宽漂浮空旷感 */}
+          <div className="settings-row about-brand-row">
+            <div className="about-brand">
+              <img className="about-logo" src="/clara.svg" alt="Clara" />
+              <div className="about-brand-text">
+                <span className="about-name">Clara</span>
+                <span className="settings-row-desc">
+                  本地优先的 AI 日程助手 · MIT 开源协议
+                </span>
+              </div>
             </div>
             <div className="settings-row-control">
-              <span className="about-value">{version}</span>
+              <span className="about-version-pill">{version}</span>
             </div>
           </div>
           <div className="settings-row">
@@ -122,6 +134,7 @@ export default function AboutSettings() {
               <span className="settings-row-desc">
                 检测 GitHub 上的最新发布版
               </span>
+              {updateHint()}
             </div>
             <div className="settings-row-control">
               <button
@@ -132,7 +145,6 @@ export default function AboutSettings() {
               >
                 检查更新
               </button>
-              {updateHint()}
             </div>
           </div>
           <div className="settings-row">

@@ -1,37 +1,56 @@
-/* "关于我们"页专属：骨架（.settings-* 族）走 styles/settings-skeleton.css，本文件只补
-   品牌抬头与两行值的少量样式。 */
+/* "关于我们"页专属：骨架（.settings-* 族）走 styles/settings-skeleton.css */
+
+.about-brand-row {
+  padding: 15px 16px;
+}
+
 .about-brand {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 6px 2px 2px;
+  gap: 12px;
+  min-width: 0;
 }
 
-/* 与应用图标同源矢量（侧栏品牌盒 2026-11-05 撤除后，这里成为主窗口内品牌展示位） */
 .about-logo {
-  width: 44px;
-  height: 44px;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+
+.about-brand-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 
 .about-name {
-  font-size: 20px;
+  font-size: 16px;
   font-weight: 600;
-  letter-spacing: 0.2px;
+  letter-spacing: 0.1px;
   color: var(--text-primary);
 }
 
-/* 版本号值：行值区右对齐，字重与行名同档偏重；数字等宽防闪烁 */
-.about-value {
-  font-size: 13.5px;
+.about-version-pill {
+  padding: 2px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--glass-track);
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
 
-/* 开源地址：纯文字链接（无边框方框，用户拍板 2026-11-06）——accent 色 +
-   悬停下划线；URL 长串 nowrap 省略 */
+.about-update-newer {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* 开源地址：纯文字链接（无边框方框）——accent 色 + 悬停下划线；URL 长串 nowrap 省略 */
 .about-link {
-  max-width: 260px;
+  max-width: 300px;
   padding: 0;
   border: none;
   background: transparent;
@@ -52,23 +71,4 @@
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
   border-radius: 4px;
-}
-
-/* 数据备份行（批 A）：control 元素多（双钮 + 结果文案 + 确认/取消链），横排会
-   挤爆行宽——竖排两段：按钮组一行（.about-backup-actions）、结果文案一行
-   （右对齐），hint 放宽窄栏 150px 截断（导出路径长文案需要 ~300px 换行空间） */
-.about-backup-row .settings-row-control {
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 6px;
-}
-
-.about-backup-actions {
-  display: flex;
-  gap: 10px;
-}
-
-.about-backup-row .settings-action-hint {
-  max-width: 300px;
-  line-height: 1.5;
 }

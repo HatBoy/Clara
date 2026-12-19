@@ -20,40 +20,9 @@
   margin-right: 4px;
 }
 
-/* 时段切换分段：令牌语言对齐 .set-seg（轨道 radius 8 / 选中块 radius 6 +
-   glass-card 底 + 同款投影），非选中 hover 字色提深 */
-.ai-usage-range {
-  display: flex;
-  gap: 2px;
+/* 时段切换分段复用 SetSegmented，此处仅负责靠右定位 */
+.ai-usage-range-wrap {
   margin-left: auto;
-  background: var(--glass-track);
-  border-radius: 8px;
-  padding: 2px;
-}
-
-.ai-usage-range-btn {
-  border: none;
-  background: transparent;
-  color: var(--text-muted);
-  font-size: 10.5px;
-  padding: 2px 8px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-
-.ai-usage-range-btn:hover:not(.active) {
-  color: var(--text-primary);
-}
-
-.ai-usage-range-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-}
-
-.ai-usage-range-btn.active {
-  background: var(--glass-card);
-  color: var(--text-primary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
 }
 
 /* 段容器：行级内边距 + 段间发丝线（与 .settings-row 分隔同款） */
@@ -90,7 +59,7 @@
 }
 
 .ai-usage-kpi-value {
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
@@ -100,7 +69,12 @@
 .ai-usage-kpi-label {
   font-size: 11px;
   color: var(--text-muted);
-  cursor: default;
+}
+
+.ai-usage-kpi-sub {
+  font-size: 10.5px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* 按日柱条 + 时间轴（首/中/尾刻度；零调用日基线小桩） */
@@ -113,20 +87,20 @@
 .ai-usage-bars {
   display: flex;
   align-items: flex-end;
-  justify-content: space-between;
-  gap: 2px;
+  justify-content: space-evenly;
+  gap: 4px;
   height: 60px;
-  padding: 0 2px;
+  padding: 0 4px;
   border-bottom: 1px solid var(--border);
 }
 
 .ai-usage-bar {
   flex: 1;
-  min-width: 1px;
-  max-width: 22px; /* 7 天档防巨柱，90 天档自然细柱 */
-  border-radius: 2px 2px 0 0;
+  min-width: 2px;
+  max-width: 48px; /* 901px 全宽 7 天档均衡，90 天档自然细柱 */
+  border-radius: 3px 3px 0 0;
   background: var(--accent);
-  opacity: 0.7;
+  opacity: 0.72;
   transition: opacity 0.15s ease;
 }
 
@@ -158,12 +132,17 @@
 
 .ai-usage-row {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 64px 80px;
+  grid-template-columns: minmax(0, 1fr) 100px 120px;
   gap: 8px;
   align-items: center;
   font-size: 12px;
   color: var(--text-primary);
-  padding: 6px 2px;
+  padding: 6px 6px;
+  border-radius: 6px;
+}
+
+.ai-usage-row:not(.ai-usage-row-head):hover {
+  background: var(--grid-line);
 }
 
 .ai-usage-row:not(.ai-usage-row-head) + .ai-usage-row:not(.ai-usage-row-head) {

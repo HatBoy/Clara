@@ -437,9 +437,15 @@ export default function SyncSettings({
     );
   if (!cfg) {
     return (
-      <div className="settings-group">
+      <div className="settings-body">
+        <div className="settings-page-head">
+          <span className="settings-page-title">同步备份</span>
+          <span className="settings-page-sub">
+            WebDAV 同步 · 导入导出 · 自动备份
+          </span>
+        </div>
         <div className="settings-card">
-          <EmptyState title="正在加载同步配置…" />
+          <EmptyState compact title="正在加载同步配置…" />
         </div>
       </div>
     );
@@ -455,12 +461,16 @@ export default function SyncSettings({
           <span className="settings-action-hint bad">
             将清空本地同步快照，下次同步按首次同步重新对齐，确认？
           </span>
-          <button type="button" className="about-link" onClick={doResetBase}>
-            确认
+          <button
+            type="button"
+            className="settings-action-btn danger"
+            onClick={doResetBase}
+          >
+            确认重置
           </button>
           <button
             type="button"
-            className="about-link"
+            className="settings-action-btn secondary"
             onClick={() => setResetConfirm(false)}
           >
             取消
@@ -516,14 +526,14 @@ export default function SyncSettings({
           </span>
           <button
             type="button"
-            className="about-link"
+            className="settings-action-btn danger"
             onClick={() => doRestore(backup.path)}
           >
             确认恢复
           </button>
           <button
             type="button"
-            className="about-link"
+            className="settings-action-btn secondary"
             onClick={() => setBackup({ kind: "idle" })}
           >
             取消
@@ -566,6 +576,7 @@ export default function SyncSettings({
               <SetToggle
                 checked={cfg.webdav_enabled}
                 onChange={(v) => save({ webdav_enabled: v })}
+                ariaLabel="启用 WebDAV 同步"
               />
             </div>
           </div>
@@ -582,6 +593,7 @@ export default function SyncSettings({
                 value={cfg.webdav_url ?? ""}
                 placeholder="https://…"
                 maxLength={300}
+                ariaLabel="WebDAV 服务器地址"
                 onChange={(v) => save({ webdav_url: v || null })}
                 onDraft={(v) => {
                   delete draftRef.current.password;
@@ -603,6 +615,7 @@ export default function SyncSettings({
                 value={cfg.webdav_username ?? ""}
                 placeholder="用户名"
                 maxLength={100}
+                ariaLabel="WebDAV 用户名"
                 onChange={(v) => save({ webdav_username: v || null })}
                 onDraft={(v) => {
                   delete draftRef.current.password;
@@ -617,6 +630,7 @@ export default function SyncSettings({
                   cfg.webdav_password_set ? "已配置，输入可替换" : "密码"
                 }
                 maxLength={200}
+                ariaLabel="WebDAV 应用密码"
                 onChange={(v) => save({ webdav_password: v || null })}
                 onDraft={(v) => {
                   draftRef.current.password = v;
@@ -625,7 +639,7 @@ export default function SyncSettings({
               {cfg.webdav_password_set && (
                 <button
                   type="button"
-                  className="about-link"
+                  className="settings-action-btn danger"
                   onClick={() => {
                     draftRef.current.password = "";
                     save({ webdav_password: null });
@@ -660,7 +674,7 @@ export default function SyncSettings({
               </button>
               <button
                 type="button"
-                className="settings-action-btn"
+                className="settings-action-btn primary"
                 disabled={run.kind === "polling" || cfg.syncing}
                 onClick={() => doRun()}
               >
@@ -668,7 +682,7 @@ export default function SyncSettings({
               </button>
               <button
                 type="button"
-                className="settings-action-btn"
+                className="settings-action-btn danger"
                 // 同步进行中禁止重置/恢复/合并（后端 409 兜底，前端先拦）
                 disabled={cfg.syncing || run.kind === "polling"}
                 onClick={() => setResetConfirm(true)}
@@ -716,7 +730,7 @@ export default function SyncSettings({
             <div className="settings-row-control sync-io-control">
               <button
                 type="button"
-                className="settings-action-btn"
+                className="settings-action-btn danger"
                 disabled={
                   backup.kind === "busy" ||
                   backup.kind === "confirm" ||
@@ -731,7 +745,7 @@ export default function SyncSettings({
               </button>
               <button
                 type="button"
-                className="settings-action-btn"
+                className="settings-action-btn primary"
                 disabled={
                   merge.kind === "analyzing" ||
                   merge.kind === "applying" ||
@@ -820,17 +834,18 @@ export default function SyncSettings({
                     { value: "overwrite", label: "冲突用备份覆盖" },
                   ]}
                   onChange={(v) => setMerge({ ...merge, strategy: v })}
+                  ariaLabel="冲突处理策略"
                 />
                 <button
                   type="button"
-                  className="settings-action-btn"
+                  className="settings-action-btn primary"
                   onClick={doApply}
                 >
                   开始导入
                 </button>
                 <button
                   type="button"
-                  className="settings-action-btn"
+                  className="settings-action-btn secondary"
                   onClick={() => setMerge({ kind: "idle" })}
                 >
                   取消
@@ -885,6 +900,7 @@ export default function SyncSettings({
               <SetToggle
                 checked={cfg.auto_backup_enabled}
                 onChange={(v) => save({ auto_backup_enabled: v })}
+                ariaLabel="启用自动备份"
               />
             </div>
           </div>

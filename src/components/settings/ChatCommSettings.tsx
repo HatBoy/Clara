@@ -13,6 +13,7 @@ import {
   toggleChatChannel,
   type ApiChatChannel,
 } from "../../lib/api";
+import ConfirmPopover from "../ConfirmPopover";
 import { BRAND_PATHS, BrandGlyph, FormModal } from "./DataSettings";
 import { classifyConnError, connErrBadge } from "../../lib/conn-error";
 import { SetToggle } from "./SettingsControls"; // 推送开关行（set-toggle 形态复用）
@@ -386,7 +387,7 @@ function PushHelpTip({ ready, wechat }: { ready: boolean; wechat: boolean }) {
             {ready ? "推送已激活" : "推送尚未激活"}
           </p>
           <p>
-            晨间简报、前夜综述、会前准备、高难协助、定时简报与过载预警也会推送到该渠道。
+            晨间简报、夜间整理、会前准备、难点提醒、定时简报与过载预警也会推送到该渠道。
           </p>
           <p className="chatcomm-push-tip-note">
             {wechat
@@ -481,7 +482,11 @@ export default function ChatCommSettings() {
           微信的单聊窗口里直接与日程助手对话；桌面应用运行时渠道在线（本地长连接，无需公网）
         </span>
       </div>
-      {notice && <div className="chatcomm-notice">{notice}</div>}
+      {notice && (
+        <div role="alert" className="settings-error-bar">
+          {notice}
+        </div>
+      )}
       <div className="data-grid">
         {channels.map((ch) => {
           const busyKey = (action: string) =>
@@ -576,6 +581,7 @@ export default function ChatCommSettings() {
                   <SetToggle
                     checked={ch.push_enabled}
                     disabled={busy !== null}
+                    ariaLabel={`启用${ch.name}推送定时简报`}
                     onChange={(v) =>
                       void act(ch.provider, "push", () =>
                         toggleChannelPush(ch.provider, v),
@@ -628,18 +634,18 @@ export default function ChatCommSettings() {
                   >
                     {ch.enabled ? "停用" : "启用"}
                   </button>
-                  <button
-                    type="button"
-                    className="data-btn ghost"
+                  <ConfirmPopover
+                    message={`删除「${ch.name}」渠道？删除后需重新配置凭据或扫码接入`}
+                    buttonClass="data-btn ghost"
+                    buttonTitle={`删除${ch.name}渠道`}
+                    label="删除"
                     disabled={busy !== null}
-                    onClick={() =>
+                    onConfirm={() =>
                       void act(ch.provider, "delete", () =>
                         deleteChatChannel(ch.provider),
                       )
                     }
-                  >
-                    删除
-                  </button>
+                  />
                 </div>
               ) : (
                 /* 精选卡同构：直接子元素按钮命中 .data-card-col > .data-btn 全宽钉底；

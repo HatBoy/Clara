@@ -188,7 +188,7 @@
 
 .data-key-badge.bad {
   color: var(--orange);
-  background: rgba(245, 158, 11, 0.12);
+  background: var(--warn-badge-bg);
 }
 
 .data-key-badge.idle {
@@ -208,6 +208,11 @@ button.data-key-badge.trust {
 
 button.data-key-badge.trust:hover:not(:disabled) {
   filter: brightness(1.15);
+}
+
+button.data-key-badge.trust:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
 }
 
 button.data-key-badge.trust:disabled {

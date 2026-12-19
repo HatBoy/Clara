@@ -112,6 +112,7 @@
   flex-direction: column;
   gap: 2px;
   min-width: 0;
+  max-width: 580px;
 }
 
 .settings-row-name {
@@ -132,9 +133,14 @@
   flex-shrink: 0;
 }
 
-/* 设置卡内通用小动作按钮（先例=智能体页"立即采集"；视觉对齐 model-btn ghost-accent
-   小一号）与动作行内结果文案（ok 绿 / bad 橙，右对齐窄栏截断） */
+/* 设置卡内通用 28px 行内按钮微族：
+   默认 = 靛描边（探测/校验/常规动作）；.primary = 浅靛底深靛字（主操作）；
+   .secondary = 中性描边（次操作/取消）；.danger = 朱批红（重置/恢复/覆盖/清除） */
 .settings-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   height: 28px;
   padding: 0 12px;
   border: 1px solid var(--accent-border);
@@ -146,10 +152,51 @@
   color: var(--accent-deep);
   cursor: pointer;
   flex-shrink: 0;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s, opacity 0.15s;
 }
 
-.settings-action-btn:hover {
+.settings-action-btn:hover:not(:disabled) {
   background: var(--accent-softer);
+}
+
+.settings-action-btn.primary {
+  border-color: transparent;
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+}
+
+.settings-action-btn.primary:hover:not(:disabled) {
+  background: var(--accent-border);
+}
+
+.settings-action-btn.secondary {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--text-body);
+}
+
+.settings-action-btn.secondary:hover:not(:disabled) {
+  background: var(--grid-line);
+}
+
+.settings-action-btn.danger {
+  border-color: var(--border);
+  background: transparent;
+  color: var(--danger-deep);
+}
+
+.settings-action-btn.danger:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--danger) 45%, transparent);
+  background: var(--danger-softer);
+}
+
+.settings-action-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.settings-action-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 /* 键盘焦点态（规格同全局按钮族 tokens.css：2px accent 描边 + 外偏移；
@@ -173,4 +220,69 @@
 
 .settings-action-hint.bad {
   color: var(--orange);
+}
+
+/* 行标题旁状态胶囊（与行标题保持 8px 间距，避免粘连） */
+.settings-inline-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  vertical-align: 1px;
+  background: var(--grid-line);
+  color: var(--text-muted);
+}
+
+.settings-inline-badge.bad {
+  background: var(--warn-badge-bg);
+  color: var(--orange);
+}
+
+/* 行副文下方的操作回执（不插入控件左侧，避免按钮横向抖动） */
+.settings-feedback-line {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+.settings-feedback-line.ok {
+  color: var(--green);
+}
+
+.settings-feedback-line.bad {
+  color: var(--orange);
+}
+
+/* 页顶状态提示条（如定时任务页 AI 总闸关闭横幅） */
+.settings-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--warn-border);
+  border-radius: 10px;
+  background: var(--warn-tint);
+  font-size: 12.5px;
+  color: var(--text-body);
+}
+
+.settings-banner-text {
+  min-width: 0;
+  line-height: 1.45;
+}
+
+/* 跨页共享错误条（取代各页借用 .mem-error） */
+.settings-error-bar {
+  padding: 9px 13px;
+  border-radius: 8px;
+  background: var(--danger-softer);
+  border: 1px solid var(--danger);
+  color: var(--danger-deep);
+  font-size: 12.5px;
 }

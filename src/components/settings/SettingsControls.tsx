@@ -13,16 +13,19 @@ export function SetToggle({
   checked,
   onChange,
   disabled,
+  ariaLabel,
 }: {
   checked: boolean;
   onChange: (v: boolean) => void;
   disabled?: boolean; // 总闸关闭等前置条件不满足时置灰禁点（灰态口径同 .set-lunch-group.off）
+  ariaLabel?: string;
 }) {
   return (
     <button
       type="button"
       role="switch"
       aria-checked={checked}
+      aria-label={ariaLabel}
       className={`set-toggle${checked ? " on" : ""}`}
       onClick={() => onChange(!checked)}
       disabled={disabled}
@@ -39,6 +42,8 @@ export function SetInput({
   maxLength = 50,
   type = "text",
   onDraft,
+  disabled,
+  ariaLabel,
 }: {
   value: string;
   placeholder?: string;
@@ -50,6 +55,8 @@ export function SetInput({
   /** 每次击键上报草稿（2026-11-16 优化批 3）：供「测试连接」等按钮读到
    *  未失焦保存的最新输入，消除 blur 提交与点击的竞态 */
   onDraft?: (v: string) => void;
+  disabled?: boolean;
+  ariaLabel?: string;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => setDraft(value), [value]); // 外部回填（首载/别处变更）同步草稿
@@ -64,6 +71,8 @@ export function SetInput({
       value={draft}
       placeholder={placeholder}
       maxLength={maxLength}
+      disabled={disabled}
+      aria-label={ariaLabel}
       onChange={(e) => {
         setDraft(e.target.value);
         onDraft?.(e.target.value);
@@ -138,13 +147,15 @@ export function SetSegmented<V extends string>({
   value,
   options,
   onChange,
+  ariaLabel,
 }: {
   value: V;
   options: readonly SegmentOption<V>[];
   onChange: (v: V) => void;
+  ariaLabel?: string;
 }) {
   return (
-    <div className="set-seg" role="radiogroup">
+    <div className="set-seg" role="radiogroup" aria-label={ariaLabel}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -175,12 +186,14 @@ export function SetSelect<V extends string | number | null>({
   onChange,
   width,
   disabled,
+  ariaLabel,
 }: {
   value: V;
   options: readonly SelectOption<V>[];
   onChange: (v: V) => void;
   width?: number; // trigger 定宽（时间下拉 76px），缺省随内容
   disabled?: boolean; // 前置条件不满足时置灰禁点（同 SetToggle）
+  ariaLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [popStyle, setPopStyle] = useState<CSSProperties | null>(null);
@@ -255,6 +268,7 @@ export function SetSelect<V extends string | number | null>({
         style={width !== undefined ? { width } : undefined}
         aria-haspopup="listbox"
         aria-expanded={open}
+        aria-label={ariaLabel}
         onClick={togglePop}
         disabled={disabled}
       >
@@ -300,6 +314,7 @@ export function SetSlider({
   step = 1,
   format,
   onCommit,
+  ariaLabel,
 }: {
   value: number;
   min: number;
@@ -307,6 +322,7 @@ export function SetSlider({
   step?: number;
   format: (v: number) => string; // 值显示（如 "38%"）
   onCommit: (v: number) => void;
+  ariaLabel?: string;
 }) {
   const [draft, setDraft] = useState(value);
   const committedRef = useRef(value);
@@ -332,6 +348,7 @@ export function SetSlider({
         max={max}
         step={step}
         value={draft}
+        aria-label={ariaLabel}
         style={{ "--fill": `${pct}%` } as CSSProperties}
         onChange={(e) => setDraft(Number(e.target.value))}
         onPointerUp={commit}
@@ -357,12 +374,14 @@ export function SetTimeRangeSelect({
   minSpan,
   onStartChange,
   onEndChange,
+  disabled,
 }: {
   start: number; // 小时小数（11.5），与 Settings 口径一致
   end: number;
   minSpan: number; // 分钟
   onStartChange: (hour: number) => void;
   onEndChange: (hour: number) => void;
+  disabled?: boolean;
 }) {
   const startMin = Math.round(start * 60);
   const endMin = Math.round(end * 60);
@@ -384,6 +403,8 @@ export function SetTimeRangeSelect({
         options={startOptions}
         onChange={(m) => onStartChange(m / 60)}
         width={76}
+        disabled={disabled}
+        ariaLabel="开始时间"
       />
       <span className="set-time-range-sep">–</span>
       <SetSelect
@@ -391,6 +412,8 @@ export function SetTimeRangeSelect({
         options={endOptions}
         onChange={(m) => onEndChange(m / 60)}
         width={76}
+        disabled={disabled}
+        ariaLabel="结束时间"
       />
     </div>
   );

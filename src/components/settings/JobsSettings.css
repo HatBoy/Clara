@@ -1,0 +1,75 @@
+/* "定时任务"页自有样式（自定义每日简报列表与新增底栏）。
+   解除对 MemorySettings.css 的 .mem-* 寄生依赖；骨架类走 styles/settings-skeleton.css */
+
+.jobs-brief-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.jobs-brief-empty {
+  padding: 16px;
+}
+
+.jobs-brief-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 11px 16px;
+}
+
+.jobs-brief-row + .jobs-brief-row {
+  border-top: 1px solid var(--grid-line);
+}
+
+.jobs-brief-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.jobs-brief-time {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 新增底栏：独立于已有数据行，避免与左侧开关错位 */
+.jobs-brief-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  background: var(--glass-track);
+  border-top: 1px solid var(--grid-line);
+  border-radius: 0 0 9px 9px;
+}
+
+.jobs-brief-add:first-child {
+  border-top: none;
+  border-radius: 9px;
+}
+
+.jobs-icon-btn {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.jobs-icon-btn:hover:not(:disabled) {
+  background: var(--danger-softer);
+  color: var(--danger-deep);
+}
+
+.jobs-icon-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}

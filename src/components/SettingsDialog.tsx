@@ -27,20 +27,46 @@ import ShortcutSettings from "./settings/ShortcutSettings";
 import SyncSettings from "./settings/SyncSettings";
 import "./SettingsDialog.css";
 
-// 设置页左栏菜单（右栏内容随选中项切换，具体设置项按模块逐步填充）
-const SETTINGS_MENUS = [
-  { id: "general", label: "通用偏好", icon: SlidersHorizontal },
-  { id: "personalize", label: "个性化", icon: Palette },
-  { id: "model", label: "模型接入", icon: Bot },
-  { id: "agent", label: "智能体", icon: Sparkles },
-  { id: "data", label: "数据接入", icon: Database },
-  { id: "chat", label: "聊天通讯", icon: MessageSquare },
-  { id: "memory", label: "记忆画像", icon: Fingerprint },
-  { id: "jobs", label: "定时任务", icon: AlarmClock },
-  { id: "sync", label: "同步备份", icon: CloudUpload },
-  { id: "shortcut", label: "快捷键", icon: Keyboard },
-  { id: "about", label: "关于我们", icon: Info },
+// 设置页左栏菜单分组：按心智模型收敛为 4 组，底部「关于我们」独立分隔
+const SETTINGS_MENU_GROUPS = [
+  {
+    id: "general-group",
+    label: "常规",
+    items: [
+      { id: "general", label: "通用偏好", icon: SlidersHorizontal },
+      { id: "personalize", label: "个性化", icon: Palette },
+      { id: "shortcut", label: "快捷键", icon: Keyboard },
+    ],
+  },
+  {
+    id: "ai-group",
+    label: "AI 智能",
+    items: [
+      { id: "model", label: "模型接入", icon: Bot },
+      { id: "agent", label: "智能体", icon: Sparkles },
+      { id: "memory", label: "记忆画像", icon: Fingerprint },
+      { id: "jobs", label: "定时任务", icon: AlarmClock },
+    ],
+  },
+  {
+    id: "data-group",
+    label: "连接与数据",
+    items: [
+      { id: "data", label: "数据接入", icon: Database },
+      { id: "chat", label: "聊天通讯", icon: MessageSquare },
+      { id: "sync", label: "同步备份", icon: CloudUpload },
+    ],
+  },
+  {
+    id: "other-group",
+    label: "",
+    items: [{ id: "about", label: "关于我们", icon: Info }],
+  },
 ] as const;
+
+const SETTINGS_MENUS: { id: string; label: string }[] = SETTINGS_MENU_GROUPS.flatMap(
+  (g) => g.items.map((item) => ({ id: item.id, label: item.label })),
+);
 
 // "设置"悬浮页（侧栏底部入口）：左菜单灰底（复刻主侧栏布局语言）+ 右内容区
 // （"通用偏好"已填充，其余分区空占位）；Esc / 点遮罩 / 右上角 X 三路关闭。
@@ -88,22 +114,32 @@ function SettingsDialog({
       <div
         className="settings-dialog"
         role="dialog"
+        aria-modal="true"
         aria-label="设置"
         onClick={(e) => e.stopPropagation()} // 点浮层本体不透传到遮罩关闭
       >
         <aside className="settings-menu">
           <span className="settings-menu-title">设置</span>
-          <nav className="settings-menu-list">
-            {SETTINGS_MENUS.map(({ id, label, icon: Icon }) => (
-              <button
-                key={id}
-                type="button"
-                className={`settings-menu-item${activeMenu === id ? " active" : ""}`}
-                onClick={() => setActiveMenu(id)}
+          <nav className="settings-menu-list" aria-label="设置分区">
+            {SETTINGS_MENU_GROUPS.map((group) => (
+              <div
+                key={group.id}
+                className={`settings-menu-group${group.id === "other-group" ? " footer" : ""}`}
               >
-                <Icon size={15} strokeWidth={2} className="settings-menu-icon" />
-                <span className="settings-menu-label">{label}</span>
-              </button>
+                {group.label && <span className="settings-menu-group-label">{group.label}</span>}
+                {group.items.map(({ id, label, icon: Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-current={activeMenu === id ? "page" : undefined}
+                    className={`settings-menu-item${activeMenu === id ? " active" : ""}`}
+                    onClick={() => setActiveMenu(id)}
+                  >
+                    <Icon size={15} strokeWidth={2} className="settings-menu-icon" />
+                    <span className="settings-menu-label">{label}</span>
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
         </aside>
@@ -132,7 +168,11 @@ function SettingsDialog({
           ) : activeMenu === "memory" ? (
             <MemorySettings refreshKey={memoryRefreshKey} />
           ) : activeMenu === "jobs" ? (
-            <JobsSettings settings={settings} onUpdate={onUpdateSettings} />
+            <JobsSettings
+              settings={settings}
+              onUpdate={onUpdateSettings}
+              onOpenMenu={setActiveMenu}
+            />
           ) : activeMenu === "sync" ? (
             <SyncSettings refreshKey={memoryRefreshKey} />
           ) : activeMenu === "shortcut" ? (

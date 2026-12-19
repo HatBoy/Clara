@@ -1,24 +1,12 @@
 /* "记忆画像"设置页自有样式（.settings-* 通用类在 styles/settings-skeleton.css，全局生效） */
 
-/* 行内错误提示 */
-.mem-error {
-  padding: 9px 13px;
-  border-radius: 8px;
-  background: var(--danger-softer);
-  border: 1px solid var(--danger);
-  color: var(--danger-deep);
-  font-size: 12.5px;
-}
-
-/* 新增表单行：分类 / 内容 / 证据 / 添加按钮（内距对齐 .settings-row 的 13×16 节奏） */
+/* 新增表单行：分类 / 内容 / 添加按钮（内距对齐 .settings-row 的 13×16 节奏） */
 .mem-form {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 13px 16px;
 }
-
-/* 手动规则行输入：盒视觉走全局输入族（tokens.css，本处零本地声明） */
 
 .mem-input-cat {
   width: 130px;
@@ -30,39 +18,9 @@
   min-width: 0;
 }
 
-.mem-input-evidence {
-  width: 180px;
-  flex-shrink: 0;
-}
-
-.mem-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 13px;
-  border-radius: 8px;
-  font-family: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-
-.mem-btn.primary {
-  border: 1px solid var(--accent-border);
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  font-weight: 500;
-}
-
-.mem-btn.primary:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-/* 键盘焦点态（规格同全局按钮族） */
-.mem-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
+.mem-input-evidence-full {
+  flex: 1;
+  min-width: 0;
 }
 
 /* 规则列表卡：行间细分隔线（.settings-card 提供卡壳） */
@@ -71,18 +29,14 @@
   flex-direction: column;
 }
 
-.mem-empty {
-  padding: 22px 16px;
-  font-size: 12.5px;
-  color: var(--text-muted);
-  text-align: center;
+.mem-empty-wrap {
+  padding: 16px;
 }
 
-/* 规则行：分类 | 内容(+证据) | 来源+置信度 | 操作（横向内距对齐 settings-row 16） */
 .mem-row {
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  gap: 6px;
   padding: 11px 16px;
 }
 
@@ -90,14 +44,52 @@
   border-top: 1px solid var(--grid-line);
 }
 
+/* 两层信息行：主行放分类 + 正文 + 紧凑操作；次行放完整证据 + 低噪元信息 */
+.mem-row-main {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.mem-row-sub {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  padding-left: 110px;
+}
+
+/* 双行编辑态 */
 .mem-row.editing {
+  gap: 8px;
+  background: var(--glass-track);
+}
+
+.mem-edit-grid {
+  display: flex;
+  align-items: center;
   gap: 8px;
 }
 
+.mem-edit-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.mem-edit-note {
+  font-size: 11px;
+  color: var(--text-muted);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+
 .mem-cat {
-  width: 130px;
+  width: 100px;
   flex-shrink: 0;
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--text-strong);
   overflow: hidden;
@@ -105,40 +97,46 @@
   white-space: nowrap;
 }
 
-.mem-body {
+.mem-content {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.mem-content {
   font-size: 12.5px;
-  color: var(--text-body);
+  color: var(--text-primary);
   word-break: break-word;
+  line-height: 1.45;
 }
 
 .mem-evidence {
+  flex: 1;
+  min-width: 0;
   font-size: 11.5px;
+  line-height: 1.45;
   color: var(--text-muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.mem-evidence-spacer {
+  flex: 1;
 }
 
 .mem-meta {
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
 }
 
 .mem-source {
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .mem-source.user_manual {
@@ -146,24 +144,14 @@
   color: var(--accent-deep);
 }
 
-/* 对话写入的偏好（2026-10-22 批 3）：同为用户明说，与手动 accent 同族但更浅，
-   与 AI 归纳的 lunch 族拉开 */
 .mem-source.chat {
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  opacity: 0.75;
+  background: var(--glass-track);
+  color: var(--text-secondary);
 }
 
 .mem-source.ai_reflect {
   background: var(--lunch-bg);
   color: var(--lunch-text);
-}
-
-.mem-confidence {
-  font-size: 11.5px;
-  color: var(--text-muted);
-  min-width: 32px;
-  text-align: right;
 }
 
 .mem-ops {
@@ -173,17 +161,50 @@
   gap: 4px;
 }
 
+/* 「本周例外 / 恢复」正规紧凑文字按钮（取代旧 .mem-icon-btn 零 padding hack） */
+.mem-pill-btn {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.mem-pill-btn:hover {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.mem-pill-btn.paused {
+  border-color: var(--warn-border);
+  background: var(--warn-tint);
+  color: var(--orange);
+}
+
+.mem-pill-btn:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
 .mem-icon-btn {
-  width: 26px;
-  height: 26px;
-  display: flex;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: 7px;
+  border-radius: 6px;
   background: transparent;
   color: var(--text-muted);
   cursor: pointer;
+  flex-shrink: 0;
 }
 
 .mem-icon-btn:hover {
@@ -201,8 +222,6 @@
   color: var(--danger-deep);
 }
 
-/* —— 2026-11-03 记忆重构批 8：槽位分组 / 置信分级徽标 / 硬约束徽标 / 冲突条 —— */
-
 /* 槽位分组（组标题 + 行族；组间细分隔） */
 .mem-slot-group + .mem-slot-group {
   border-top: 1px solid var(--border);
@@ -216,12 +235,13 @@
   letter-spacing: 0.4px;
 }
 
-/* 置信分级三档徽标（法则 accent 族 / 验证 lunch 族 / 推测灰） */
+/* 置信分级三档徽标（低噪化呈现） */
 .mem-tier {
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
 }
 
 .mem-tier.law {
@@ -240,42 +260,42 @@
   color: var(--text-muted);
 }
 
-/* 硬约束徽标（structured_anchor 非空 = 已生效为排期避让窗） */
+/* 硬约束徽标 */
 .mem-anchor {
-  padding: 2px 8px;
+  padding: 1px 7px;
   border-radius: 999px;
-  font-size: 10px;
-  font-weight: 600;
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 1.4;
   background: transparent;
   color: var(--lunch-text);
-  border: 1px solid var(--lunch-text);
-  opacity: 0.85;
+  border: 1px solid var(--lunch-border);
 }
 
 /* 冲突确认条（保存被预检拦截，等用户二选一） */
 .mem-conflict {
   display: flex;
   flex-direction: column;
-  gap: 9px;
-  padding: 11px 16px;
+  gap: 8px;
+  padding: 10px 16px;
   border-top: 1px solid var(--grid-line);
   background: var(--danger-softer);
+}
+
+.mem-conflict.inline {
+  margin-top: 2px;
+  border: 1px solid var(--danger);
+  border-radius: 8px;
 }
 
 .mem-conflict-text {
   font-size: 12px;
   color: var(--danger-deep);
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .mem-conflict-ops {
   display: flex;
   align-items: center;
   gap: 8px;
-}
-
-.mem-conflict-ops .mem-btn:not(.primary) {
-  border: 1px solid var(--border);
-  background: var(--glass-input);
-  color: var(--text-secondary);
 }

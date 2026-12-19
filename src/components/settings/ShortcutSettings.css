@@ -1,97 +1,101 @@
-/* 快捷键设置页专属控件。骨架类（.settings-*）与 .settings-action-hint 走
-   styles/settings-skeleton.css（显式共享单源），本文件只补新增部分。
-   两列布局：组卡内 .shortcut-grid 复刻 .personalize-philo-grid 先例（同为
-   settings-card 内多单元格场景）；每格 .shortcut-cell 复刻 philo-card 口径
-   （flex column + --glass-input 底 + 1px 边），一格一动作：头行名称+徽标、
-   键位钮整宽、行内提示垫底。 */
-.shortcut-grid {
+/* 快捷键设置页：901px 全宽下的双列发丝线网格 + 右侧自适应 <kbd> 键帽组合。
+   无套娃内框，仅 1 项的分组自动铺满整行；骨架类（.settings-*）走 settings-skeleton.css。 */
+
+.shortcut-list {
   display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-  /* 顶部留白对齐 settings-row 的 13px 节奏，横向对齐行内距 16（口径同 philo-grid） */
-  padding: 13px 16px 16px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  overflow: hidden;
 }
 
-.shortcut-cell {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 12px 14px; /* 嵌套单元内距比行内距小一档（口径同 .personalize-philo-card） */
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--glass-input);
-  min-width: 0;
+.shortcut-list.single {
+  grid-template-columns: 1fr;
 }
 
-.shortcut-cell-head {
+.shortcut-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 14px;
+  padding: 12px 16px;
+  min-width: 0;
+  border-top: 1px solid var(--grid-line);
+}
+
+/* 首行去掉顶线；双列右列加 1px 左发丝分隔线 */
+.shortcut-list:not(.single) .shortcut-item:nth-child(-n + 2) {
+  border-top: none;
+}
+
+.shortcut-list.single .shortcut-item:first-child {
+  border-top: none;
+}
+
+.shortcut-list:not(.single) .shortcut-item:nth-child(2n) {
+  border-left: 1px solid var(--grid-line);
+}
+
+.shortcut-item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
   min-width: 0;
 }
 
-.shortcut-cell-name {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-/* 头行状态徽标：自定义 = 灰描边（与默认键不同即标）；被占用 = 橙（该键注册
-   失败，外部应用抢占——格子 title 有改键指引） */
+/* 行标题旁状态徽标：自定义 = 灰底；被占用 = 琥珀告警底（走 tokens.css 双套变量） */
 .shortcut-flag {
-  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  margin-left: 8px;
   padding: 1px 7px;
   border-radius: 999px;
   font-size: 10.5px;
+  font-weight: 500;
   line-height: 1.4;
+  vertical-align: 1px;
 }
 
 .shortcut-flag.custom {
-  border: 1px solid var(--grid-line);
-  color: var(--text-muted);
+  border: 1px solid var(--border);
+  background: var(--glass-track);
+  color: var(--text-secondary);
 }
 
 .shortcut-flag.conflict {
-  border: 1px solid var(--orange);
-  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid var(--warn-border);
+  background: var(--warn-badge-bg);
   color: var(--orange);
 }
 
-/* 键位钮复刻 .set-port-input 盒子口径（--border 边框 / 圆角 8 / 高 28），格子内
-   整宽（长串 nowrap 由格子 min-width:0 + 按钮自身溢出裁切兜底）；捕获态换 accent
-   底与边框表示"等你按键"；.conflict 橙描边与徽标同色呼应 */
+/* 右侧键帽触发钮：内容自适应宽度，无巨型全宽外框；捕获态浅靛底提示等待按键 */
 .shortcut-key-btn {
-  width: 100%;
-  height: 28px;
-  padding: 0 12px;
-  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 28px;
+  padding: 3px 4px;
+  border: 1px solid transparent;
   border-radius: 8px;
-  background: var(--glass-card);
+  background: transparent;
   font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
   cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
 }
 
-.shortcut-key-btn:hover:not(:disabled) {
-  background: var(--glass-track);
+.shortcut-key-btn:hover:not(:disabled):not(.capturing) {
+  background: var(--grid-line);
+  border-color: var(--border);
 }
 
 .shortcut-key-btn.capturing {
+  padding: 0 10px;
   border-color: var(--accent-border);
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
 
-.shortcut-key-btn.conflict {
+.shortcut-key-btn.conflict .shortcut-kbd {
   border-color: var(--orange);
+  color: var(--orange);
 }
 
 .shortcut-key-btn:focus-visible {
@@ -104,32 +108,50 @@
   cursor: not-allowed;
 }
 
-/* 格内行内提示（改键成功/失败），与 .settings-action-hint 同色系但左对齐占整行 */
-.shortcut-cell-hint {
+.shortcut-caps {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.shortcut-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--glass-card);
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shortcut-capturing-text {
   font-size: 11.5px;
-  line-height: 1.4;
-  word-break: break-all;
+  font-weight: 500;
+  white-space: nowrap;
 }
 
-.shortcut-cell-hint.ok {
-  color: var(--green);
-}
-
-.shortcut-cell-hint.bad {
-  color: var(--orange);
-}
-
-/* 页脚动作行（恢复默认钮 + 说明）：窄窗口长说明换行兜底不溢出 */
+/* 页脚动作行（恢复默认钮 + 说明） */
 .shortcut-foot {
   display: flex;
   align-items: center;
   gap: 10px;
   flex-wrap: wrap;
-  margin-top: 4px;
+  margin-top: 2px;
   padding-left: 2px;
 }
 
 .shortcut-note {
   font-size: 12px;
+  line-height: 1.5;
   color: var(--text-muted);
 }

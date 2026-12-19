@@ -7,6 +7,7 @@
 // 自管理数据照 JobsSettings 先例（mount 自 fetch、提示 3s 自清）。
 // 键位捕获控件内联本文件（单次使用不进 SettingsControls 共享池）。
 import { useCallback, useEffect, useRef, useState } from "react";
+import ConfirmPopover from "../ConfirmPopover";
 import {
   fetchShortcuts,
   resetShortcuts,
@@ -123,10 +124,11 @@ export default function ShortcutSettings() {
   );
 
   // 捕获态按键：window 捕获先于 SettingsDialog 的 document 捕获（Esc），二者都 stopPropagation
-  // 才不连带关设置页；preventDefault 防浏览器把 Tab/方向键等吃掉。Esc 语义 = 取消捕获。
+  // 才不连带关设置页；IME 组合态放行避免抢拼音；Esc 语义 = 取消捕获。
   useEffect(() => {
     if (!capturingId) return;
     const onKey = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       e.preventDefault();
       e.stopPropagation();
       if (e.repeat) return;
@@ -174,39 +176,54 @@ export default function ShortcutSettings() {
         <div className="shortcut-note">仅在桌面应用中可配置快捷键</div>
       )}
 
-      {SHORTCUT_GROUPS.map((group) => (
-        <div className="settings-group" key={group.id}>
-          <span className="settings-group-title">{group.label}</span>
-          <div className="settings-card">
-            <div className="shortcut-grid">
-              {SHORTCUT_ACTIONS.filter((a) => a.group === group.id).map(
-                (action) => {
-                  const combo =
-                    table?.bindings[action.id] ?? action.defaultCombo;
-                  const occupied = (table?.failed ?? []).includes(action.id);
-                  return (
-                    <div
-                      className="shortcut-cell"
-                      key={action.id}
-                      title={
-                        occupied
-                          ? "该组合已被其他应用注册，点键位钮改键"
-                          : action.desc
-                      }
-                    >
-                      <div className="shortcut-cell-head">
-                        <span className="shortcut-cell-name">
-                          {action.label}
-                        </span>
+      {SHORTCUT_GROUPS.map((group) => {
+        const groupActions = SHORTCUT_ACTIONS.filter(
+          (a) => a.group === group.id,
+        );
+        const singleRow = groupActions.length === 1;
+        return (
+          <div className="settings-group" key={group.id}>
+            <span className="settings-group-title">{group.label}</span>
+            <div
+              className={`settings-card shortcut-list${singleRow ? " single" : ""}`}
+            >
+              {groupActions.map((action) => {
+                const combo =
+                  table?.bindings[action.id] ?? action.defaultCombo;
+                const occupied = (table?.failed ?? []).includes(action.id);
+                const capturing = capturingId === action.id;
+                const parts = combo.split("+").filter(Boolean);
+                return (
+                  <div className="shortcut-item" key={action.id}>
+                    <div className="shortcut-item-info">
+                      <span className="settings-row-name">
+                        {action.label}
                         {occupied ? (
                           <span className="shortcut-flag conflict">被占用</span>
                         ) : combo !== action.defaultCombo ? (
                           <span className="shortcut-flag custom">自定义</span>
                         ) : null}
-                      </div>
+                      </span>
+                      <span className="settings-row-desc">
+                        {occupied
+                          ? "该组合已被其他应用注册，点右侧键帽改键"
+                          : action.desc}
+                      </span>
+                      {hint && hint.id === action.id && (
+                        <span
+                          role="status"
+                          aria-live="polite"
+                          className={`settings-feedback-line${hint.ok ? " ok" : " bad"}`}
+                        >
+                          {hint.text}
+                        </span>
+                      )}
+                    </div>
+                    <div className="settings-row-control">
                       <button
                         type="button"
-                        className={`shortcut-key-btn${capturingId === action.id ? " capturing" : ""}${
+                        aria-label={`${action.label}快捷键：${capturing ? "等待按下新组合键" : combo}`}
+                        className={`shortcut-key-btn${capturing ? " capturing" : ""}${
                           occupied ? " conflict" : ""
                         }`}
                         disabled={table === null}
@@ -216,41 +233,53 @@ export default function ShortcutSettings() {
                           )
                         }
                       >
-                        {capturingId === action.id ? "按下新组合…" : combo}
+                        {capturing ? (
+                          <span className="shortcut-capturing-text">
+                            按下新组合 · Esc 取消
+                          </span>
+                        ) : (
+                          <span className="shortcut-caps">
+                            {parts.map((part, idx) => (
+                              <kbd
+                                className="shortcut-kbd"
+                                key={`${part}-${idx}`}
+                              >
+                                {part}
+                              </kbd>
+                            ))}
+                          </span>
+                        )}
                       </button>
-                      {hint && hint.id === action.id && (
-                        <span
-                          className={`shortcut-cell-hint${hint.ok ? " ok" : " bad"}`}
-                        >
-                          {hint.text}
-                        </span>
-                      )}
                     </div>
-                  );
-                },
-              )}
+                  </div>
+                );
+              })}
             </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
 
       <div className="shortcut-foot">
-        <button
-          type="button"
-          className="settings-action-btn"
-          onClick={handleReset}
+        <ConfirmPopover
+          message="确认将全部全局快捷键恢复为默认键位？"
+          confirmLabel="恢复"
+          buttonClass="settings-action-btn danger"
+          buttonTitle="恢复默认快捷键"
+          label="恢复默认"
           disabled={table === null}
-        >
-          恢复默认
-        </button>
+          onConfirm={handleReset}
+        />
         {hint && hint.id === "reset" && (
-          <span className={`settings-action-hint${hint.ok ? " ok" : " bad"}`}>
+          <span
+            role="status"
+            aria-live="polite"
+            className={`settings-action-hint${hint.ok ? " ok" : " bad"}`}
+          >
             {hint.text}
           </span>
         )}
         <span className="shortcut-note">
-          点键位钮进入捕获，按下新组合即改键（Esc
-          取消）；改键立即生效并持久化，目标键被其他动作占用或系统保留时不改动
+          点击右侧键帽进入捕获，按下新组合立即生效并持久化；若被其他动作占用或系统保留则自动保持原键位
         </span>
       </div>
     </div>

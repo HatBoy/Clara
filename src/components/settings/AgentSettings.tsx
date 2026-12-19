@@ -45,7 +45,7 @@ function AgentSettings({
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">智能体</span>
-        <span className="settings-page-sub">AI 助手总开关与行为策略</span>
+        <span className="settings-page-sub">AI 助手开关与相关设置</span>
       </div>
 
       <div className="settings-group">
@@ -62,12 +62,18 @@ function AgentSettings({
               <SetToggle
                 checked={s.aiEnabled}
                 onChange={(v) => onUpdate({ aiEnabled: v })}
+                ariaLabel="启用 AI 助手"
               />
             </div>
           </div>
           <div className="settings-row">
             <div className="settings-row-info">
-              <span className="settings-row-name">长任务自动拆解提醒</span>
+              <span className="settings-row-name">
+                长任务自动拆解提醒
+                {!s.aiEnabled && (
+                  <span className="settings-inline-badge bad">已随 AI 关闭</span>
+                )}
+              </span>
               <span className="settings-row-desc">
                 新建或调长超过 2 小时的单次非会议任务时，弹出轻提醒引导拆解（关闭
                 AI 或未激活模型时自动静默）
@@ -76,33 +82,44 @@ function AgentSettings({
             <div className="settings-row-control">
               <SetToggle
                 checked={s.longTaskSplitPrompt}
+                disabled={!s.aiEnabled}
                 onChange={(v) => onUpdate({ longTaskSplitPrompt: v })}
+                ariaLabel="长任务自动拆解提醒"
               />
             </div>
           </div>
           <div className="settings-row">
             <div className="settings-row-info">
-              <span className="settings-row-name">天气城市</span>
+              <span className="settings-row-name">
+                天气城市
+                {!s.aiEnabled && (
+                  <span className="settings-inline-badge bad">已随 AI 关闭</span>
+                )}
+              </span>
               <span className="settings-row-desc">
                 排期与问答对照未来一周天气预报（户外活动避雨提醒），留空停用
               </span>
-            </div>
-            <div className="settings-row-control">
               {weatherHint && (
                 <span
-                  className={`settings-action-hint${weatherHint.ok ? " ok" : " bad"}`}
+                  role="status"
+                  className={`settings-feedback-line${weatherHint.ok ? " ok" : " bad"}`}
                 >
                   {weatherHint.text}
                 </span>
               )}
+            </div>
+            <div className="settings-row-control">
               <SetInput
                 value={s.weatherCity ?? ""}
                 placeholder="如：杭州"
+                disabled={!s.aiEnabled}
+                ariaLabel="天气城市"
                 onChange={(v) => onUpdate({ weatherCity: v })}
               />
               <button
                 type="button"
                 className="settings-action-btn"
+                disabled={!s.aiEnabled}
                 onClick={testCity}
               >
                 测试

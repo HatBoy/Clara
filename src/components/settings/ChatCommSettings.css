@@ -64,14 +64,7 @@
 /* 页面骨架（.settings-body / .settings-page-*）复用 styles/settings-skeleton.css；
    卡片骨架复用 styles/data-skeleton.css 的 data-card 体系——本文件只放自有样式 */
 
-/* 瞬时通知条（保存/删除失败回显；4s 自清，inbox-notice 先例） */
-.chatcomm-notice {
-  padding: 8px 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
-  background: rgba(255, 120, 100, 0.12);
-}
+/* 瞬时通知条已统一迁至 settings-skeleton.css 的 .settings-error-bar */
 
 /* 卡内按钮行复用 .data-row-actions（四钮 flex:1 平分，与数据接入已连接卡同构）；
    未配置卡按钮为 .data-card-col 直接子元素（全宽钉底，精选卡同款）——本文件零按钮样式 */
@@ -106,6 +99,12 @@
 
 .chatcomm-doc-link:hover {
   text-decoration: underline;
+}
+
+.chatcomm-doc-link:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* —— 定时任务推送开关行（2026-10-23 二批）————————————————————————————
