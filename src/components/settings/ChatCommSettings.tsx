@@ -478,8 +478,7 @@ export default function ChatCommSettings() {
       <div className="settings-page-head">
         <span className="settings-page-title">聊天通讯</span>
         <span className="settings-page-sub">
-          在手机飞书 / 钉钉 / 企微 /
-          微信的单聊窗口里直接与日程助手对话；桌面应用运行时渠道在线（本地长连接，无需公网）
+          接入飞书 / 钉钉 / 企微 / 微信，本地长连接无需公网
         </span>
       </div>
       {notice && (

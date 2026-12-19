@@ -65,15 +65,16 @@ export function WhenTimeColumns({
     <div className="inbox-todo-when-time-wrap">
       <div className="inbox-todo-when-quarters" role="group" aria-label="快捷分钟">
         {(["00", "15", "30", "45"] as const).map((q) => (
-          <button
-            key={q}
-            type="button"
-            className={`inbox-todo-when-quarter${minute === q ? " on" : ""}`}
-            disabled={disabled}
-            onClick={() => onPick(hour || "09", q)}
-          >
-            :{q}
-          </button>
+            <button
+              key={q}
+              type="button"
+              aria-pressed={minute === q}
+              className={`inbox-todo-when-quarter${minute === q ? " on" : ""}`}
+              disabled={disabled}
+              onClick={() => onPick(hour || "09", q)}
+            >
+              :{q}
+            </button>
         ))}
       </div>
       <div className="inbox-todo-when-time-cols">
@@ -84,6 +85,8 @@ export function WhenTimeColumns({
               <button
                 key={h}
                 type="button"
+                aria-pressed={hour === hh}
+                aria-label={`${hh} 时`}
                 className={`inbox-todo-when-time-item${hour === hh ? " on" : ""}`}
                 disabled={disabled}
                 onClick={() => onPick(hh, minute || "00")}
@@ -100,6 +103,8 @@ export function WhenTimeColumns({
               <button
                 key={m}
                 type="button"
+                aria-pressed={minute === mm}
+                aria-label={`${mm} 分`}
                 className={`inbox-todo-when-time-item${minute === mm ? " on" : ""}`}
                 disabled={disabled}
                 onClick={() => onPick(hour || "09", mm)}
@@ -155,8 +160,18 @@ export default function WhenPicker({
         return;
       onOpenChange(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.stopPropagation();
+        onOpenChange(false);
+      }
+    };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -173,7 +188,7 @@ export default function WhenPicker({
           setWhenView({ y: base.getFullYear(), m: base.getMonth() });
         }}
       >
-        <Calendar size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="选择时间" />
+        <Calendar size={14} strokeWidth={2} className="inbox-pill-icon" aria-hidden="true" />
         <span className={`inbox-todo-when-text${value ? "" : " muted"}`}>
           {value ? formatWhenDraft(value) : "选择时间"}
         </span>
@@ -208,6 +223,8 @@ export default function WhenPicker({
                 <button
                   key={day}
                   type="button"
+                  aria-label={`${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日${day === today ? "（今天）" : ""}`}
+                  aria-pressed={day === whenDate}
                   className={`inbox-todo-when-day${inMonth ? "" : " out"}${
                     day === whenDate ? " on" : ""
                   }${day === today ? " today" : ""}`}
@@ -287,8 +304,18 @@ export function WhenTimePicker({
         return;
       onOpenChange(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !e.isComposing) {
+        e.stopPropagation();
+        onOpenChange(false);
+      }
+    };
     document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.removeEventListener("pointerdown", onDown);
+      document.removeEventListener("keydown", onKey, true);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
@@ -296,10 +323,11 @@ export function WhenTimePicker({
     <>
       <button
         type="button"
+        aria-expanded={open}
         className="inbox-pill-group inbox-todo-when"
         onClick={() => onOpenChange(!open)}
       >
-        <Clock size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="执行时刻" />
+        <Clock size={14} strokeWidth={2} className="inbox-pill-icon" aria-hidden="true" />
         <span className="inbox-todo-when-text">{value || "--:--"}</span>
         <ChevronDown
           size={13}

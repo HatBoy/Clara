@@ -402,18 +402,22 @@
   overflow-x: hidden;
   overflow-y: auto;
   padding-top: 7px; /* 完整露出 08:00 刻度（刻度居中于网格线） */
-  /* Firefox 细滚动条兜底（默认隐藏，悬停浮现） */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.schedule-scroll:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .schedule-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .schedule-scroll:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
-/* Chromium/WebView2：5px 细滚动条，轨道透明，thumb 默认隐藏、悬停浮现 */
+/* Chromium/WebView2：细圆角滚动条，轨道透明，滑块悬停不变色 */
 .schedule-scroll::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .schedule-scroll::-webkit-scrollbar-track {
@@ -425,12 +429,10 @@
   border-radius: 999px;
 }
 
-.schedule-scroll:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.schedule-scroll::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.schedule-scroll:hover::-webkit-scrollbar-thumb,
+.schedule-scroll::-webkit-scrollbar-thumb:hover,
+.schedule-scroll::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .timeline {
@@ -1452,8 +1454,6 @@
      破坏观感） */
   max-height: calc(100vh - 24px);
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
   padding: 14px;
   border: 1.5px solid var(--border);
   border-radius: 12px;
@@ -1462,12 +1462,19 @@
   isolation: isolate; /* fixed+z-index 已建层，冗余保险：确保 ::before 不沉出本体 */
 }
 
-.schedule-detail:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .schedule-detail {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .schedule-detail:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .schedule-detail::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .schedule-detail::-webkit-scrollbar-track {
@@ -1479,12 +1486,10 @@
   border-radius: 999px;
 }
 
-.schedule-detail:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.schedule-detail::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.schedule-detail:hover::-webkit-scrollbar-thumb,
+.schedule-detail::-webkit-scrollbar-thumb:hover,
+.schedule-detail::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .schedule-detail::before {
@@ -2873,16 +2878,21 @@ html[data-theme="dark"] .schedule-energy-rail.low {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.schedule-detail-project-menu:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .schedule-detail-project-menu {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .schedule-detail-project-menu:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .schedule-detail-project-menu::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .schedule-detail-project-menu::-webkit-scrollbar-track {
@@ -2894,12 +2904,10 @@ html[data-theme="dark"] .schedule-energy-rail.low {
   border-radius: 999px;
 }
 
-.schedule-detail-project-menu:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.schedule-detail-project-menu::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.schedule-detail-project-menu:hover::-webkit-scrollbar-thumb,
+.schedule-detail-project-menu::-webkit-scrollbar-thumb:hover,
+.schedule-detail-project-menu::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .schedule-detail-project-opt {

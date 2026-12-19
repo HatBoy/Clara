@@ -94,17 +94,21 @@
   min-height: 120px;
   overflow-y: auto;
   padding: 8px;
-  /* Firefox 兜底（默认隐藏，悬停浮现） */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.search-results:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .search-results {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .search-results:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .search-results::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .search-results::-webkit-scrollbar-track {
@@ -116,12 +120,10 @@
   border-radius: 999px;
 }
 
-.search-results:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.search-results::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.search-results:hover::-webkit-scrollbar-thumb,
+.search-results::-webkit-scrollbar-thumb:hover,
+.search-results::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .search-empty {

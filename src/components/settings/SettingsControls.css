@@ -166,18 +166,22 @@
   border: 1px solid var(--border);
   border-radius: 10px;
   box-shadow: var(--glass-rim), var(--shadow-pop);
-  /* 细滚动条（规格同 .schedule-scroll 惯例，时间 49 档超高内滚时）：Firefox 兜底 */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.set-select-pop:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .set-select-pop {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .set-select-pop:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
-/* Chromium/WebView2：5px 细滚动条，轨道透明，thumb 默认隐藏、悬停浮现 */
+/* Chromium/WebView2：细圆角滚动条，轨道透明，滑块悬停不变色 */
 .set-select-pop::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .set-select-pop::-webkit-scrollbar-track {
@@ -189,12 +193,10 @@
   border-radius: 999px;
 }
 
-.set-select-pop:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.set-select-pop::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.set-select-pop:hover::-webkit-scrollbar-thumb,
+.set-select-pop::-webkit-scrollbar-thumb:hover,
+.set-select-pop::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .set-select-option {

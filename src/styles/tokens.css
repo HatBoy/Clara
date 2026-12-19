@@ -31,6 +31,7 @@
   /* 遮罩 / 细滚动条 thumb（悬停浮现） */
   --scrim: rgba(17, 24, 39, 0.28);
   --scrim-soft: rgba(17, 24, 39, 0.12);
+  --scrollbar-thumb: rgba(17, 24, 39, 0.08);
   /* 文字灰阶（与 text-primary/secondary/muted 不合并的既有独立值） */
   --text-emphasis: #1f2329; /* 待办卡与日程卡标题 */
   --text-strong: #1f2937; /* 浮层内标题 */
@@ -136,6 +137,7 @@ html[data-theme="dark"] {
   --shadow-modal: 0 28px 80px rgba(0, 0, 0, 0.5);
   --scrim: rgba(0, 0, 0, 0.5);
   --scrim-soft: rgba(255, 255, 255, 0.14);
+  --scrollbar-thumb: rgba(255, 255, 255, 0.1);
   --text-emphasis: #f3f4f6;
   --text-strong: #e5e7eb;
   --text-body: #b0b5c0;

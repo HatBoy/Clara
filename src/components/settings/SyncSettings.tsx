@@ -560,16 +560,10 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">启用同步</span>
               <span className="settings-row-desc">
-                同步全部数据（功能设置、日程任务、聊天记录、记忆画像等）到
-                WebDAV 上的 tables/*.json
-                散文件（云端附有使用说明.txt），变更自动增量同步；
-                快捷键与窗口布局等本机偏好（分辨率相关）不在其列。云端目录可随时
-                手动压成 zip，经下方「导入导出」恢复——设备丢失时的灾备路径
+                变更自动增量同步至 WebDAV（不含快捷键与窗口布局等本机偏好）
               </span>
               <span className="settings-row-desc sync-error">
-                云端业务数据为明文
-                JSON，包含聊天记录；专用凭证字段不会上传，请使用可信的 HTTPS
-                服务；本机定时任务执行记录不参与同步。
+                业务数据为明文 JSON（凭证字段不上传），请使用可信 HTTPS 服务
               </span>
             </div>
             <div className="settings-row-control">
@@ -584,8 +578,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">服务器地址</span>
               <span className="settings-row-desc">
-                WebDAV 服务地址（可含子目录），如
-                https://dav.jianguoyun.com/dav/
+                如 https://dav.jianguoyun.com/dav/
               </span>
             </div>
             <div className="settings-row-control">
@@ -606,8 +599,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">账号与密码</span>
               <span className="settings-row-desc">
-                用户名（匿名服务可留空）+
-                应用密码（坚果云等请在服务端生成；仅本机 Windows 用户可解密）
+                用户名（匿名可留空）与服务端生成的应用密码
               </span>
             </div>
             <div className="settings-row-control sync-cred-group">
@@ -654,8 +646,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">同步操作</span>
               <span className="settings-row-desc">
-                测试验证服务可达且账号有写权限；重置基线 = 清空本地同步快照
-                （同步被安全守卫拦下、或远端数据已整体更换时，用它重新对齐）
+                重置基线会清空本地同步快照，下次同步重新对齐
               </span>
               {saveError && (
                 <span className="settings-row-desc sync-error">
@@ -703,7 +694,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">导出备份</span>
               <span className="settings-row-desc">
-                全量数据快照（含本机偏好）压成单个 zip，可跨设备搬运
+                打包全部数据与本机偏好为 zip
               </span>
             </div>
             <div className="settings-row-control">
@@ -721,10 +712,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">导入数据</span>
               <span className="settings-row-desc">
-                从备份包导入：覆盖恢复 =
-                整库替换当前数据（自动留存副本，需重启后端 生效）；合并导入 =
-                保留双方、同条目冲突可选处理（无需重启）。备份 zip 与 WebDAV
-                同步目录压的 zip 均可
+                覆盖恢复替换全库（需重启生效）；合并导入保留双方并可处理冲突
               </span>
             </div>
             <div className="settings-row-control sync-io-control">
@@ -772,9 +760,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">导出任务数据</span>
               <span className="settings-row-desc">
-                CSV = 全部任务一条一行（项目、优先级、时间、备注、子任务，Excel
-                直开中文正常）；.ics = 已排期任务导出标准日历（重复规则与已取消
-                实例一并带上），可导入 Google Calendar / Outlook / 手机日历
+                CSV 导出全部任务；.ics 导出已排期任务（兼容主流日历）
               </span>
             </div>
             <div className="settings-row-control sync-io-control">
@@ -892,8 +878,7 @@ export default function SyncSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">启用自动备份</span>
               <span className="settings-row-desc">
-                每天 08:00 / 12:00 / 18:00
-                三次全量备份（错过顺延补跑），只保留最近 7 天的备份文件
+                每天 08:00 / 12:00 / 18:00 自动备份，保留最近 7 天
               </span>
             </div>
             <div className="settings-row-control">

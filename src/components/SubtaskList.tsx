@@ -122,7 +122,7 @@ export default function SubtaskList({
       <input
         className="subtask-add"
         value={draft}
-        placeholder="添加子任务，回车确认"
+        placeholder="添加子任务..."
         maxLength={TITLE_MAX_LEN}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {

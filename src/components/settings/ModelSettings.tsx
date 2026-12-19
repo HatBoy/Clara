@@ -287,7 +287,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
       <div className="settings-page-head">
         <span className="settings-page-title">模型接入</span>
         <span className="settings-page-sub">
-          接入多家大模型服务（经 LiteLLM 统一协议），选择一个激活使用
+          接入大模型服务并选择一个激活使用
         </span>
       </div>
 
@@ -550,9 +550,7 @@ function ModelSettings({ onModelChange }: { onModelChange?: () => void }) {
                       <div className="settings-row-info">
                         <span className="settings-row-name">深度思考模式</span>
                         <span className="settings-row-desc">
-                          {
-                            "调用时带 reasoning_effort 思考参数（DeepSeek-R1/Claude/Gemini 等）"
-                          }
+                          启用模型深度思考参数（reasoning_effort）
                         </span>
                       </div>
                       <div className="settings-row-control">

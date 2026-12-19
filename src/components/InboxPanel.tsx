@@ -9,29 +9,20 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Flag,
   Folder,
   GripVertical,
   Inbox,
   ListTree,
   PanelRightClose,
-  Repeat,
-  Timer,
   Trash2,
   Zap,
 } from "lucide-react";
 import EmptyState from "./EmptyState";
 import {
   isScheduled,
-  NOTE_MAX_LEN,
-  PRIORITY_COLORS,
-  RECURRENCE_FREQ_OPTIONS,
-  RECURRENCE_WEEKDAY_LABELS,
   recurrenceText,
   seriesAlive,
-  setRecurrenceFreq,
   TITLE_MAX_LEN,
-  toggleWeekday,
   type Project,
   type ScheduledTask,
   type Task,
@@ -42,20 +33,21 @@ import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } fro
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
+import {
+  DURATION_PRESETS,
+  RecurrencePanel,
+  RecurrenceTrigger,
+  TaskAttrRow,
+  TaskNoteInput,
+} from "./TaskEditControls";
 import WhenPicker, { WhenTimePicker } from "./WhenPicker";
 import "./InboxPanel.css";
 
 // 展开卡属性草稿类型（draft state）：四键全量装载，收起时与原任务对比提交
 type EditDraft = Pick<Task, "minutes" | "duration" | "priority" | "recurrence">;
 
-// 耗时快捷档（编辑区胶囊）：点击同写 minutes + duration 展示文本（durationText 统一口径）
-// export 供对话框草案卡编辑区同款消费（2026-10-26 草案卡改版）
-export const DURATION_PRESETS = [
-  { minutes: 15, label: "15m", duration: durationText(15) },
-  { minutes: 30, label: "30m", duration: durationText(30) },
-  { minutes: 60, label: "1h", duration: durationText(60) },
-  { minutes: 120, label: "2h", duration: durationText(120) },
-] as const;
+// 透传给 CopilotPanel 等既有调用方（单源在 TaskEditControls.tsx）
+export { DURATION_PRESETS };
 
 // 优先级排序权重（高 → 低），同优先级保持原序（sort 稳定）
 const PRIORITY_ORDER: Record<Task["priority"], number> = {
@@ -160,12 +152,6 @@ function InboxPanel({
 }) {
   // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务
   const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
-  const [schedToast, setSchedToast] = useState<{ text: string; iso: string } | null>(null);
-  useEffect(() => {
-    if (!schedToast) return;
-    const t = window.setTimeout(() => setSchedToast(null), 6000);
-    return () => window.clearTimeout(t);
-  }, [schedToast]);
   // 头部开关（默认关）：inbox=只看未归属项目的，project=只看未排期的；
   // project 模式受控化（2026-11-10 项目筛选联动）——App 传入 projectToggleOn 时
   // 开关值走 App 态（打开同步触发中栏日历过滤），本地 state 仅 inbox 模式使用
@@ -205,16 +191,17 @@ function InboxPanel({
   const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
   const [iceIds, setIceIds] = useState<Set<string>>(() => new Set());
   const [splitIds, setSplitIds] = useState<Set<string>>(() => new Set());
-  // 底部瞬时提示条（智能安排结果；4 秒自动清除，同 AgentSettings runHint 先例）。
-  // undo = 勾选完成后 4 秒内的撤销锚（误点可救：PATCH done:false 卡片即回）
+  // 底部单一反馈槽位（合并原 schedToast 与 notice）：支持完成撤销与排期定位
   const [notice, setNotice] = useState<{
     text: string;
     bad?: boolean;
     undo?: { taskId: string; title: string };
+    jumpIso?: string;
+    durationMs?: number;
   } | null>(null);
   useEffect(() => {
     if (!notice) return;
-    const t = window.setTimeout(() => setNotice(null), 4000);
+    const t = window.setTimeout(() => setNotice(null), notice.durationMs ?? 4000);
     return () => window.clearTimeout(t);
   }, [notice]);
 
@@ -223,7 +210,7 @@ function InboxPanel({
     bad = false,
     undo?: { taskId: string; title: string },
   ) => {
-    setNotice({ text, bad, undo });
+    setNotice({ text, bad, undo, durationMs: 4000 });
   };
 
   // 勾选完成：乐观标 done（列表过滤即消失）+ 提示条挂撤销锚；系列任务入口已
@@ -236,10 +223,10 @@ function InboxPanel({
     });
   };
 
-  // 键盘流焦点行 id（3.2.3：非编辑态 ↑/↓/j/k 游走、Enter 展开、x 完成、s 智能安排、Delete 删除）
+  // 键盘流焦点行 id（非编辑态 ↑/↓/j/k 游走、Enter 展开、F2 改标题、x 完成、s 智能安排、Delete 触发确认删除）
   const [kbFocusId, setKbFocusId] = useState<string | null>(null);
   const showSchedToast = (text: string, iso: string) => {
-    setSchedToast({ text, iso });
+    setNotice({ text, jumpIso: iso, durationMs: 6000 });
   };
 
   // 共用按卡在途锁封装（消除 runAutoSchedule / runIcebreak 重复锁与提示计时）
@@ -284,7 +271,7 @@ function InboxPanel({
       () => onAutoSchedule(todo.id),
       (res) => `已排入 ${scheduleText(res as ScheduledTask)}`,
       `已安排「${todo.title}」`,
-      "智能安排失败，请稍后重试",
+      "安排失败，请重试",
     );
 
   const runIcebreak = (todo: Task) => {
@@ -295,8 +282,8 @@ function InboxPanel({
       setIceIds,
       () => onIcebreakTask(todo.id),
       (res) => `已安排 15m 破冰块（${scheduleText(res as ScheduledTask)}）`,
-      `已为「${todo.title}」创建 15m 破冰任务`,
-      "生成破冰块失败，请稍后重试",
+      `已创建「${todo.title}」15m 破冰`,
+      "破冰失败，请重试",
     );
   };
 
@@ -316,14 +303,6 @@ function InboxPanel({
       todo.minutes ? rel.start + todo.minutes / 60 : undefined,
     );
     showNotice(`已安排「${todo.title}」到 ${whenDraft.replace("T", " ")}`);
-  };
-
-  // 备注高度自适应（2026-10-26 布局优化）：挂载时按已有内容撑高（展开装草稿的
-  // ref 回调），输入时随内容重算——rows={2} 只是 JS 失效时的保底
-  const fitNoteHeight = (el: HTMLTextAreaElement | null) => {
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight}px`;
   };
 
   // 备注提交：trim 空归 undefined 抹字段，仅变更才写回（幂等）。收起路径必须显式调用——
@@ -405,24 +384,13 @@ function InboxPanel({
     showNotice(`已将「${todo.title}」执行时间改到 ${hhmm}`);
   };
 
-  // 收起/换卡时防丢 whenDraft：未排期选了日期或已排期改了日期但未点确认，自动落盘排期/改期
-  const flushWhenDraft = (todo: Task | undefined) => {
-    if (!todo || !whenDraft) return;
-    if (!isScheduled(todo)) {
-      applyManualWhen(todo);
-    } else if (!todo.recurrence && whenDraft !== scheduledPickValue(todo)) {
-      applyReschedule(todo);
-    }
-  };
-
-  // 统一展开单点（P1-3 修复）：列表点击与搜索定位共用——先落盘旧卡草稿，再原子装载新卡
-  // 全部编辑态，杜绝搜索跳转只改 expandedId 漏装 draft 导致的跨卡覆写数据篡改。
+  // 统一展开单点（列表点击与搜索定位共用）：先落盘旧卡备注/属性草稿，再原子装载新卡
+  // 全部编辑态；不静默提交 whenDraft（日期排期/改期必须显式点击确认按钮）
   const openCard = (todo: Task) => {
     if (expandedId !== null && expandedId !== todo.id) {
       const prev = tasks.find((t) => t.id === expandedId);
       finishNote(prev);
       flushDraft(prev);
-      flushWhenDraft(prev);
     }
     setNoteDraft(todo.note ?? "");
     setDraft({
@@ -445,49 +413,49 @@ function InboxPanel({
     );
   };
 
-  // 编辑区开关：点已展开卡收起（先显式落盘备注与属性草稿——卸载不走 blur/无
-  // 提交点），点新卡换目标并装载该卡草稿
+  // 统一收起单点：显式落盘备注与属性草稿（不静默排期/改期），清空全部编辑态
+  const closeExpanded = (todo: Task | undefined) => {
+    finishNote(todo);
+    flushDraft(todo);
+    setDraft(null);
+    setExpandedId(null);
+    setRecurrenceOpen(false);
+    setWhenOpen(false);
+    setTimeOpen(false);
+    setWhenDraft("");
+    setTimeDraft("");
+  };
+
+  // 编辑区开关：点已展开卡收起，点新卡换目标并装载该卡草稿
   const toggleExpand = (todo: Task) => {
     if (expandedId === todo.id) {
-      finishNote(todo);
-      flushDraft(todo);
-      flushWhenDraft(todo);
-      setDraft(null);
-      setExpandedId(null);
-      setRecurrenceOpen(false);
-      setWhenOpen(false);
-      setTimeOpen(false);
-      setWhenDraft("");
-      setTimeDraft("");
+      closeExpanded(todo);
       return;
     }
     openCard(todo);
   };
 
-  // 展开态点卡片外任意处自动收起：落点仍在当前展开卡内的交互（圆点/胶囊/双击标题）
-  // 不触发；点另一张卡的编辑按钮 = 先收起旧卡（此处先落盘备注与属性草稿）、再由
-  // click 展开新卡，与单开逻辑天然衔接。收起即卸载 textarea 无 blur——handler 里
-  // 必须显式提交草稿；依赖含 noteDraft/draft/whenDraft 使闭包随草稿重建（提交读到最新值）
+  // 展开态点卡片外任意处或按 Esc 自动收起（子面板/确认气泡在 capture 阶段先处理 Esc）
   useEffect(() => {
     if (expandedId === null) return;
     const onPointerDown = (e: PointerEvent) => {
       if ((e.target as HTMLElement).closest(".inbox-todo.expanded")) return;
       const todo = tasks.find((t) => t.id === expandedId);
-      finishNote(todo);
-      flushDraft(todo);
-      flushWhenDraft(todo);
-      setDraft(null);
-      setExpandedId(null);
-      setRecurrenceOpen(false);
-      setWhenOpen(false);
-      setTimeOpen(false);
-      setWhenDraft("");
-      setTimeDraft("");
+      closeExpanded(todo);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.isComposing || editingId !== null) return;
+      const todo = tasks.find((t) => t.id === expandedId);
+      closeExpanded(todo);
     };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集（380 注释口径）：草稿/展开键驱动重建；finishNote/flushDraft/flushWhenDraft/tasks 用收起时刻闭包快照
-  }, [expandedId, noteDraft, draft, whenDraft]);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集：草稿/展开/标题编辑态驱动重建；closeExpanded/tasks 用收起时刻闭包快照
+  }, [expandedId, noteDraft, draft, editingId]);
 
   // 搜索定位（2026-11-06 搜索批）：App 递增 seq 触发——展开目标卡、滚入视口、
   // 短暂高亮。scrollIntoView 走 data-task-id 直查（切页刚挂载时任务已在 App 内存
@@ -529,27 +497,6 @@ function InboxPanel({
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTask?.seq]);
-
-  // 重复面板外点收起（2026-10-26 七次修订，日期面板抽 WhenPicker 后只管重复）：
-  // 面板开着时点卡内其他区域或卡外任意处即折叠；点药丸本身走 onClick（toggle +
-  // 互斥），面板内交互豁免，点日期药丸不误收（互斥由 WhenPicker onOpenChange
-  // 回调显式关）。值已在草稿态（draft.recurrence / whenDraft），保存仍走卡收起
-  // 时 flushDraft 统一提交——「折叠后统一保存」原则不变
-  useEffect(() => {
-    if (!recurrenceOpen) return;
-    const onDown = (e: PointerEvent) => {
-      const el = e.target as HTMLElement;
-      if (
-        el.closest(
-          ".inbox-todo-repeat-panel, .inbox-todo-repeat-bar, .inbox-todo-when",
-        )
-      )
-        return;
-      setRecurrenceOpen(false);
-    };
-    document.addEventListener("pointerdown", onDown);
-    return () => document.removeEventListener("pointerdown", onDown);
-  }, [recurrenceOpen]);
 
   // 标题编辑收尾：commit 时 trim 非空且有变更才写回，否则保留原标题
   const finishTitle = (todo: Task, commit: boolean) => {
@@ -604,8 +551,10 @@ function InboxPanel({
   const filteredEmpty =
     mode === "inbox" &&
     !toggleOn &&
+    quickFilter === "all" &&
     list.length === 0 &&
     tasks.some((t) => !isScheduled(t) && !t.done && t.project);
+  const quickFilterEmpty = quickFilter !== "all" && list.length === 0;
 
   return (
     <section className="inbox" style={style}>
@@ -661,7 +610,7 @@ function InboxPanel({
             type="button"
             className="inbox-collapse"
             onClick={onCollapse}
-            aria-label="折叠收件箱面板"
+            aria-label={mode === "project" ? "折叠项目面板" : "折叠收件箱面板"}
           >
             <PanelRightClose size={18} strokeWidth={2} />
           </button>
@@ -680,6 +629,7 @@ function InboxPanel({
             <button
               key={id}
               type="button"
+              aria-pressed={quickFilter === id}
               className={`inbox-filter-pill${quickFilter === id ? " active" : ""}`}
               onClick={() => setQuickFilter(id)}
             >
@@ -687,28 +637,23 @@ function InboxPanel({
             </button>
           ))}
         </div>
-        {schedToast && (
-          <div className="inbox-sched-toast" role="status">
-            <span>{schedToast.text}</span>
-            <button
-              type="button"
-              className="inbox-sched-toast-btn"
-              onClick={() => {
-                dispatchCanvasJump(schedToast.iso);
-                setSchedToast(null);
-              }}
-            >
-              定位
-            </button>
-          </div>
-        )}
         <div
           className="inbox-list"
+          role="listbox"
+          aria-label={mode === "project" ? "项目任务列表" : "收件箱待办列表"}
+          aria-activedescendant={kbFocusId ? `inbox-item-${kbFocusId}` : undefined}
           tabIndex={0}
           onKeyDown={(e) => {
             if (e.nativeEvent.isComposing || editingId !== null) return;
-            const tag = (e.target as HTMLElement | null)?.tagName;
-            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+            const target = e.target as HTMLElement | null;
+            if (
+              target &&
+              target !== e.currentTarget &&
+              target.closest(
+                'input, textarea, select, button, a, [role="button"], [role="alertdialog"]',
+              )
+            )
+              return;
             if (list.length === 0) return;
             const idx = kbFocusId ? list.findIndex((t) => t.id === kbFocusId) : -1;
             const current = idx >= 0 ? list[idx] : list[0];
@@ -729,6 +674,11 @@ function InboxPanel({
             } else if (e.key === "Enter" && current) {
               e.preventDefault();
               toggleExpand(current);
+            } else if (e.key === "F2" && current) {
+              e.preventDefault();
+              skipTitleBlur.current = false;
+              setTitleDraft(current.title);
+              setEditingId(current.id);
             } else if (e.key === "x" && current && !current.recurrence && !current.done) {
               e.preventDefault();
               completeTodo(current);
@@ -737,11 +687,10 @@ function InboxPanel({
               void runAutoSchedule(current);
             } else if (e.key === "Delete" && current) {
               e.preventDefault();
-              onDeleteTask(current.id);
-              if (expandedId === current.id) {
-                setExpandedId(null);
-                setDraft(null);
-              }
+              const delBtn = document.querySelector<HTMLButtonElement>(
+                `.inbox-todo[data-task-id="${current.id}"] .inbox-todo-icon.del`,
+              );
+              delBtn?.click();
             }
           }}
         >
@@ -758,29 +707,35 @@ function InboxPanel({
               compact
               icon={<Inbox size={22} strokeWidth={1.6} />}
               title={
-                filteredEmpty
-                  ? "项目待办已隐藏"
-                  : mode === "inbox"
-                    ? "收件箱是空的"
-                    : "这个项目还没有任务"
+                quickFilterEmpty
+                  ? "无匹配待办"
+                  : filteredEmpty
+                    ? "项目待办已隐藏"
+                    : mode === "inbox"
+                      ? "收件箱是空的"
+                      : "暂无项目任务"
               }
               description={
-                filteredEmpty
-                  ? "当前只显示未归属项目的待办。"
-                  : mode === "inbox"
-                    ? "随手记一条待办，或从接入的数据源里看看有什么要处理的"
-                    : "把想法加成这个项目的待办，或在日历里为它安排时间"
+                quickFilterEmpty
+                  ? "可切换或重置筛选条件"
+                  : filteredEmpty
+                    ? "当前仅显示未归属项目的待办"
+                    : mode === "inbox"
+                      ? "随手记一条，或去数据源查看建议"
+                      : "添加项目待办，或直接拖入日历"
               }
               action={
-                filteredEmpty
-                  ? { label: "显示项目待办", onClick: () => setToggleOn(true) }
-                  : mode === "inbox" && onQuickAdd
-                    ? { label: "快速添加", onClick: onQuickAdd }
-                    : undefined
+                quickFilterEmpty
+                  ? { label: "重置筛选", onClick: () => setQuickFilter("all") }
+                  : filteredEmpty
+                    ? { label: "显示全部", onClick: () => setToggleOn(true) }
+                    : mode === "inbox" && onQuickAdd
+                      ? { label: "快速添加", onClick: onQuickAdd }
+                      : undefined
               }
               secondaryAction={
-                mode === "inbox" && onOpenData
-                  ? { label: "去数据源看看", onClick: onOpenData }
+                !quickFilterEmpty && mode === "inbox" && onOpenData
+                  ? { label: "查看数据源", onClick: onOpenData }
                   : undefined
               }
             />
@@ -795,6 +750,11 @@ function InboxPanel({
                 mode === "inbox" && todo.project
                   ? projects.find((p) => p.name === todo.project)
                   : undefined;
+              const stalled = !todo.done && (todo.rescheduleCount ?? 0) >= 3;
+              const hasChecklist = Boolean(todo.checklist && todo.checklist.length > 0);
+              const hasMeta = Boolean(
+                todo.duration || scheduled || proj || stalled || hasChecklist,
+              );
               // 操作按钮组双形态（2026-10-26 三次修订）：非展开卡 = 卡右下角悬浮
               //（hover/focus 显隐）；展开卡 = 编辑区底部静态行——原悬浮态四钮
               //（宽约 104px）叠压日期+重复行尾部、且行宽让位参差，行内化后内容
@@ -816,7 +776,7 @@ function InboxPanel({
                       }
                       aria-label="手动排期"
                       title={
-                        whenDraft ? "按所选时间排期" : "先在上方选择日期时间"
+                        whenDraft ? "确认排期" : "先选时间"
                       }
                       disabled={!whenDraft}
                       onClick={() => applyManualWhen(todo)}
@@ -837,9 +797,7 @@ function InboxPanel({
                         }
                         aria-label="改期"
                         title={
-                          whenDraft
-                            ? "按所选时间改期"
-                            : "先在上方选择新的日期时间"
+                          whenDraft ? "确认改期" : "先选时间"
                         }
                         disabled={!whenDraft}
                         onClick={() => applyReschedule(todo)}
@@ -854,7 +812,7 @@ function InboxPanel({
                       type="button"
                       className="inbox-todo-icon"
                       aria-label="改时间"
-                      title="按所选时间改时间（全系列执行时刻）"
+                      title="改全系列时间"
                       disabled={!timeDraft}
                       onClick={() => applySeriesTime(todo, timeDraft)}
                     >
@@ -890,7 +848,7 @@ function InboxPanel({
                       type="button"
                       className="inbox-todo-icon"
                       aria-label="拆解任务"
-                      title="AI 拆解为多个任务块"
+                      title="AI 拆解"
                       disabled={splitIds.has(todo.id)}
                       onClick={() => {
                         if (splitIds.has(todo.id)) return;
@@ -898,7 +856,7 @@ function InboxPanel({
                         void onSplitTask(todo.id)
                           .catch((e) =>
                             showNotice(
-                              errDetail(e, "任务拆解失败，请稍后重试"),
+                              errDetail(e, "拆解失败，请重试"),
                               true,
                             ),
                           )
@@ -926,8 +884,8 @@ function InboxPanel({
                   <ConfirmPopover
                     message={
                       isScheduled(todo) && todo.recurrence
-                        ? "该待办是重复系列，确认删除所有？"
-                        : "确认删除该待办？"
+                        ? "确认删除整个重复系列？"
+                        : "确认删除？"
                     }
                     onConfirm={() => {
                       onDeleteTask(todo.id);
@@ -937,6 +895,9 @@ function InboxPanel({
                         setDraft(null);
                         setRecurrenceOpen(false);
                         setWhenOpen(false);
+                        setTimeOpen(false);
+                        setWhenDraft("");
+                        setTimeDraft("");
                       }
                     }}
                     buttonClass="inbox-todo-icon del"
@@ -946,8 +907,9 @@ function InboxPanel({
                   <button
                     type="button"
                     className="inbox-todo-icon"
-                    aria-label="编辑"
-                    title="编辑"
+                    aria-label={expanded ? "收起" : "编辑"}
+                    aria-expanded={expanded}
+                    title={expanded ? "收起" : "编辑"}
                     onClick={() => toggleExpand(todo)}
                   >
                     <ChevronDown
@@ -961,7 +923,10 @@ function InboxPanel({
               return (
                 <div
                   key={todo.id}
-                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!(todo.duration || scheduled || proj) && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}`}
+                  id={`inbox-item-${todo.id}`}
+                  role="option"
+                  aria-selected={kbFocusId === todo.id}
+                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}`}
                   data-task-id={todo.id}
                   onClick={() => setKbFocusId(todo.id)}
                   /* 拖拽（2026-11-10 已排期单次行放开，与待办一致）：未排期全可拖
@@ -1044,6 +1009,7 @@ function InboxPanel({
                     {editingId === todo.id ? (
                       <input
                         className="inbox-todo-title-input"
+                        aria-label="待办标题"
                         value={titleDraft}
                         maxLength={TITLE_MAX_LEN}
                         autoFocus
@@ -1075,14 +1041,14 @@ function InboxPanel({
                         {todo.title}
                       </p>
                     )}
-                    {todo.duration || scheduled || proj || (!todo.done && (todo.rescheduleCount ?? 0) >= 3) ? (
+                    {hasMeta ? (
                       <div className="inbox-todo-meta">
-                        {!todo.done && (todo.rescheduleCount ?? 0) >= 3 && (
+                        {stalled && (
                           <button
                             type="button"
                             className="inbox-todo-stalled"
                             disabled={!onIcebreakTask || iceIds.has(todo.id)}
-                            title={`已累计推迟 ${todo.rescheduleCount} 次 · 点击一键安排 15 分钟破冰`}
+                            title={`推迟 ${todo.rescheduleCount} 次 · 15m 破冰`}
                             onClick={(e) => {
                               e.stopPropagation();
                               void runIcebreak(todo);
@@ -1116,32 +1082,16 @@ function InboxPanel({
                     ) : null}
                     {expanded && draft ? (
                       <div className="inbox-todo-edit">
-                        <div className="inbox-todo-note-wrap">
-                          <textarea
-                            className="inbox-todo-note"
-                            value={noteDraft}
-                            maxLength={NOTE_MAX_LEN}
-                            autoFocus
-                            rows={2}
-                            ref={fitNoteHeight}
-                            placeholder="添加执行备注 (如注意点、参考链接)..."
-                            onChange={(e) => setNoteDraft(e.target.value)}
-                            onInput={(e) => {
-                              e.currentTarget.style.height = "auto";
-                              e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`;
-                            }}
-                            onBlur={() => {
-                              // 仅变更才写回（口径同 finishNote）：点卡内其他控件触发的
-                              // 失焦不发无效 PATCH（空值翻译成 notes: null 会真发 UPDATE）
-                              const note = noteDraft.trim() || undefined;
-                              if (note !== todo.note)
-                                onUpdateTask(todo.id, { note });
-                            }}
-                          />
-                          <span className="inbox-todo-note-count">
-                            {noteDraft.length}/{NOTE_MAX_LEN}
-                          </span>
-                        </div>
+                        <TaskNoteInput
+                          value={noteDraft}
+                          autoFocus
+                          onChange={setNoteDraft}
+                          onBlur={() => {
+                            const note = noteDraft.trim() || undefined;
+                            if (note !== todo.note)
+                              onUpdateTask(todo.id, { note });
+                          }}
+                        />
                         {/* 子任务清单（批 C）：勾选/删行/添加即时提交——全量替换语义，
                             收件箱编辑区无三问缓冲直发 */}
                         <SubtaskList
@@ -1150,99 +1100,45 @@ function InboxPanel({
                             onUpdateTask(todo.id, { checklist: rows })
                           }
                         />
-                        {/* 任务属性行（2026-10-26 四次修订）：耗时、优先级两药丸
-                            并列、空格间隔（竖线退役），flex:1 平分与时间行两药丸
-                            列对齐（⏱耗时↔🔁重复、🚩优先级↔📅日期）。未排期：控件
-                            读写属性草稿——编辑中不实时 PATCH，收起时 flushDraft 统一
-                            提交；已排期（2026-11-10 补齐）：耗时档位直发改时长（耗
-                            时 ≡ end-start 后端不变式，保日保起点改 end，与卡片拉伸
-                            同链路、列表序不变），优先级仍走草稿 */}
-                        <div className="inbox-todo-edit-row inbox-todo-attr-row">
-                          <div className="inbox-pill-group">
-                            <Timer
-                              size={14}
-                              strokeWidth={2}
-                              className="inbox-pill-icon"
-                              aria-label="耗时"
-                            />
-                            {DURATION_PRESETS.map((p) => (
-                              <button
-                                key={p.minutes}
-                                type="button"
-                                className={`inbox-todo-duration${
-                                  (scheduled
-                                    ? todo.end !== undefined
-                                      ? Math.round((todo.end - todo.start) * 60)
-                                      : todo.minutes
-                                    : draft.minutes) === p.minutes
-                                    ? " on"
-                                    : ""
-                                }`}
-                                onClick={() => {
-                                  // 已排期：档位直发改时长（无 end 卡点击即补时长），
-                                  // 闭包内 TS 不随 aliased condition 收窄故显式守卫
-                                  if (isScheduled(todo)) {
-                                    onScheduleChange(
-                                      todo.id,
-                                      todo.dateOffset,
-                                      todo.start,
-                                      todo.start + p.minutes / 60,
-                                    );
-                                    return;
-                                  }
-                                  // 未排期点击已激活档位 → 再次点击清除估时；否则写入所选档位
-                                  if (draft.minutes === p.minutes) {
-                                    setDraft({
-                                      ...draft,
-                                      minutes: undefined,
-                                      duration: undefined,
-                                    });
-                                    return;
-                                  }
-                                  setDraft({
-                                    ...draft,
-                                    minutes: p.minutes,
-                                    duration: p.duration,
-                                  });
-                                }}
-                              >
-                                {p.label}
-                              </button>
-                            ))}
-                          </div>
-                          <div className="inbox-pill-group">
-                            <Flag
-                              size={14}
-                              strokeWidth={2}
-                              className="inbox-pill-icon"
-                              aria-label="优先级"
-                            />
-                            {(
-                              Object.keys(PRIORITY_COLORS) as Task["priority"][]
-                            ).map((p) => (
-                              <button
-                                key={p}
-                                type="button"
-                                style={{ color: PRIORITY_COLORS[p] }}
-                                className={`inbox-todo-prio-item${draft.priority === p ? " on" : ""}`}
-                                aria-label={
-                                  { high: "高", medium: "中", low: "低" }[p]
-                                }
-                                title={`设为${{ high: "高", medium: "中", low: "低" }[p]}优先级`}
-                                onClick={() =>
-                                  setDraft({ ...draft, priority: p })
-                                }
-                              >
-                                <i />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <small className="inbox-todo-meta">
-                          {scheduled
-                            ? `耗时立即调整${todo.end !== undefined ? ` · 结束 ${fmtTime(todo.end)}` : ""}；${todo.recurrence ? "改时间影响整个系列" : "日期需确认改期"}`
-                            : "耗时和优先级在收起时保存；选择日期后需确认排期"}
-                        </small>
+                        {/* 任务属性行（共享 TaskAttrRow）：未排期读写草稿、再点可清空；
+                            已排期耗时直发改时长（保日保起点改 end），优先级仍走草稿 */}
+                        <TaskAttrRow
+                          activeMinutes={
+                            scheduled
+                              ? todo.end !== undefined
+                                ? Math.round((todo.end - todo.start) * 60)
+                                : todo.minutes
+                              : draft.minutes
+                          }
+                          priority={draft.priority}
+                          onPickDuration={(p) => {
+                            if (isScheduled(todo)) {
+                              onScheduleChange(
+                                todo.id,
+                                todo.dateOffset,
+                                todo.start,
+                                todo.start + p.minutes / 60,
+                              );
+                              return;
+                            }
+                            if (draft.minutes === p.minutes) {
+                              setDraft({
+                                ...draft,
+                                minutes: undefined,
+                                duration: undefined,
+                              });
+                              return;
+                            }
+                            setDraft({
+                              ...draft,
+                              minutes: p.minutes,
+                              duration: p.duration,
+                            });
+                          }}
+                          onPickPriority={(p) =>
+                            setDraft({ ...draft, priority: p })
+                          }
+                        />
                         {/* 预估校准提示（批 E1）：已填估时与同类历史均值偏差 >25% 且
                             样本 ≥2 时显示；采纳写入属性草稿（flushDraft 统一提交） */}
                         {!scheduled &&
@@ -1255,9 +1151,7 @@ function InboxPanel({
                             0.25 && (
                             <div className="inbox-est-hint">
                               <span>
-                                同类任务近 90 天均值{" "}
-                                {durationText(estHint.avg_min)}（{estHint.count}{" "}
-                                次）
+                                历史均值 {durationText(estHint.avg_min)}（{estHint.count} 次）
                               </span>
                               <button
                                 type="button"
@@ -1280,78 +1174,24 @@ function InboxPanel({
                             列内：7×26px 星期圆钮 + 22px 缩进 ≈228px 超列宽 ~211px，
                             flex 默认 shrink 把圆钮压成椭圆（「变形 + 超右界」根因） */}
                         <div className="inbox-todo-time-row">
-                          {/* 重复规则（时间行左药丸）：摘要条整钮开合面板。已排期 =
-                              改系列规则，未排期 = 排期后即成系列的预设（无基准时
-                              weekly 默认周一）；例外行（项目页"已排期"开关下可见）
-                              不支持设置重复规则（后端 422 安全闸），入口禁用只读
-                              提示。控件读写属性草稿（第 4 点，收起统一提交） */}
-                          <div className="inbox-todo-repeat-setting">
-                            <button
-                              type="button"
-                              className="inbox-todo-repeat-bar"
-                              onClick={() => {
-                                setRecurrenceOpen((v) => !v);
-                                setWhenOpen(false);
-                                setTimeOpen(false);
-                              }}
-                              disabled={todo.isException}
-                            >
-                              <Repeat
-                                size={14}
-                                strokeWidth={2}
-                                className="inbox-pill-icon"
-                                aria-label="重复"
-                              />
-                              <span
-                                className={`inbox-todo-repeat-bar-value${draft.recurrence ? "" : " muted"}`}
-                                title={
-                                  todo.isException
-                                    ? "重复系列的单次例外，不支持修改重复规则"
-                                    : undefined
-                                }
-                              >
-                                {todo.isException
-                                  ? "单次例外"
-                                  : draft.recurrence
-                                    ? // weekly 收起态不列周几（列了显示不下拉伸药丸），
-                                      // 只显「每周」；选了哪些天见面板圆钮（2026-10-26）
-                                      draft.recurrence.freq === "weekly"
-                                      ? "每周"
-                                      : recurrenceText(
-                                          draft.recurrence,
-                                          todo.dateOffset,
-                                          "、",
-                                        )
-                                    : "不重复"}
-                              </span>
-                              {!todo.isException && (
-                                <ChevronDown
-                                  size={13}
-                                  strokeWidth={2}
-                                  className={`inbox-todo-chevron${recurrenceOpen ? " open" : ""}`}
-                                />
-                              )}
-                            </button>
-                          </div>
-                          {/* 时间行右位药丸（2026-11-10 三分支）：未排期 / 已排期
-                              非重复 = WhenPicker 日期药丸（自绘月历 + 时间双列，
-                              选中实时写 whenDraft）；已排期重复系列 = WhenTimePicker
-                              时刻药丸（纯时/分双列，选中写 timeDraft 草稿——不动
-                              锚点与星期规则，applySeriesTime 全系列生效）。面板底部
-                              文字提交主钮 2026-11-11 统一批退役——确认统一走操作行
-                              图标钮（CalendarPlus/CalendarSync，hover 提示即
-                              「按所选时间排期/改期/改时间」）；开面板时关重复面板（互斥） */}
-                          {!scheduled ? (
-                            <WhenPicker
-                              value={whenDraft}
-                              onChange={setWhenDraft}
-                              open={whenOpen}
-                              onOpenChange={(o) => {
-                                setWhenOpen(o);
-                                if (o) setRecurrenceOpen(false);
-                              }}
-                            />
-                          ) : !todo.recurrence ? (
+                          <RecurrenceTrigger
+                            recurrence={draft.recurrence}
+                            anchorOffset={todo.dateOffset}
+                            open={recurrenceOpen}
+                            disabled={todo.isException}
+                            disabledLabel="单次例外"
+                            title={
+                              todo.isException
+                                ? "单次例外，不可改重复"
+                                : undefined
+                            }
+                            onToggle={() => {
+                              setRecurrenceOpen((v) => !v);
+                              setWhenOpen(false);
+                              setTimeOpen(false);
+                            }}
+                          />
+                          {!scheduled || !todo.recurrence ? (
                             <WhenPicker
                               value={whenDraft}
                               onChange={setWhenDraft}
@@ -1372,85 +1212,16 @@ function InboxPanel({
                               onChange={setTimeDraft}
                             />
                           )}
-                          {/* 重复面板（独立轨道，占满整行宽——grid-column 1/-1） */}
-                          {recurrenceOpen && !todo.isException && (
-                            <div className="inbox-todo-repeat-panel">
-                              {RECURRENCE_FREQ_OPTIONS.map((opt) => {
-                                const active = draft.recurrence
-                                  ? draft.recurrence.freq === opt.value
-                                  : opt.value === "none";
-                                // 当前生效的 weekly 规则（仅在 weekly 档且已选中 weekly 时存在）：
-                                // 提前收窄为 const，圆钮回调闭包里的 weekdays 访问才有类型保障
-                                const weeklyRule =
-                                  opt.value === "weekly" &&
-                                  draft.recurrence?.freq === "weekly"
-                                    ? draft.recurrence
-                                    : undefined;
-                                return (
-                                  <div key={opt.value}>
-                                    <button
-                                      type="button"
-                                      className={`inbox-todo-repeat-option${active ? " on" : ""}`}
-                                      onClick={() =>
-                                        setDraft({
-                                          ...draft,
-                                          recurrence: setRecurrenceFreq(
-                                            draft.recurrence,
-                                            opt.value,
-                                            todo.dateOffset,
-                                          ),
-                                        })
-                                      }
-                                    >
-                                      <i className="inbox-todo-repeat-dot" />
-                                      {opt.label}
-                                    </button>
-                                    {/* weekly 多选圆钮保留（多天重复语义不变）；「显示
-                                        不下」只发生在收起态药丸列周几——已在药丸处收
-                                        口为只显「每周」，面板整行宽圆钮行无溢出 */}
-                                    {weeklyRule && (
-                                      <div className="inbox-todo-repeat-weekdays">
-                                        {RECURRENCE_WEEKDAY_LABELS.map(
-                                          (label, i) => {
-                                            const n = i + 1;
-                                            return (
-                                              <button
-                                                key={n}
-                                                type="button"
-                                                className={`inbox-todo-repeat-weekday${
-                                                  weeklyRule.weekdays.includes(
-                                                    n,
-                                                  )
-                                                    ? " on"
-                                                    : ""
-                                                }`}
-                                                onClick={() => {
-                                                  // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
-                                                  const next = toggleWeekday(
-                                                    weeklyRule.weekdays,
-                                                    n,
-                                                  );
-                                                  if (next)
-                                                    setDraft({
-                                                      ...draft,
-                                                      recurrence: {
-                                                        freq: "weekly",
-                                                        weekdays: next,
-                                                      },
-                                                    });
-                                                }}
-                                              >
-                                                {label}
-                                              </button>
-                                            );
-                                          },
-                                        )}
-                                      </div>
-                                    )}
-                                  </div>
-                                );
-                              })}
-                            </div>
+                          {!todo.isException && (
+                            <RecurrencePanel
+                              recurrence={draft.recurrence}
+                              anchorOffset={todo.dateOffset}
+                              open={recurrenceOpen}
+                              onClose={() => setRecurrenceOpen(false)}
+                              onChange={(next) =>
+                                setDraft({ ...draft, recurrence: next })
+                              }
+                            />
                           )}
                         </div>
                         {/* 展开卡操作行（编辑区底部静态，替代悬浮组——行宽统一
@@ -1475,7 +1246,7 @@ function InboxPanel({
         </div>
       </div>
 
-      {/* 智能安排/完成结果瞬时提示（4 秒自动清除；bad 红字；undo = 完成撤销） */}
+      {/* 底部单一瞬时反馈槽位（合并排期定位与完成撤销） */}
       {notice && (
         <div
           className={`inbox-notice${notice.bad ? " bad" : ""}`}
@@ -1494,12 +1265,24 @@ function InboxPanel({
               撤销
             </button>
           )}
+          {notice.jumpIso && (
+            <button
+              type="button"
+              className="inbox-notice-undo"
+              onClick={() => {
+                dispatchCanvasJump(notice.jumpIso!);
+                setNotice(null);
+              }}
+            >
+              定位
+            </button>
+          )}
         </div>
       )}
 
       <footer className="inbox-footer">
         <Calendar size={13} strokeWidth={2} />
-        <span>拖拽任务至日历完成排期</span>
+        <span>拖入日历排期 · 方向键 / Enter 导航</span>
       </footer>
     </section>
   );

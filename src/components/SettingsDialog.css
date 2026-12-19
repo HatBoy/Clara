@@ -69,16 +69,21 @@
   min-height: 0;
   gap: 12px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.settings-menu-list:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .settings-menu-list {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .settings-menu-list:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .settings-menu-list::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .settings-menu-list::-webkit-scrollbar-track {
@@ -90,8 +95,10 @@
   border-radius: 999px;
 }
 
-.settings-menu-list:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
+.settings-menu-list:hover::-webkit-scrollbar-thumb,
+.settings-menu-list::-webkit-scrollbar-thumb:hover,
+.settings-menu-list::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .settings-menu-group {

@@ -146,9 +146,7 @@ function GeneralSettings({
     <div className="settings-body">
       <div className="settings-page-head">
         <span className="settings-page-title">通用偏好</span>
-        <span className="settings-page-sub">
-          管理系统行为、外观表现与日历基础规则
-        </span>
+        <span className="settings-page-sub">系统、外观与日历基础设置</span>
       </div>
 
       <div className="settings-group">
@@ -187,8 +185,8 @@ function GeneralSettings({
               <span className="settings-row-name">服务端口</span>
               <span className="settings-row-desc">
                 {PORT_EDITABLE
-                  ? "后台服务监听的本地端口，修改后重启应用生效"
-                  : "开发模式下固定 8000，仅正式版可修改"}
+                  ? "修改后重启生效"
+                  : "开发模式固定 8000，仅正式版可改"}
               </span>
               {portError && (
                 <span role="status" className="settings-feedback-line bad">
@@ -260,7 +258,7 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">小部件透明度</span>
               <span className="settings-row-desc">
-                桌面小部件窗口的透出程度，越大越透
+                越大越透明
               </span>
             </div>
             <div className="settings-row-control">
@@ -358,7 +356,7 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">通知形式</span>
               <span className="settings-row-desc">
-                仅作用于日程提醒（助手消息在日程助手聊天框查看）
+                仅作用于日程提醒
               </span>
             </div>
             <div className="settings-row-control">
@@ -374,7 +372,7 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">提示音</span>
               <span className="settings-row-desc">
-                日程开始时播放的音效（"不提醒"档仍准时播放）
+                “不提醒”档仍准时播放
               </span>
             </div>
             <div className="settings-row-control">
@@ -393,9 +391,7 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">会议前后缓冲块</span>
               <span className="settings-row-desc">
-                重要会议前后空隙不足时，在日历上以虚线块提示「会前 10 分钟 /
-                会后 15 分钟」；纯展示不写库，单块可隐藏。AI 排期同样避开会议前
-                10 分钟
+                会议前后自动标注会前 10 分钟 / 会后 15 分钟缓冲（纯展示，排期会避开会前）
               </span>
             </div>
             <div className="settings-row-control">
@@ -410,9 +406,7 @@ function GeneralSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">助手消息轻提示音</span>
               <span className="settings-row-desc">
-                晨报 / 夜报 /
-                过载预警等助手消息到达时轻响一次（用上方所选音色）；关闭则完全静默，未读仅以日程页
-                ✨ 按钮角标提示（右栏折叠时可见）
+                简报与预警到达时轻响一次，关闭后仅显示角标
               </span>
             </div>
             <div className="settings-row-control">

@@ -106,19 +106,24 @@
   gap: 14px;
   overflow-y: auto;
   padding: 18px;
-  /* Firefox 细滚动条兜底（默认隐藏，悬停浮现） */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.copilot-feed:hover,
-.stats-chat-feed:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .copilot-feed,
+  .stats-chat-feed {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .copilot-feed:hover,
+  .stats-chat-feed:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .copilot-feed::-webkit-scrollbar,
 .stats-chat-feed::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .copilot-feed::-webkit-scrollbar-track,
@@ -133,13 +138,12 @@
 }
 
 .copilot-feed:hover::-webkit-scrollbar-thumb,
-.stats-chat-feed:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
+.stats-chat-feed:hover::-webkit-scrollbar-thumb,
 .copilot-feed::-webkit-scrollbar-thumb:hover,
-.stats-chat-feed::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.stats-chat-feed::-webkit-scrollbar-thumb:hover,
+.copilot-feed::-webkit-scrollbar-thumb:active,
+.stats-chat-feed::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 /* —— 气泡：user 右对齐自底色、assistant 左对齐玻璃卡 —— */
@@ -309,22 +313,23 @@
   list-style: none;
 }
 
-/* 代码块横向滚动条走 5px 细条惯例（同 feed / 全项目滚动容器统一规格；
-   票 10 由 copilot 差集升公共——stats 侧此前走浏览器默认粗条） */
-.copilot-md pre,
-.stats-md pre {
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
-}
+/* 代码块横向滚动条统一细条规格 */
+@supports not selector(::-webkit-scrollbar) {
+  .copilot-md pre,
+  .stats-md pre {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
 
-.copilot-md pre:hover,
-.stats-md pre:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+  .copilot-md pre:hover,
+  .stats-md pre:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .copilot-md pre::-webkit-scrollbar,
 .stats-md pre::-webkit-scrollbar {
-  height: 5px;
+  height: 4px;
 }
 
 .copilot-md pre::-webkit-scrollbar-track,
@@ -339,13 +344,12 @@
 }
 
 .copilot-md pre:hover::-webkit-scrollbar-thumb,
-.stats-md pre:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
+.stats-md pre:hover::-webkit-scrollbar-thumb,
 .copilot-md pre::-webkit-scrollbar-thumb:hover,
-.stats-md pre::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.stats-md pre::-webkit-scrollbar-thumb:hover,
+.copilot-md pre::-webkit-scrollbar-thumb:active,
+.stats-md pre::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .copilot-md blockquote,

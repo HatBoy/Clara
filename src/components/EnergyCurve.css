@@ -205,16 +205,21 @@
   min-height: 0;
   max-height: 240px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.energy-rules-card .energy-rules:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .energy-rules-card .energy-rules {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .energy-rules-card .energy-rules:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .energy-rules-card .energy-rules::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .energy-rules-card .energy-rules::-webkit-scrollbar-track {
@@ -226,12 +231,10 @@
   border-radius: 999px;
 }
 
-.energy-rules-card .energy-rules:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.energy-rules-card .energy-rules::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.energy-rules-card .energy-rules:hover::-webkit-scrollbar-thumb,
+.energy-rules-card .energy-rules::-webkit-scrollbar-thumb:hover,
+.energy-rules-card .energy-rules::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .energy-rule {

@@ -322,16 +322,21 @@ button.data-key-badge.trust:disabled {
 .data-modal-body {
   padding: 14px 16px 16px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.data-modal-body:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .data-modal-body {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .data-modal-body:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .data-modal-body::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .data-modal-body::-webkit-scrollbar-track {
@@ -343,10 +348,8 @@ button.data-key-badge.trust:disabled {
   border-radius: 999px;
 }
 
-.data-modal-body:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.data-modal-body::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.data-modal-body:hover::-webkit-scrollbar-thumb,
+.data-modal-body::-webkit-scrollbar-thumb:hover,
+.data-modal-body::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }

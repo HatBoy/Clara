@@ -55,7 +55,7 @@ function AgentSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">启用 AI 助手</span>
               <span className="settings-row-desc">
-                关闭后对话、晨间简报与夜间学习全部静默停用
+                关闭后对话、简报与夜间整理全部停用
               </span>
             </div>
             <div className="settings-row-control">
@@ -75,8 +75,7 @@ function AgentSettings({
                 )}
               </span>
               <span className="settings-row-desc">
-                新建或调长超过 2 小时的单次非会议任务时，弹出轻提醒引导拆解（关闭
-                AI 或未激活模型时自动静默）
+                新建或调长超过 2 小时的非会议任务时提醒拆解
               </span>
             </div>
             <div className="settings-row-control">
@@ -97,7 +96,7 @@ function AgentSettings({
                 )}
               </span>
               <span className="settings-row-desc">
-                排期与问答对照未来一周天气预报（户外活动避雨提醒），留空停用
+                供排期与问答参考天气预报，留空停用
               </span>
               {weatherHint && (
                 <span

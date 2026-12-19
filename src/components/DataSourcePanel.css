@@ -11,16 +11,21 @@
   gap: 18px;
   overflow-y: auto;
   padding-right: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.ds-list:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .ds-list {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .ds-list:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .ds-list::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .ds-list::-webkit-scrollbar-track {
@@ -32,12 +37,10 @@
   border-radius: 999px;
 }
 
-.ds-list:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.ds-list::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.ds-list:hover::-webkit-scrollbar-thumb,
+.ds-list::-webkit-scrollbar-thumb:hover,
+.ds-list::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 /* 源分组 */
@@ -47,7 +50,7 @@
   gap: 10px;
 }
 
-/* 组头：源名 + 待确认卡数 + 「确认全部」；粘性顶吸（组多时滚动中组名不迷路） */
+/* 组头：源名 + 待确认卡数 + 「确认全部」；磨砂玻璃粘性顶吸（不含 fixed 后代，符合悬浮叶子规则） */
 .ds-group-head {
   position: sticky;
   top: 0;
@@ -55,11 +58,11 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 2px;
-  /* 顶吸不透明底遮住下滚的卡片：半透明 glass-panel（0.62）会让卡片文字透出
-     重影（票 09 sync 粘性表头同款修复，surface 亮暗两套自动适配）；底部
-     hairline 给吸顶带一个分界（同款先例），静止态兼作组头下沿 */
-  background: var(--surface);
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--glass-pop);
+  backdrop-filter: var(--glass-blur-pop);
+  -webkit-backdrop-filter: var(--glass-blur-pop);
   border-bottom: 1px solid var(--grid-line);
 }
 
@@ -73,8 +76,10 @@
   padding: 0 7px;
   border-radius: 999px;
   background: var(--accent-softer);
-  color: var(--accent);
+  color: var(--accent-deep);
   font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
   line-height: 18px;
 }
 
@@ -98,10 +103,15 @@
     border-color 0.15s;
 }
 
-.ds-group-accept:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+.ds-group-accept:hover:not(:disabled) {
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
   background: var(--accent-softer);
+}
+
+.ds-group-accept:disabled {
+  opacity: 0.6;
+  cursor: default;
 }
 
 /* 键盘焦点描边（票 09 规格单源：同全局按钮族 tokens.css 既有规格） */
@@ -117,56 +127,46 @@
   display: block;
 }
 
-/* 卡头：源徽标（同 .inbox-todo-project 的轻 pill 形态 + 色点）+ 卡类型小字 + 溯源展开钮 */
+/* 卡头：卡类型小字 + 带语义「溯源」开关（不再重复组头已有的来源徽标） */
 .ds-card-head {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 10px;
-}
-
-.ds-src-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 2px 8px;
-  border: 1px solid var(--accent-border);
-  border-radius: 999px;
-  color: var(--accent);
-  font-size: 11.5px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 180px;
-}
-
-.ds-src-badge i {
-  flex-shrink: 0;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
+  margin-bottom: 8px;
 }
 
 .ds-kind {
-  font-size: 11.5px;
-  color: var(--text-muted);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--glass-track);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
-/* 溯源展开钮（规格同 .inbox-todo-icon；箭头随展开旋转） */
+.ds-kind.schedule {
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+}
+
+/* 溯源开关：带 Link2 图标与文字，与右下角编辑箭头明确区分 */
 .ds-trace-toggle {
   margin-left: auto;
-  width: 22px;
   height: 22px;
-  padding: 0;
-  display: flex;
+  padding: 0 7px;
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 4px;
   border: none;
   border-radius: 6px;
   background: transparent;
+  font-family: inherit;
+  font-size: 11.5px;
   color: var(--text-muted);
   cursor: pointer;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
 .ds-trace-toggle:hover {
@@ -174,26 +174,27 @@
   color: var(--text-secondary);
 }
 
+.ds-trace-toggle.open {
+  background: var(--accent-softer);
+  color: var(--accent-deep);
+}
+
 .ds-trace-toggle:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }
 
-.ds-trace-toggle svg {
-  transition: transform 0.15s;
-}
-
-.ds-trace-toggle.open svg {
-  transform: rotate(180deg);
-}
-
-/* 条目堆叠：每条 = 收件箱行排版（.inbox-todo-title / .inbox-todo-meta） */
+/* 条目堆叠：静止态释放全宽，悬停/聚焦时按需让位避开右下 4 钮 */
 .ds-entries {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  /* 悬停操作组（右下角 absolute）留出净空，末条 meta 不被钮压住 */
-  padding-right: 84px;
+  transition: padding-right 0.15s;
+}
+
+.ds-card:not(.expanded):hover .ds-entries,
+.ds-card:not(.expanded):focus-within .ds-entries {
+  padding-right: 100px;
 }
 
 .ds-entry {
@@ -202,10 +203,10 @@
   gap: 4px;
 }
 
-/* 行内备注摘要：meta 长文截断（全文悬停 title 可见） */
+/* 行内备注摘要：随栏宽自适应省略（不再 JS 硬截 22 字） */
 .ds-entry-note {
+  flex: 1;
   min-width: 0;
-  max-width: 180px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -230,6 +231,12 @@
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.ds-list:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: -2px;
 }
 
 /* 确认钮 hover 绿（.del 红已在 InboxPanel.css；.ok 是数据源页专用钮） */

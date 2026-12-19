@@ -196,7 +196,7 @@ function JobsSettings({
       {!s.aiEnabled && (
         <div className="settings-banner" role="status">
           <span className="settings-banner-text">
-            AI 助手已关闭，以下定时任务暂不运行（原有配置已保留）。
+            AI 助手已关闭，定时任务暂不运行（配置已保留）。
           </span>
           {onOpenMenu && (
             <button
@@ -289,8 +289,7 @@ function JobsSettings({
                 {!s.aiEnabled && dailyAiOff}
               </span>
               <span className="settings-row-desc">
-                首轮在上方时刻，后续轮次当天顺延（2 次→+5 小时；3 次→+4/+8；4
-                次→+3/+6/+9）；无新数据时静默执行不打扰。
+                首轮在上方时刻，无新数据时静默跳过
               </span>
             </div>
             <div className="settings-row-control">
@@ -307,8 +306,7 @@ function JobsSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">采集调用预算</span>
               <span className="settings-row-desc">
-                每日采集提炼的模型调用次数上限，超限后当日只出综述不再建议（0 =
-                不限）
+                每日采集调用次数上限，0 表示不限
               </span>
             </div>
             <div className="settings-row-control">
@@ -325,7 +323,7 @@ function JobsSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">立即采集</span>
               <span className="settings-row-desc">
-                不等采集时刻，手动跑一次全源采集与提炼
+                立即执行一次全源采集
               </span>
               {runHint && (
                 <span
@@ -363,7 +361,7 @@ function JobsSettings({
                 </span>
               )}
               <span className="settings-row-desc">
-                到点同时触发会前准备与难点任务提醒
+                同步触发会前准备与难点任务提醒
               </span>
             </div>
             <div className="settings-row-control">
@@ -575,7 +573,7 @@ function JobsSettings({
                 aria-label="新简报指令"
                 maxLength={200}
                 value={newInstruction}
-                placeholder="新简报指令（每天此刻按指令汇总当日数据）"
+                placeholder="新简报指令"
                 onChange={(e) => setNewInstruction(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === "Enter" && !e.nativeEvent.isComposing)

@@ -77,7 +77,7 @@ function PersonalizeSettings({
       <div className="settings-page-head">
         <span className="settings-page-title">个性化</span>
         <span className="settings-page-sub">
-          设置助手的回复风格与时间管理原则，对话、简报与排期同步生效
+          回复风格与时间管理原则，对话、简报与排期同步生效
         </span>
       </div>
 
@@ -88,7 +88,7 @@ function PersonalizeSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">回复风格</span>
               <span className="settings-row-desc">
-                「均衡」为默认，不附加任何风格约束
+                “均衡”不附加风格约束
               </span>
             </div>
             <div className="settings-row-control">
@@ -156,7 +156,7 @@ function PersonalizeSettings({
               <div className="settings-row-info">
                 <span className="settings-row-name">已启用原则</span>
                 <span className="settings-row-desc">
-                  清单加载失败，暂只展示已启用的预设——点击可移除，恢复后可重新选择
+                  清单加载失败，仅显示已启用项，点击可移除
                 </span>
               </div>
               <div className="settings-row-control">
@@ -187,7 +187,7 @@ function PersonalizeSettings({
             <div className="settings-row-info">
               <span className="settings-row-name">自定义规则与偏好</span>
               <span className="settings-row-desc">
-                填写你希望助手遵循的个人偏好，失焦自动保存，Esc 取消
+                失焦自动保存，Esc 取消
               </span>
             </div>
           </div>

@@ -76,16 +76,26 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  border: none;
+  background: transparent;
+  font-family: inherit;
   font-size: 12.5px;
   color: var(--text-primary);
-  cursor: text; /* 单击进入内联编辑（真机批：清单项标题可编辑） */
+  text-align: left;
+  cursor: text; /* 单击或回车进入内联编辑（真机批：清单项标题可编辑） */
   border-radius: 4px;
   padding: 1px 3px;
   margin-left: -3px;
+  transition: background 0.15s;
 }
 
 .subtask-title:hover {
   background: var(--glass-track);
+}
+
+.subtask-title:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 1px;
 }
 
 /* 标题内联编辑框：与标题同位替换，透明底融入行 */

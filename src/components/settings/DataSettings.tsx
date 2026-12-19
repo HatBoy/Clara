@@ -1720,7 +1720,7 @@ function DataSettings() {
       <div className="settings-page-head">
         <span className="settings-page-title">数据接入</span>
         <span className="settings-page-sub">
-          连接您常用的效率工具，让 AI 拥有完整的上下文。
+          连接常用效率工具，采集日程与待办上下文
         </span>
       </div>
 

@@ -279,7 +279,7 @@ export default function ShortcutSettings() {
           </span>
         )}
         <span className="shortcut-note">
-          点击右侧键帽进入捕获，按下新组合立即生效并持久化；若被其他动作占用或系统保留则自动保持原键位
+          点击键帽录制（Esc 取消），立即生效并自动保存
         </span>
       </div>
     </div>

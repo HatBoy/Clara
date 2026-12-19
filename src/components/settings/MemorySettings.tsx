@@ -258,7 +258,7 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
 
       <div className="settings-group">
         <span className="settings-group-title">
-          新增规则（手动规则注入优先级最高）
+          新增规则
         </span>
         <div className="settings-card">
           <div className="mem-form">
@@ -333,7 +333,7 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
 
       <div className="settings-group">
         <span className="settings-group-title">
-          已有规则（{rules.length}/120，超出容量的低置信规则会被淘汰）
+          已有规则（{rules.length}/120）
         </span>
         <div className="settings-card mem-list">
           {rules.length === 0 && (
@@ -544,7 +544,7 @@ function MemorySettings({ refreshKey = 0 }: { refreshKey?: number }) {
 
       <div className="settings-group">
         <span className="settings-group-title">
-          情节事实（AI 从对话与复盘中记下的近期状态，到期自动失效）
+          近期状态（到期自动失效）
         </span>
         <div className="settings-card mem-list">
           {facts.length === 0 && (

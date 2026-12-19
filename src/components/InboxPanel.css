@@ -19,9 +19,11 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
 }
 
 .inbox-title-icon {
+  flex-shrink: 0;
   width: 28px;
   height: 28px;
   display: flex;
@@ -36,9 +38,14 @@
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .inbox-header-actions {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -187,18 +194,24 @@
   gap: 12px;
   overflow-y: auto;
   padding-right: 4px;
-  /* Firefox 细滚动条兜底（默认隐藏，悬停浮现） */
-  scrollbar-width: thin;
-  scrollbar-color: transparent transparent;
 }
 
-.inbox-list:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+/* 仅 Firefox 走标准属性：Chromium 121+/WebView2 若存在 scrollbar-color 会直接禁用
+   ::-webkit-scrollbar 伪元素并在悬停滑块时强制变深/变黑 */
+@supports not selector(::-webkit-scrollbar) {
+  .inbox-list {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .inbox-list:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
-/* Chromium/WebView2：5px 细滚动条，轨道透明，thumb 默认隐藏、悬停浮现 */
+/* Chromium/WebView2：细圆角滚动条，轨道透明，滑块悬停不变色 */
 .inbox-list::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .inbox-list::-webkit-scrollbar-track {
@@ -210,12 +223,10 @@
   border-radius: 999px;
 }
 
-.inbox-list:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.inbox-list::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.inbox-list:hover::-webkit-scrollbar-thumb,
+.inbox-list::-webkit-scrollbar-thumb:hover,
+.inbox-list::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 /* 待办卡（可拖入中栏日历排期，故手形光标）；顶对齐——展开编辑区后手柄对齐标题行而非卡片中线；
@@ -229,10 +240,15 @@
   gap: 12px;
   padding: 16px;
   border-radius: 12px;
-  border: 1px solid var(--border);
+  border: 1.5px solid var(--border);
   background: var(--glass-card);
   box-shadow: var(--glass-rim);
   cursor: grab;
+  transition: border-color 0.15s;
+}
+
+.inbox-todo:hover:not(.expanded) {
+  border-color: var(--scrim-soft);
 }
 
 /* 优先级色条（卡片左缘，同日历卡 .timeline-event.card::before 的位置语言）：高=红 中=琥珀 低=绿 */
@@ -336,6 +352,7 @@
   font-weight: 500;
   line-height: 1.5;
   color: var(--text-emphasis);
+  overflow-wrap: anywhere;
 }
 
 /* 无 meta 矮卡标题右让位（2026-11-10）：无耗时/未排期/无项目标识的卡只有标题
@@ -357,7 +374,12 @@
 
 .inbox-todo.slim:hover .inbox-todo-body,
 .inbox-todo.slim:focus-within .inbox-todo-body {
-  padding-right: 72px;
+  padding-right: 100px;
+}
+
+.inbox-todo:not(.expanded):hover .inbox-todo-meta,
+.inbox-todo:not(.expanded):focus-within .inbox-todo-meta {
+  padding-right: 96px;
 }
 
 /* 已完成的已排期行（未排期完成行直接隐藏不走到这）：整行降淡 + 行首绿对号——
@@ -395,6 +417,7 @@
 
 .inbox-todo-title-input:focus {
   background: var(--glass-input);
+  box-shadow: 0 0 0 1px var(--accent-border);
 }
 
 /* 悬停按钮组（删除/编辑展开）：悬浮卡片右下角，默认隐藏且不可点（防"隐形按钮"误击），
@@ -472,6 +495,7 @@
 
 .inbox-todo-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   font-size: 12.5px;
@@ -586,13 +610,6 @@
   color: var(--text-muted);
 }
 
-/* 组内分隔（耗时 ｜ 优先级两段之间的细分隔线） */
-.inbox-pill-sep {
-  width: 1px;
-  height: 14px;
-  background: var(--border);
-}
-
 /* 任务属性行容器（2026-10-26 五次修订）：attr-row 修饰类改 CSS Grid 1fr 1fr
    双列轨道，与时间行同一模板——列边界由轨道定义强制对齐（flex:1 平分受子项
    内容与 wrap 判定干扰，实测列界漂移）；基类 flex wrap 留数据源页/widget 各
@@ -682,35 +699,6 @@
   color: var(--text-muted);
 }
 
-.inbox-todo-when-input {
-  min-width: 0;
-  height: 24px;
-  padding: 0 6px 0 8px;
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  outline: none;
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-primary);
-}
-
-.inbox-todo-when-input:focus {
-  background: var(--glass-input);
-}
-
-/* 数据源页沿用：datetime-local 图标弱化（默认灰黑块过重）；暗色下反白。
-   收件箱 when 已改自绘月历（无原生 input），此规则仅数据源页在用 */
-.inbox-todo-when-input::-webkit-calendar-picker-indicator {
-  cursor: pointer;
-  opacity: 0.5;
-}
-
-html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicator {
-  filter: invert(0.8);
-  opacity: 0.7;
-}
-
 .inbox-todo-durations {
   display: flex;
   align-items: center;
@@ -746,17 +734,15 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 }
 
 .inbox-todo-duration.on {
-  color: var(--accent);
+  color: var(--accent-deep);
   background: var(--accent-softer);
 }
 
-/* attr-row 内档位钮 flex:1 平分药丸宽（2026-10-26）：钮 padding 0 9px 内容宽
-   在窄栏下总宽超出 Grid 轨道、末位胶囊（2h）曾溢出药丸底边缘；平分后三档
-   等宽永不超界。仅作用收件箱属性行——widget/数据源页 duration 是 Label
-   形态内容宽，不受此作用域影响 */
+/* attr-row 内 4 档耗时钮 flex:1 平分药丸宽：缩减水平 padding 避免 420px 窄栏溢出 */
 .inbox-todo-attr-row .inbox-todo-duration {
   flex: 1;
   min-width: 0;
+  padding: 0 4px;
   justify-content: center;
 }
 
@@ -881,7 +867,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   flex: 1;
   min-width: 0;
   text-align: left;
-  color: var(--accent);
+  color: var(--accent-deep);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -985,8 +971,8 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 }
 
 .inbox-todo-repeat-weekday.on {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--accent-border);
+  color: var(--accent-deep);
   background: var(--accent-softer);
 }
 
@@ -1009,6 +995,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-size: 12.5px;
   font-weight: 500;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
 }
 
 .inbox-todo-when-nav button {
@@ -1054,6 +1041,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   font-family: inherit;
   font-size: 12px;
   color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -1085,8 +1073,8 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 /* 选中日：accent-softer 底 + accent 字（同星期圆钮选中语言） */
 .inbox-todo-when-day.on {
   background: var(--accent-softer);
-  box-shadow: inset 0 0 0 1px var(--accent);
-  color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent-border);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -1123,19 +1111,21 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   flex: 1;
   max-height: 168px;
   overflow-y: auto;
-  scrollbar-width: thin;
-  /* Firefox 兜底同 .inbox-list 全规格（透明轨道悬停浮现）——scrollbar-color 是
-     继承属性，此前靠宿主 .inbox-list 的规则透传；草案卡（BulkScheduleModal）等
-     无该祖先的消费面在 FF 下会露出默认粗条，显式自带（票 13） */
-  scrollbar-color: transparent transparent;
 }
 
-.inbox-todo-when-time-col:hover {
-  scrollbar-color: var(--scrim-soft) transparent;
+@supports not selector(::-webkit-scrollbar) {
+  .inbox-todo-when-time-col {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .inbox-todo-when-time-col:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
 }
 
 .inbox-todo-when-time-col::-webkit-scrollbar {
-  width: 5px;
+  width: 4px;
 }
 
 .inbox-todo-when-time-col::-webkit-scrollbar-track {
@@ -1147,12 +1137,10 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   border-radius: 999px;
 }
 
-.inbox-todo-when-time-col:hover::-webkit-scrollbar-thumb {
-  background: var(--scrim-soft);
-}
-
-.inbox-todo-when-time-col::-webkit-scrollbar-thumb:hover {
-  background: var(--scrim);
+.inbox-todo-when-time-col:hover::-webkit-scrollbar-thumb,
+.inbox-todo-when-time-col::-webkit-scrollbar-thumb:hover,
+.inbox-todo-when-time-col::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
 }
 
 .inbox-todo-when-time-item {
@@ -1183,7 +1171,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 
 .inbox-todo-when-time-item.on {
   background: var(--accent-softer);
-  color: var(--accent);
+  color: var(--accent-deep);
   font-weight: 600;
 }
 
@@ -1251,11 +1239,12 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 /* 完成撤销钮（提示条右侧强调链接；4 秒窗口内可点）。4px 圆角柔化键盘描边方角
    （票 09 裸链同款——本钮自身无圆角，描边直角贴行高生硬） */
 .inbox-notice-undo {
-  padding: 0;
+  padding: 0 2px;
   border: none;
   background: transparent;
   font: inherit;
-  color: var(--accent);
+  font-weight: 500;
+  color: var(--accent-deep);
   cursor: pointer;
   border-radius: 4px;
   transition: color 0.15s;
@@ -1276,7 +1265,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
     background: var(--accent-softer);
   }
   100% {
-    background: transparent;
+    background: var(--glass-card);
   }
 }
 
@@ -1375,7 +1364,6 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 16px 8px;
   flex-wrap: wrap;
 }
 
@@ -1407,38 +1395,6 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 .inbox-filter-pill:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
-}
-
-.inbox-sched-toast {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin: 0 16px 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--accent-border);
-  border-radius: 8px;
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  font-size: 12px;
-}
-
-.inbox-sched-toast-btn {
-  border: none;
-  background: transparent;
-  color: var(--accent-deep);
-  font-size: 12px;
-  font-weight: 600;
-  font-family: inherit;
-  cursor: pointer;
-  text-decoration: underline;
-  flex-shrink: 0;
-}
-
-.inbox-sched-toast-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-  border-radius: 4px;
 }
 
 /* 收件箱自治滞留破冰徽标按钮（不跨文件借用 ScheduleCanvas 类名） */
@@ -1483,7 +1439,7 @@ html[data-theme="dark"] .inbox-todo-when-input::-webkit-calendar-picker-indicato
 
 .inbox-todo.kb-focus {
   border-color: var(--accent-border);
-  box-shadow: 0 0 0 1px var(--accent-softer);
+  box-shadow: var(--glass-rim), 0 0 0 1px var(--accent-softer);
 }
 
 .inbox-todo-when-confirm {
