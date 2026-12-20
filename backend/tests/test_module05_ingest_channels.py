@@ -417,10 +417,6 @@ def test_cli_custom_command_denylist_and_placeholder_guard(client, bad_argv):
     assert r_test.status_code == 422
 
 
-@pytest.mark.skip(
-    reason="发现潜在安全缺口：POST /api/cli/tools/custom 仅校验 _TOOL_DENIED_MARKERS 单词，"
-    "未拦截 '; rm -rf /'、'&& whoami'、'| cat /etc/passwd' 等含 shell 元字符或危险命令的 argv（实际返回 201，期望 422）"
-)
 @pytest.mark.parametrize(
     "shell_meta_argv",
     [
@@ -430,12 +426,18 @@ def test_cli_custom_command_denylist_and_placeholder_guard(client, bad_argv):
     ],
 )
 def test_cli_custom_command_shell_metachar_guard(client, shell_meta_argv):
-    """验证自定义只读命令提交含管道/命令分隔符时被保存闸拒绝（422）。"""
+    """验证自定义只读命令提交含管道/命令分隔符时被保存闸与测试闸拒绝（422）。"""
     r_create = client.post(
         "/api/cli/tools/custom",
         json={"name": "Shell注入测试", "bin_path": "echo", "argv": shell_meta_argv},
     )
     assert r_create.status_code == 422
+
+    r_test = client.post(
+        "/api/cli/tools/custom/test",
+        json={"name": "Shell注入测试", "bin_path": "echo", "argv": shell_meta_argv},
+    )
+    assert r_test.status_code == 422
 
 
 def test_cli_runner_timeout_and_output_truncation():
