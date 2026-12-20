@@ -371,10 +371,6 @@ def test_export_stats_png_edge_cases(client: TestClient, tmp_path):
 # —— Edge Case 3b：并发请求生成同周期周报防重复 ——————————————————————————————
 
 
-@pytest.mark.skip(
-    reason="潜在 Bug：services/stats.py:generate_report 无同周期并发锁或唯一约束，"
-           "并发生成同周期周报会落库 2 条相同 (period_type, period_start) 记录"
-)
 def test_concurrent_generate_week_report_dedup(tmp_path, monkeypatch):
     """使用独立临时 WAL 文件库测并发生成同周期周报，避免内存 StaticPool
     单连接争用掩盖真实并发行为。"""

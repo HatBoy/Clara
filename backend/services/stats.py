@@ -35,6 +35,7 @@ import json
 import logging
 import re
 import statistics
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -1178,14 +1179,36 @@ def _fallback_report(period_label: str, summary: dict) -> str:
     )
 
 
+_REPORT_LOCKS_GUARD = threading.Lock()
+_REPORT_LOCKS: dict[tuple[str, datetime], threading.Lock] = {}
+
+
+def _period_lock(period: str, lo: datetime) -> threading.Lock:
+    key = (period, lo)
+    with _REPORT_LOCKS_GUARD:
+        lock = _REPORT_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _REPORT_LOCKS[key] = lock
+        return lock
+
+
 def generate_report(db: Session, period: str, *, now: datetime | None = None) -> StatsReport:
     """生成周/月报并落库：周期聚合 → 复盘上下文（画像/纵向/上期结论/偏差聚类）
     → call_llm 总结 → Markdown + 结构化建议落库返回。手动（POST /api/stats/
     reports）与周日晚自动两入口共用。
 
+    同周期 (period_type, period_start) 通过进程内互斥锁串行化并原地更新已有记录，
+    防止并发请求或重复生成堆出多条同周期报告。
+
     月报注入成长指标（月度对比）；周报注入周际对比（growth 同构）。LLM 输出
     文末的结构化建议块被解析剥离，存 payload.advice_items 供下期对照追踪。"""
     lo, hi = period_range(period, now)
+    with _period_lock(period, lo):
+        return _generate_report_locked(db, period, lo, hi)
+
+
+def _generate_report_locked(db: Session, period: str, lo: datetime, hi: datetime) -> StatsReport:
     label = "本周报" if period == "week" else "本月报"
     summary = stats_summary(db, lo=lo, hi=hi)
     ctx = build_review_context(db, summary, days=(hi - lo).days, period=period)
@@ -1246,9 +1269,21 @@ def generate_report(db: Session, period: str, *, now: datetime | None = None) ->
         "health": {"total": ctx["health"]["total"],
                    "dimensions": ctx["health"]["dimensions"]},
     }
-    report = StatsReport(period_type=period, period_start=lo,
-                         content=content, payload=payload)
-    db.add(report)
+    existing = db.scalar(
+        select(StatsReport)
+        .where(StatsReport.period_type == period, StatsReport.period_start == lo)
+        .order_by(StatsReport.created_at.desc())
+        .limit(1)
+    )
+    if existing is not None:
+        existing.content = content
+        existing.payload = payload
+        existing.created_at = datetime.now()
+        report = existing
+    else:
+        report = StatsReport(period_type=period, period_start=lo,
+                             content=content, payload=payload)
+        db.add(report)
     db.commit()
     db.refresh(report)
     logger.info("生成 %s（周期起 %s，%d 字，建议 %d 条，沉淀事实 %d 条）",
