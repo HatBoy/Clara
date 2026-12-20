@@ -100,10 +100,12 @@ npm run build:all    # = 先 PyInstaller 编 sidecar → src-tauri/bin/，再 ta
 - **发版验收**：八模块确定性验收、性能口径、真实服务门控及上线限制见 `backend/tests/RELEASE_ACCEPTANCE.md`；只用单人统一聊天上下文。
 - **开发关停**：提醒与工作流的常驻 SSE 订阅在 Uvicorn 开始关闭时主动结束，不依赖前端先断开；开发模式仍由后端终端的 Ctrl+C 停止 reload 父子进程。
 - **打包裁剪红线**：
-  - **LiteLLM**：生成静态 hiddenimports 清单，不执行被排除的代理管理包；保留 SDK 启动实测加载的 `_native`，仅排除 `litellm/proxy/_experimental/out/` 管理网页；动态 exclude 惰性小众供应商/proxy 子包/rust_bridge 本体（详见 `docs/model-providers.md` 打包裁剪节）。
-  - **飞书**：仅额外收集 `lark_oapi.api.im.v1` 和 `lark_oapi.ws`；保留 SDK 正常导入链，不扫描未用的灰度 API。
+  - **LiteLLM**：生成静态 hiddenimports 清单，不执行被排除的代理管理包；保留 SDK 启动实测加载的 `_native`，排除 `litellm/proxy/_experimental/out/`、`proxy/swagger/`、`proxy/_lazy_openapi_snapshot.json`、`proxy/logo*` 与 HF 元数据；动态 exclude 惰性小众供应商/proxy 子包/rust_bridge 本体（详见 `docs/model-providers.md` 打包裁剪节）。**严禁排除 `tokenizers`（`litellm/utils.py:50` 顶层硬导入）与 `rich`（`mcp.server.fastmcp.utilities.logging` 运行时硬导入）**。
+  - **飞书**：已切换为轻量自研 `services/feishu_client.py`（零 `lark_oapi` / `google.protobuf` 依赖），打包显式排除 `lark_oapi`、`Crypto`。
+  - **文档解析**：已切换为轻量自研 `services/doc_converter.py`（按后缀确定性分发），打包显式排除 `markitdown`、`magika`、`onnxruntime`、`numpy`、`pandas`、`pypdfium2`、`pdfplumber`、`PIL._avif`、`xlsxwriter`、`fsspec`。
   - **MCP**：只收集 SDK 客户端、服务端、共享与平台子包；不扫描可选的 `mcp.cli`，构建不依赖 `typer`。
-- **Sidecar 机制**：`build_backend.py` PyInstaller `--onefile` 打包 main.py，按平台 target triple 重命名进 `src-tauri/bin/`；`tauri.conf.json` 的 `externalBin` 声明。dev 固定端口 8000 不自动拉起（恒双终端手动启动）；打包版由宿主 spawn 时 `--port N` 传入（默认 8086）。
+  - **字节码优化**：启用 `--optimize=1`（严禁 `--optimize=2`，保留 `@tool` / `@mcp.tool()` 所需的 `__doc__`）。
+- **Sidecar 机制**：`build_backend.py` 以 PyInstaller `--onedir` 打包 `main.py` 并镜像同步至 `src-tauri/resources/backend/`（由 `tauri.conf.json` 的 `bundle.resources` 映射为 `<resource_dir>/backend/`，交由 NSIS LZMA Solid 统一压缩，避免 `--onefile` zlib 双层压缩失效）；`src-tauri/src/lib.rs` 清洗 Windows `\\?\` 前缀后经 `app.shell().command(bin_path)` 启动（自动带 `CREATE_NO_WINDOW`），保留 Job Object 灭树与 `stdin` 优雅关闭协议。`src-tauri/resources/backend/.gitkeep` 保障干净 clone 后 `cargo check` / `tauri dev` 不报错。dev 固定端口 8000 不自动拉起（恒双终端手动启动）；打包版由宿主 spawn 时 `--port N` 传入（默认 8086）。`smoke_test` 强制传临时 `CLARA_DATA_DIR` 隔离真实用户库。
 - **宿主依赖钉线**：`src-tauri/Cargo.toml` 钉 `tauri = "~2.11"` + `tauri-plugin-global-shortcut = "~2.3"`——crate 须与 npm 侧 `@tauri-apps/api`(2.11.x) 同 major.minor，否则 dev 启动报 mismatch 警告；升 npm 时两行同步放开；改这两行会触发全量重解析，正解见 docs/shortcuts.md §二（lock 恢复法）。**单实例插件 `tauri-plugin-single-instance = "~2.3"`**（**必须 Builder 第一个注册**；2.5.x 起 require tauri ^2.12 与钉线冲突——升 tauri 时此行同步放开）。
 - README.md 是开源发布 README（中文主 + README.en.md 英文，截图占位在 docs/screenshots/，用户手动补图）；早期目标蓝图已移 `docs/product-blueprint.md`。
 

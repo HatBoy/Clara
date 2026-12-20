@@ -10,13 +10,21 @@ composio-langchain  # 提供 composio SDK（已验证 0.21.1；SDK API 变动频
 mcp>=1.30,<2  # 官方 SDK 2.0（2026-07）移除 mcp.server.fastmcp（FastMCP→MCPServer 旧路径不兼容），
               # 且客户端链 langchain-mcp-adapters 0.3.x 尚未支持 2.x（上游 issue #578 跟踪中）——
               # 钉 1.x 段（1.30 实测基线）；升级须等服务端+客户端+打包 collect 三面回归，登记 tech-debt
-markitdown[docx,pdf,xlsx,xls,pptx]  # bare 安装无 word/pdf/excel 格式能力（MissingDependencyException）
+# 轻量文档解析（取代重型 markitdown[docx,pdf,xlsx,xls,pptx]，避免拖入 onnxruntime/numpy/pandas/magika）
+mammoth
+pdfminer.six
+openpyxl
+xlrd
+python-pptx
+beautifulsoup4
+markdownify
+charset-normalizer
 langchain-mcp-adapters
 langchain-core  # 直接依赖 BaseChatModel / 消息类型（原本随 langgraph 间接安装，显式声明）
 langchain-litellm>=0.11,<0.12  # ChatLiteLLM 引擎（services/llm.py）；Beta 期钉小版本段防行为漂移
 langgraph
-langchain-openai
-lark-oapi>=1.0  # 飞书机器人长连接（ws 收发 + im 卡片回复；services/chat_channels.py）
+# 飞书通道使用轻量自研 services/feishu_client.py（零 lark-oapi / google.protobuf 依赖）
+websockets<16,>=11
 dingtalk-stream>=0.20  # 钉钉机器人 Stream 模式（回调 + session_webhook 回帖）
 wecom-aibot-python-sdk  # 企业微信智能机器人长连接（导入名 aibot；ws 订阅认证 + reply 回帖）
 

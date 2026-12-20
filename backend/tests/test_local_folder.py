@@ -38,9 +38,9 @@ class _FakeMarkItDown:
 
 @pytest.fixture
 def fake_md(monkeypatch):
-    """替换 _markitdown_factory 为可控假实例（每个用例独立）。"""
+    """替换 _convert_file 为可控假函数（每个用例独立）。"""
     inst = _FakeMarkItDown()
-    monkeypatch.setattr(lf, "_markitdown_factory", lambda: inst)
+    monkeypatch.setattr(lf, "_convert_file", lambda path: inst.convert(str(path)).text_content)
     return inst
 
 
@@ -166,14 +166,27 @@ def test_read_file_size_limit(tmp_path, fake_md, monkeypatch):
 
 
 def test_read_file_convert_error_translated(tmp_path, monkeypatch):
-    monkeypatch.setattr(
-        lf, "_markitdown_factory", lambda: _FakeMarkItDown(raise_exc=RuntimeError("secret-leak"))
-    )
+    def _boom(_path):
+        raise RuntimeError("secret-leak")
+
+    monkeypatch.setattr(lf, "_convert_file", _boom)
     (tmp_path / "a.txt").write_text("x")
     with pytest.raises(ValueError) as ei:
         lf.read_file_as_markdown([tmp_path], str(tmp_path / "a.txt"))
     assert "文件解析失败：RuntimeError" in str(ei.value)
     assert "secret-leak" not in str(ei.value)  # 不透传原始报错（防路径/凭据细节泄露）
+
+
+def test_read_file_unsupported_format_translated(tmp_path, monkeypatch):
+    from services.doc_converter import UnsupportedFormatError
+
+    def _unsupported(_path):
+        raise UnsupportedFormatError("bad ext")
+
+    monkeypatch.setattr(lf, "_convert_file", _unsupported)
+    (tmp_path / "a.bin").write_bytes(b"123")
+    with pytest.raises(ValueError, match="暂不支持该文件格式"):
+        lf.read_file_as_markdown([tmp_path], str(tmp_path / "a.bin"))
 
 
 # ---- MCP 工具壳 ----

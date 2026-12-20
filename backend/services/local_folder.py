@@ -58,17 +58,14 @@ def local_folder_mcp_url() -> str:
     return f"http://127.0.0.1:{config.PORT}{MOUNT_PATH}/mcp"
 
 
-_md_instance = None  # MarkItDown 单例（延迟创建）
+_md_instance = None  # 占位保留（历史文档引用兼容）
 
 
-def _markitdown_factory():
-    """延迟 import + 单例工厂（测试 monkeypatch 点；Magika 模型加载不便宜）。"""
-    global _md_instance
-    if _md_instance is None:
-        from markitdown import MarkItDown
+def _convert_file(path: Path) -> str:
+    """文档转 Markdown 入口（测试 monkeypatch 点）。"""
+    from services.doc_converter import convert_file_to_markdown
 
-        _md_instance = MarkItDown()
-    return _md_instance
+    return convert_file_to_markdown(path)
 
 
 # ---- 配置读写（IntegrationSettings 加列；出口显式构造防 from_attributes 静默 None）----
@@ -249,7 +246,7 @@ def _resolve_in_roots(roots: list[Path], path: str) -> Path:
 
 
 def read_file_as_markdown(roots: list[Path], path: str) -> str:
-    """读单个文件并转为 Markdown（markitdown：docx/pdf/xlsx/pptx/txt/md/html/csv 等）。
+    """读单个文件并转为 Markdown（doc_converter：docx/pdf/xlsx/xls/pptx/html/txt 等）。
 
     path 为 list_files 返回的完整绝对路径。
     """
@@ -257,20 +254,18 @@ def read_file_as_markdown(roots: list[Path], path: str) -> str:
     if target.stat().st_size > _MAX_FILE_BYTES:
         raise ValueError(f"文件超过 {_MAX_FILE_BYTES // (1024 * 1024)}MB 上限，不支持读取")
     try:
-        return _markitdown_factory().convert(str(target)).text_content
+        return _convert_file(target)
     except ValueError:
         raise  # _resolve_in_roots 的中文错误原样上抛
-    except Exception as e:  # markitdown 各类解析失败翻译为 LLM 可读中文
+    except Exception as e:  # 文档解析各类失败翻译为 LLM 可读中文
         raise ValueError(_translate_convert_error(e)) from e
 
 
 def _translate_convert_error(e: Exception) -> str:
-    """markitdown 异常 → 中文摘要（不透传原始报错，可能含本地路径细节）。"""
-    from markitdown import MissingDependencyException, UnsupportedFormatException
+    """文档解析异常 → 中文摘要（不透传原始报错，可能含本地路径细节）。"""
+    from services.doc_converter import UnsupportedFormatError
 
-    if isinstance(e, MissingDependencyException):
-        return "该格式需要额外的解析组件（markitdown 富格式扩展未安装）"
-    if isinstance(e, UnsupportedFormatException):
+    if isinstance(e, UnsupportedFormatError):
         return "暂不支持该文件格式"
     return f"文件解析失败：{type(e).__name__}"
 

@@ -5,6 +5,7 @@ import time
 import subprocess
 import platform
 import shutil
+import tempfile
 from pathlib import Path
 
 def get_target_triple():
@@ -119,6 +120,54 @@ _LITELLM_KEEP_LAZY_PROXY = frozenset({
     "openai_files_endpoints",
 })
 
+# litellm 非必要静态数据排除清单（代理管理网页/Swagger/OpenAPI 快照/logo/HF 元数据）
+_LITELLM_EXCLUDED_DATA = [
+    "proxy/_experimental/out",
+    "proxy/swagger",
+    "proxy/_lazy_openapi_snapshot.json",
+    "proxy/logo.jpg",
+    "proxy/logo_dark.png",
+    "proxy/cached_logo.jpg",
+    "llms/huggingface/huggingface_llms_metadata",
+]
+
+# 明确排除的冗余/重型模块（均经隔离进程兼容性实测；严禁排除 tokenizers / rich）
+_EXTRA_EXCLUDES = [
+    # 历史遗留 / 已替换重依赖
+    "langchain_openai",
+    "lark_oapi",
+    "Crypto",
+    "markitdown",
+    "magika",
+    "onnxruntime",
+    "numpy",
+    "pandas",
+    # 文档库非必要子模块与超大图像扩展
+    "pypdfium2",
+    "pypdfium2_raw",
+    "pdfplumber",
+    "PIL._avif",
+    "PIL.AvifImagePlugin",
+    "PIL._imagingtk",
+    "PIL.ImageTk",
+    "xlsxwriter",
+    "fsspec",
+    # 开发/测试/打包工具链与标准库冗余
+    "pytest",
+    "_pytest",
+    "pygments",
+    "setuptools",
+    "pkg_resources",
+    "tkinter",
+    "pydoc_data",
+    # 原有排除
+    "sympy",
+    "boto3",
+    "botocore",
+    "s3transfer",
+    "mcp.cli",
+]
+
 
 def build_litellm_excludes(eager_modules: set[str], pkg_dir: Path) -> list[str]:
     """急切集 + 保留清单 → --exclude-module 参数列表。三段：
@@ -201,40 +250,42 @@ def smoke_test(exe_path: Path, log_path: Path) -> None:
 
     port = 8099  # tech-debt 冒烟先例端口
     log_path.parent.mkdir(parents=True, exist_ok=True)
-    with log_path.open("wb") as err_log:
-        proc = subprocess.Popen(
-            [str(exe_path), "--port", str(port)],
-            stdout=subprocess.DEVNULL, stderr=err_log)
-        ok, detail = False, ""
-        try:
-            deadline = time.time() + 90  # onefile 解压 + litellm 重 import，实际 2-5s
-            base = f"http://127.0.0.1:{port}"
-            while time.time() < deadline:
-                if proc.poll() is not None:  # 进程先于探活退出 = 启动即崩
-                    break
-                try:
-                    r = httpx.get(f"{base}/api/health", timeout=2)
-                    if r.status_code == 200:
-                        jobs = httpx.get(f"{base}/api/jobs", timeout=5)
-                        ok = jobs.status_code == 200
-                        detail = f"/api/health 200 + /api/jobs {jobs.status_code}"
+    with tempfile.TemporaryDirectory(prefix="clara-smoke-") as data_dir:
+        smoke_env = {**os.environ, "CLARA_DATA_DIR": data_dir}
+        with log_path.open("wb") as err_log:
+            proc = subprocess.Popen(
+                [str(exe_path), "--port", str(port)],
+                stdout=subprocess.DEVNULL, stderr=err_log, env=smoke_env)
+            ok, detail = False, ""
+            try:
+                deadline = time.time() + 90
+                base = f"http://127.0.0.1:{port}"
+                while time.time() < deadline:
+                    if proc.poll() is not None:  # 进程先于探活退出 = 启动即崩
                         break
-                except httpx.HTTPError:
-                    time.sleep(0.5)
-            if not ok:
-                err_log.flush()
-                tail = log_path.read_text(encoding="utf-8", errors="replace")[-1500:]
-                raise RuntimeError(
-                    f"冒烟探活失败（health 未在 90s 内就绪或 /api/jobs 非 200；{detail}）\n"
-                    f"——崩溃 traceback 见日志：{log_path}\n---- 日志尾部 ----\n{tail}")
-            print(f"🩺 冒烟探活通过（{detail}）")
-        finally:
-            if platform.system().lower() == "windows":
-                subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
-                               capture_output=True)
-            else:
-                proc.terminate()
-            proc.wait(timeout=15)
+                    try:
+                        r = httpx.get(f"{base}/api/health", timeout=2)
+                        if r.status_code == 200:
+                            jobs = httpx.get(f"{base}/api/jobs", timeout=5)
+                            ok = jobs.status_code == 200
+                            detail = f"/api/health 200 + /api/jobs {jobs.status_code}"
+                            break
+                    except httpx.HTTPError:
+                        time.sleep(0.5)
+                if not ok:
+                    err_log.flush()
+                    tail = log_path.read_text(encoding="utf-8", errors="replace")[-1500:]
+                    raise RuntimeError(
+                        f"冒烟探活失败（health 未在 90s 内就绪或 /api/jobs 非 200；{detail}）\n"
+                        f"——崩溃 traceback 见日志：{log_path}\n---- 日志尾部 ----\n{tail}")
+                print(f"🩺 冒烟探活通过（{detail}，隔离目录 {data_dir}）")
+            finally:
+                if platform.system().lower() == "windows":
+                    subprocess.run(["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                                   capture_output=True)
+                else:
+                    proc.terminate()
+                proc.wait(timeout=15)
 
 
 def build_and_move():
@@ -275,7 +326,8 @@ def build_and_move():
     args = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
-        "--onefile",
+        "--onedir",
+        "--optimize=1",
         "--name", "clara-backend",
         "--collect-submodules=composio",
         "--collect-submodules=composio_client",
@@ -284,35 +336,21 @@ def build_and_move():
         "--collect-submodules=mcp.server",
         "--collect-submodules=mcp.shared",
         "--collect-submodules=mcp.os",
-        "--exclude-module=mcp.cli",
         "--collect-submodules=langchain_mcp_adapters",
-        "--collect-submodules=markitdown",
         "--collect-submodules=langgraph",
-        "--collect-submodules=langchain_openai",
         "--collect-submodules=langchain_litellm",
-        # litellm 三件套（import 链散布动态引用与数据文件读取，漏一样启动即崩——
-        # 2026-11-05 逐层冒烟剥出：根级 model_prices json → litellm_core_utils.
-        # tokenizers 子模块 → tiktoken 编码注册表 → containers/endpoints.json）：
+        # litellm 三件套（import 链散布动态引用与数据文件读取，漏一样启动即崩）：
         # ① 保留模块从包目录静态枚举（下方写入专用 hook，避免 Windows 命令行超长）。
-        # ② 同一 hook 收集 SDK 数据，只排除代理管理网页；保留价格表、tokenizer 与 endpoints.json。
+        # ② 同一 hook 收集 SDK 数据，排除代理管理网页/Swagger/OpenAPI 快照等非必要数据。
         # ③ tiktoken_ext 命名空间插件（openai_public 编码注册表）动态发现须全收
         "--collect-all=tiktoken_ext",
-        "--collect-submodules=lark_oapi.api.im.v1",
-        "--collect-submodules=lark_oapi.ws",
         "--collect-submodules=dingtalk_stream",
         "--collect-submodules=aibot",
         "--collect-submodules=langchain_core",
-        # ics 导入（2026-11-11）：icalendar 的时区后端（icalendar.timezone）运行时
-        # 动态选择，静态分析可能收残 → 全收；tzdata 是数据-only 包（Windows 无系统
-        # IANA 库，冻结态 zoneinfo 的唯一数据源，约 200KB），icalendar 内部惰性
-        # import 可能漏收 → 显式收最稳
+        # ics 导入：icalendar 的时区后端运行时动态选择，tzdata 为 Windows 唯一 IANA 库
         "--collect-all=icalendar",
         "--collect-all=tzdata",
-        "--exclude-module=sympy",
-        "--exclude-module=boto3",
-        "--exclude-module=botocore",
-        "--exclude-module=s3transfer",
-        "--collect-data=magika",
+        *[f"--exclude-module={m}" for m in _EXTRA_EXCLUDES],
         str(main_py)
     ]
     # PyInstaller 输出（workpath/distpath）挪到 backend/ 之外：uvicorn --reload
@@ -337,7 +375,7 @@ def build_and_move():
     hook_dir.mkdir(parents=True, exist_ok=True)
     (hook_dir / "hook-litellm.py").write_text(
         "from PyInstaller.utils.hooks import collect_data_files\n"
-        "datas = collect_data_files('litellm', excludes=['proxy/_experimental/out'])\n"
+        f"datas = collect_data_files('litellm', excludes={json.dumps(_LITELLM_EXCLUDED_DATA)})\n"
         "hiddenimports = " + json.dumps(hidden, indent=2) + chr(10), encoding="utf-8")
     args += ["--additional-hooks-dir", str(hook_dir)]
     args += [f"--exclude-module={m}" for m in litellm_excludes]
@@ -349,21 +387,28 @@ def build_and_move():
     env = {**os.environ, "LITELLM_LOCAL_MODEL_COST_MAP": "True"}
     subprocess.run(args, check=True, cwd=str(backend_dir), env=env)
 
-    # 2. 确定源文件与目标目录
-    target_triple = get_target_triple()
+    # 2. 确定源目录与目标资源目录（onedir 布局 → src-tauri/resources/backend/）
     exe_extension = ".exe" if platform.system().lower() == "windows" else ""
 
-    source_bin = pybuild_dir / f"dist/clara-backend{exe_extension}"
-    target_dir = project_root / "src-tauri/bin"
+    source_dir = pybuild_dir / "dist/clara-backend"
+    target_dir = project_root / "src-tauri/resources/backend"
     target_dir.mkdir(parents=True, exist_ok=True)
-    
-    # 3. 按照 Tauri 规范重命名并移动
-    target_bin = target_dir / f"clara-backend-{target_triple}{exe_extension}"
 
-    print(f"📦 移动二进制文件至: {target_bin}")
-    shutil.copy(source_bin, target_bin)
-    size_mb = target_bin.stat().st_size / (1024 * 1024)
-    print(f"📐 产物体积: {size_mb:.1f} MB（上次裁剪后实测 131.6 MB，涨幅显著时先查新依赖的数据文件）")
+    # 3. 清空旧产物（保留 .gitkeep）并镜像复制 onedir 目录
+    print(f"📦 同步 onedir 产物至: {target_dir}")
+    for child in target_dir.iterdir():
+        if child.name == ".gitkeep":
+            continue
+        if child.is_dir():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+    shutil.copytree(source_dir, target_dir, dirs_exist_ok=True)
+
+    target_bin = target_dir / f"clara-backend{exe_extension}"
+    total_bytes = sum(p.stat().st_size for p in target_dir.rglob("*") if p.is_file())
+    size_mb = total_bytes / (1024 * 1024)
+    print(f"📐 展开产物体积: {size_mb:.1f} MB（将由 NSIS LZMA Solid 统一压缩进安装包）")
 
     # 4. 打包关卡：自动冒烟探活（见 smoke_test docstring；--no-smoke 跳过——
     #    仅限明确知道自己在做什么的重复打包场景）

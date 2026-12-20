@@ -821,77 +821,47 @@ def _feishu_extract(event) -> tuple[str, str, str] | tuple[str, None, None] | No
     return ("ok", text[:_MAX_TEXT], open_id)
 
 
+_feishu_stop_event: threading.Event | None = None
+
+
 def _feishu_send(app_id: str, app_secret: str, open_id: str, text: str) -> None:
     """im API 主动回复（同步，任意线程可调——to_thread 内执行）：interactive
     卡片单 markdown element（渠道端 md 渲染）；失败降级纯 text。
-    发送失败只记日志（渠道侧无重试兜底，下一轮用户消息自然恢复）。
-
-    SDK 形态（1.x 实装核验）：body 必须经 CreateMessageRequestBuilder.request_body()
-    挂在 request 上、create(request) 单参调用——create 的第二参是 RequestOption，
-    误传 body 会炸 option.headers 的 AttributeError（2026-10-23 真机修复）。"""
+    发送失败只记日志（渠道侧无重试兜底，下一轮用户消息自然恢复）。"""
     try:
-        import lark_oapi as lark
-        from lark_oapi.api.im.v1 import (
-            CreateMessageRequestBuilder,
-            CreateMessageRequestBodyBuilder,
-        )
+        from services import feishu_client
 
-        client = lark.Client.builder().app_id(app_id).app_secret(app_secret).build()
-
-        def _build(msg_type: str, content: dict):
-            body = (CreateMessageRequestBodyBuilder()
-                    .receive_id(open_id)
-                    .msg_type(msg_type)
-                    .content(json.dumps(content, ensure_ascii=False))
-                    .build())
-            return (CreateMessageRequestBuilder()
-                    .receive_id_type("open_id")
-                    .request_body(body)
-                    .build())
-
-        resp = client.im.v1.message.create(_build(
-            "interactive", {"elements": [{"tag": "markdown", "content": text}]}))
-        if not resp.success():
-            logger.warning("[chat-channel] 飞书卡片发送失败（%s），尝试降级纯文本",
-                           getattr(resp, "msg", ""))
-            resp = client.im.v1.message.create(_build("text", {"text": text}))
-            if not resp.success():
-                logger.warning("[chat-channel] 飞书发送降级仍失败：%s",
-                               getattr(resp, "msg", ""))
+        ok, msg = feishu_client.send_message(
+            app_id, app_secret, open_id,
+            "interactive", {"elements": [{"tag": "markdown", "content": text}]})
+        if not ok:
+            logger.warning("[chat-channel] 飞书卡片发送失败（%s），尝试降级纯文本", msg)
+            ok2, msg2 = feishu_client.send_message(
+                app_id, app_secret, open_id, "text", {"text": text})
+            if not ok2:
+                logger.warning("[chat-channel] 飞书发送降级仍失败：%s", msg2)
     except Exception:
         logger.exception("[chat-channel] 飞书发送异常")
 
 
 def _feishu_worker(app_id: str, app_secret: str, epoch: int) -> None:
-    """飞书长连接线程体：EventDispatcherHandler 注册消息事件，ws.Client.start()
-    阻塞跑（SDK 内部自动重连）。回调同步短路径：提取过滤后立即 _deliver 返回。
+    """飞书长连接线程体：使用轻量自研 feishu_client（零 lark_oapi 依赖），
+    每个 worker 拥有独立 asyncio 事件循环与 stop_event，彻底消除全局 loop 冲突。"""
+    global _feishu_stop_event
+    prev_stop = _feishu_stop_event
+    my_stop = threading.Event()
+    _feishu_stop_event = my_stop
+    if prev_stop is not None:
+        prev_stop.set()
 
-    SDK 坑（2026-10-23 真机修复）：lark_oapi.ws.client 在**模块级**持有唯一
-    asyncio loop（import 时创建），start() 直接 run_until_complete 该 loop——
-    第一个 worker 跑起来后 loop 永久 running，之后任何重启（保存/测试/启停挂
-    点）的新 worker 线程拿到同一个 running loop 必炸 "This event loop is
-    already running"，飞书通道第二次起全灭。对策：每次 worker 启动前把模块级
-    loop 覆写为本线程全新私有 loop（SDK 协程运行时解析模块名，覆写生效），
-    同时 stop 旧 loop 让旧线程的 run_until_complete 即时抛错退出（不残活）。"""
-    prev_loop = None
-    my_loop = None
     try:
-        import lark_oapi as lark
-        import lark_oapi.ws.client as _ws_mod
-        from lark_oapi.api.im.v1 import P2ImMessageReceiveV1
+        from services.feishu_client import FeishuWsClient
 
-        prev_loop = getattr(_ws_mod, "loop", None)
-        my_loop = asyncio.new_event_loop()
-        _ws_mod.loop = my_loop
-        asyncio.set_event_loop(my_loop)
-        if prev_loop is not None and prev_loop.is_running():
-            # 旧 worker 残活（卡在旧 loop 的 run_until_complete）：stop 让其
-            # 抛 "Event loop stopped before Future completed" 退出线程（下方
-            # 静默识别，随后收尾排空旧 loop）
-            prev_loop.call_soon_threadsafe(prev_loop.stop)
-
-        def _on_message(data: P2ImMessageReceiveV1) -> None:
+        def _on_message(data) -> None:
             try:
+                if epoch != _epoch or _closing:
+                    my_stop.set()
+                    return
                 extracted = _feishu_extract(data)
                 if extracted is None:
                     return
@@ -907,25 +877,11 @@ def _feishu_worker(app_id: str, app_secret: str, epoch: int) -> None:
             except Exception:
                 logger.exception("[chat-channel] 飞书回调异常")
 
-        handler = (lark.EventDispatcherHandler.builder("", "")
-                   .register_p2_im_message_receive_v1(_on_message)
-                   # 已读回执（用户读了 bot 消息，平台默认推送）：不消费但必须
-                   # 注册空处理器——否则 SDK 每条已读都打 ERROR
-                   # "processor not found" 刷日志（2026-10-23 真机反馈）
-                   .register_p2_im_message_message_read_v1(lambda _data: None)
-                   # 进入单聊事件（用户点开与 bot 的聊天窗口时平台推送）：同上
-                   # 不消费，仅注册空处理器止住 ERROR 噪音（2026-10-23 真机反馈）
-                   .register_p2_im_chat_access_event_bot_p2p_chat_entered_v1(lambda _data: None)
-                   .build())
-        client = lark.ws.Client(app_id, app_secret, event_handler=handler,
-                                log_level=lark.LogLevel.WARNING)
+        client = FeishuWsClient(app_id, app_secret, _on_message, stop_event=my_stop)
         logger.info("[chat-channel] 飞书 worker 启动（epoch=%d）", epoch)
-        client.start()  # 阻塞直到进程退出（残活经 stop 旧 loop 即时退出，见 docstring）
-    except Exception as e:
-        if "Event loop stopped before Future completed" in str(e):
-            logger.info("[chat-channel] 飞书旧 worker 已停止（epoch=%d 被新代取代）", epoch)
-            _drain_stopped_loop(my_loop)
-            return
+        client.start()
+        logger.info("[chat-channel] 飞书 worker 已停止（epoch=%d）", epoch)
+    except Exception:
         logger.exception("[chat-channel] 飞书 worker 异常退出")
 
 

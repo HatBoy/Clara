@@ -25,6 +25,8 @@ release/
 
 # Sidecar 构建产物（build:backend 生成，100MB+ 不入库，超 GitHub 单文件限制）
 src-tauri/bin/
+src-tauri/resources/backend/*
+!src-tauri/resources/backend/.gitkeep
 bin/
 
 # Editor directories and files

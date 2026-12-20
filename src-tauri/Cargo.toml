@@ -46,6 +46,6 @@ tauri-winrt-notification = "0.7"
 [profile.release]
 codegen-units = 1
 lto = true
-opt-level = 3
+opt-level = "z"
 panic = "abort"
 strip = true

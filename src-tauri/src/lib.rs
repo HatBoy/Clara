@@ -600,12 +600,34 @@ fn warn_port_conflict(_port: u16) {}
 // SidecarChild 状态 + 终端输出转发。setup 首启与 restart_backend 命令共用。
 // SidecarChild 已 manage 时改写内部值（manage 同类型两次会 panic）。
 fn spawn_sidecar(app: &tauri::AppHandle, port: u16) -> Result<(), String> {
-    // 这里的名称必须与 tauri.conf.json 中的 externalBin 名称完全一致；
+    // onedir 打包资源布局：<resource_dir>/backend/clara-backend[.exe]
+    // 清洗 Windows verbatim \\?\ 前缀，避免部分子进程与 Python sys.executable 路径异常
+    let exe_name = if cfg!(target_os = "windows") {
+        "clara-backend.exe"
+    } else {
+        "clara-backend"
+    };
+    let raw_bin_path = app
+        .path()
+        .resource_dir()
+        .map_err(|e| format!("定位资源目录失败: {e}"))?
+        .join("backend")
+        .join(exe_name);
+    let bin_path = {
+        let s = raw_bin_path.to_string_lossy();
+        if let Some(stripped) = s.strip_prefix(r"\\?\") {
+            std::path::PathBuf::from(stripped)
+        } else {
+            raw_bin_path
+        }
+    };
+    if !bin_path.exists() {
+        return Err(format!("未找到后端可执行文件: {}", bin_path.display()));
+    }
     // --port N 传后端监听端口（读 Tauri 侧配置，与首启同源）
     let sidecar_command = app
         .shell()
-        .sidecar("clara-backend")
-        .map_err(|e| format!("定位边车可执行文件失败: {e}"))?
+        .command(bin_path)
         .args(["--port".to_string(), port.to_string(), "--host-managed".to_string()]);
 
     let (mut rx, child) = sidecar_command
