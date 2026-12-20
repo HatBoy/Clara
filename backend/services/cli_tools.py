@@ -56,6 +56,14 @@ _MAX_OUTPUT_BYTES = 2 * 1024 * 1024  # stdout 钳制（超限截断置标记，�
 
 # {arg_<名>} 占位（补采参数灌入；自定义行禁用——无白名单无值可灌）
 _ARG_PLACEHOLDER_RE = re.compile(r"\{arg_\w+\}")
+# 自定义命令禁用的 shell 控制元字符（防解释器二次解析与命令注入）
+_SHELL_META_RE = re.compile(r"[;|&><`\r\n]|\$\(")
+# 自定义命令禁用的 shell 解释器（避免通过 cmd/powershell/bash 绕过只读边界）
+_SHELL_BINS = frozenset({
+    "sh", "bash", "zsh", "dash", "fish",
+    "cmd", "cmd.exe", "powershell", "powershell.exe",
+    "pwsh", "pwsh.exe", "wsl", "wsl.exe",
+})
 
 
 @dataclass(frozen=True)
@@ -282,7 +290,7 @@ async def arun_cli(spec: CliAdapter, argv: list[str], timeout_s: float) -> tuple
 
 
 def static_tokens_denied(argv_tpl: tuple[str, ...] | list[str]) -> bool:
-    """静态 token 含 deny-list 特征词 → True（只读判定的纵深防御）。
+    """静态 token 含 deny-list 特征词或 shell 控制元字符 → True（只读判定的纵深防御）。
 
     只查声明侧静态 token（{since}/{until}/{arg_*} 占位跳过），不查占位替换进来的
     用户值——用户数据（邮件标题含 "delete"）是内容不是动作。精选适配器声明笔误
@@ -292,10 +300,26 @@ def static_tokens_denied(argv_tpl: tuple[str, ...] | list[str]) -> bool:
     for tok in argv_tpl:
         if tok in ("{since}", "{until}") or _ARG_PLACEHOLDER_RE.search(tok):
             continue
+        if _SHELL_META_RE.search(tok):
+            return True
         low = tok.lower()
         if any(marker in low for marker in _TOOL_DENIED_MARKERS):
             return True
     return False
+
+
+def _validate_custom_cli(bin_path: str, raw_argv: list[str]) -> list[str]:
+    """自定义只读命令统一校验闸（create/update/test_custom_body 同源调用）。"""
+    if Path(bin_path.strip()).name.lower() in _SHELL_BINS:
+        raise ValueError("不允许直接调用 shell 解释器作为自定义命令")
+    argv = [a for a in raw_argv if a]
+    if not argv:
+        raise ValueError("命令参数不能为空")
+    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
+        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
+    if static_tokens_denied(argv):
+        raise ValueError("命令参数含写操作特征词或危险 shell 元字符，只接受只读命令")
+    return argv
 
 
 def _anchor_hit(anchor: str | tuple[str, ...] | None, body: str) -> bool:
@@ -480,13 +504,7 @@ def update_tool(db: Session, adapter_id: str, body) -> CliTool | None:
             raise ValueError("精选行不支持编辑（显示名与命令以注册表声明为准）")
         if body.name is None or body.bin_path is None or body.argv is None:
             raise ValueError("编辑自定义命令须同时提供显示名称、可执行文件路径与命令参数")
-        argv = [a for a in body.argv if a]
-        if not argv:
-            raise ValueError("命令参数不能为空")
-        if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
-            raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
-        if static_tokens_denied(argv):
-            raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
+        argv = _validate_custom_cli(body.bin_path, body.argv)
         row.name, row.custom_bin, row.custom_argv = body.name, body.bin_path, argv
         row.test_ok = row.test_items = row.test_at = None
         row.last_error = None
@@ -562,13 +580,7 @@ def test_custom_body(body) -> dict:
     表单当前值直接跑——校验三闸与 create_custom 同源（argv 非空 / 禁 {arg_*} /
     deny-list），422 与保存口径一致（能保存的命令必能测试，能测试的未必过保存
     闸——name/bin_path 长度仍由 schema 层拦）。"""
-    argv = [a for a in body.argv if a]
-    if not argv:
-        raise ValueError("命令参数不能为空")
-    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
-        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
-    if static_tokens_denied(argv):
-        raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
+    argv = _validate_custom_cli(body.bin_path, body.argv)
     return _run_custom_test(body.bin_path, argv)
 
 
@@ -588,13 +600,7 @@ def create_custom(db: Session, body) -> CliTool:
     """窄口自定义只读命令（ValueError → 路由 422）：argv 全静态 token，占位仅
     {since}/{until}；保存闸 = deny-list 特征词逐项全查（自定义行无用户值，全查
     不误杀）+ 禁 {arg_*} 占位。执行时 static_tokens_denied 二次过闸（纵深防御）。"""
-    argv = [a for a in body.argv if a]
-    if not argv:
-        raise ValueError("命令参数不能为空")
-    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
-        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
-    if static_tokens_denied(argv):
-        raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
+    argv = _validate_custom_cli(body.bin_path, body.argv)
     adapter_id = f"custom:{uuid.uuid4()}"
     row = CliTool(
         adapter_id=adapter_id, name=body.name,

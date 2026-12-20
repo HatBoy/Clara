@@ -552,9 +552,6 @@ def test_cli_custom_blocks_write_verbs_and_invalid_placeholders(client):
         assert r_test.status_code == 422, f"期望直测拦截 {bad_argv}，实际 {r_test.status_code}"
 
 
-@pytest.mark.skip(
-    reason="发现潜在安全校验缺口：POST /api/cli/tools/custom 与 /custom/test 仅基于写操作动词 deny-list 拦截，未拦截 '; rm' / '&&' / '|' / '>' 等 shell 元字符或非白名单解释器二进制"
-)
 def test_cli_custom_blocks_shell_injection_tokens(client):
     """提交含 shell 管道/重定向/串联符的参数至自定义只读命令应被拒绝（422）。"""
     for bad_argv in (
@@ -568,6 +565,21 @@ def test_cli_custom_blocks_shell_injection_tokens(client):
             json={"name": "注入测试", "bin_path": "echo", "argv": bad_argv},
         )
         assert resp.status_code == 422, f"未拦截危险参数 {bad_argv}: {resp.status_code}"
+        resp_test = client.post(
+            "/api/cli/tools/custom/test",
+            json={"name": "注入测试", "bin_path": "echo", "argv": bad_argv},
+        )
+        assert resp_test.status_code == 422, f"直测未拦截危险参数 {bad_argv}: {resp_test.status_code}"
+
+
+def test_cli_custom_blocks_shell_interpreter_bin(client):
+    """自定义只读命令拒绝直接调用 shell 解释器（cmd/powershell/pwsh/bash/sh）。"""
+    for bad_bin in ("cmd.exe", "powershell.exe", "pwsh", "/bin/bash", "sh"):
+        resp = client.post(
+            "/api/cli/tools/custom",
+            json={"name": "解释器测试", "bin_path": bad_bin, "argv": ["-c", "echo ok"]},
+        )
+        assert resp.status_code == 422, f"未拦截 shell 解释器 {bad_bin}: {resp.status_code}"
 
 
 def test_cli_run_timeout_truncation_and_stderr_cap():
