@@ -9,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
@@ -109,7 +108,6 @@ def test_estimate_hint_and_auto_schedule_endpoints(client: TestClient):
     assert dup_sched.status_code == 409
 
 
-@pytest.mark.skip(reason="Bug: purge_expired_soft_deletes 先删 tasks 后删 subtasks，外键开启下报 IntegrityError")
 def test_purge_expired_soft_deletes_respects_ttl_and_protections():
     """purge_expired_soft_deletes 仅清理超 TTL 的未排期草稿，保留排期取消/重复系列/墓碑。"""
     old_ts = datetime.now() - timedelta(days=SOFT_DELETE_TTL_DAYS + 2)
@@ -301,7 +299,6 @@ def test_search_multidimensional_hits_via_api_and_service(client: TestClient):
     assert len(series_hits) > 1
 
 
-@pytest.mark.skip(reason="Bug: services/search.py 查询 Project 未过滤 is_deleted=False，软删墓碑泄露进搜索结果")
 def test_search_excludes_soft_deleted_projects(client: TestClient):
     """已软删的项目不应出现在统一搜索结果 projects 列表中。"""
     proj = client.post("/api/projects", json={"name": "旧项目ABC", "color": "#ef4444"}).json()
@@ -366,7 +363,6 @@ def test_overlong_input_rejected_and_search_handles_special_chars(client: TestCl
     assert len(client.get("/api/search", params={"q": "🚀"}).json()["tasks"]) == 1
 
 
-@pytest.mark.skip(reason="Bug: services/export.py CSV 导出未对 =/+/-/@ 开头单元格做公式注入转义")
 def test_csv_export_escapes_formula_injection(client: TestClient, tmp_path: Path):
     """CSV 导出应对以 =/+/-/@ 开头的单元格做公式注入防护（前缀单引号转义）。"""
     assert client.post(
@@ -394,7 +390,6 @@ def test_concurrent_undo_consumes_entry_once(client: TestClient):
     assert undo_statuses == [200, 409], f"unexpected concurrent undo statuses: {undo_statuses}"
 
 
-@pytest.mark.skip(reason="Bug: services/tasks.py delete_task 非原子先查后删，并发 DELETE 均返回 204 且重复入撤销栈")
 def test_concurrent_delete_idempotency(client: TestClient, tmp_path: Path):
     """并发重复 DELETE 同一任务（独立文件 SQLite 连接，排除 StaticPool 单连接误报）。"""
     db_file = tmp_path / "concurrent.db"
@@ -434,7 +429,6 @@ def test_concurrent_delete_idempotency(client: TestClient, tmp_path: Path):
         file_engine.dispose()
 
 
-@pytest.mark.skip(reason="Bug: services/export.py 与 routers/export.py 未捕获 OSError/PermissionError，不可写目标抛 500")
 def test_export_rejects_unwritable_directory_with_structured_error(
     client: TestClient, tmp_path: Path
 ):

@@ -30,12 +30,24 @@ _PRIORITY_LABEL = {1: "高", 2: "中", 3: "低"}
 _ICS_PRIORITY = {1: 1, 2: 5, 3: 9}
 
 
+_CSV_FORMULA_PREFIXES = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _csv_safe(value: str) -> str:
+    """防表格软件公式注入：以危险前缀开头的文本前补单引号转义。"""
+    if value and value.startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + value
+    return value
+
+
 def _check_path(path: str, suffix: str) -> Path:
     p = Path(path)
     if not p.is_absolute():
         raise ValueError("导出路径须为绝对路径")
     if p.suffix.lower() != suffix:
         raise ValueError(f"导出文件须以 {suffix} 结尾")
+    if p.exists() and p.is_dir():
+        raise ValueError(f"目标路径是目录，无法写入：{p}")
     if not p.parent.is_dir():
         raise ValueError(f"目标目录不存在：{p.parent}")
     return p
@@ -63,8 +75,8 @@ def export_tasks_csv(db: Session, path: str) -> dict:
         )
         writer.writerow([
             t.id,
-            t.title,
-            projects.get(t.project_id, "") if t.project_id else "",
+            _csv_safe(t.title),
+            _csv_safe(projects.get(t.project_id, "") if t.project_id else ""),
             _PRIORITY_LABEL.get(t.priority, "中"),
             _fmt_dt(t.start_time),
             _fmt_dt(t.end_time),
@@ -72,14 +84,20 @@ def export_tasks_csv(db: Session, path: str) -> dict:
             "是" if t.all_day else "否",
             t.recurrence_rule or "",
             _fmt_dt(t.done_at),
-            t.notes or "",
-            subtasks,
+            _csv_safe(t.notes or ""),
+            _csv_safe(subtasks),
             _fmt_dt(t.created_at),
         ])
-    data = "﻿" + buf.getvalue()
+    data = "\ufeff" + buf.getvalue()
     # newline=""：csv 自带 \r\n，避免 Windows 文本层再翻译成 \r\r\n
-    with out.open("w", encoding="utf-8", newline="") as fh:
-        fh.write(data)
+    existed_before = out.exists()
+    try:
+        with out.open("w", encoding="utf-8", newline="") as fh:
+            fh.write(data)
+    except OSError as exc:
+        if not existed_before and out.is_file():
+            out.unlink(missing_ok=True)
+        raise ValueError(f"导出失败（无法写入文件）：{exc}") from exc
     logger.info("任务导出 CSV → %s（%d 条）", out, len(tasks))
     return {"ok": True, "path": str(out), "count": len(tasks),
             "size_bytes": len(data.encode("utf-8"))}
@@ -137,7 +155,13 @@ def export_tasks_ics(db: Session, path: str) -> dict:
         cal.add_component(ev)
         exported += 1
     payload = cal.to_ical()
-    out.write_bytes(payload)
+    existed_before = out.exists()
+    try:
+        out.write_bytes(payload)
+    except OSError as exc:
+        if not existed_before and out.is_file():
+            out.unlink(missing_ok=True)
+        raise ValueError(f"导出失败（无法写入文件）：{exc}") from exc
     logger.info("任务导出 ICS → %s（%d 条）", out, exported)
     return {"ok": True, "path": str(out), "count": exported,
             "size_bytes": len(payload)}

@@ -243,7 +243,12 @@ def search_all(db: Session, q: str, *, include_done: bool = False) -> SearchOut:
         [
             SearchProjectOut(id=p.id, name=p.name)
             for p in db.scalars(
-                select(Project).where(Project.name.like(pat, escape="\\")).limit(PROJECT_LIMIT)
+                select(Project)
+                .where(
+                    Project.is_deleted.is_(False),
+                    Project.name.like(pat, escape="\\"),
+                )
+                .limit(PROJECT_LIMIT)
             )
         ]
         if kw

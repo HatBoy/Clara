@@ -1004,21 +1004,35 @@ def delete_task(db: Session, task_id: str, *, mode: str = "auto", date: str | No
         db.execute(sa_delete(Reminder).where(Reminder.task_id.in_(ids)))
         db.execute(sa_delete(Subtask).where(Subtask.task_id.in_(ids)))  # 清单随行清（批 C）
         db.execute(sa_delete(Task).where(Task.parent_id == task.id))  # 墓碑随主行清
-        db.delete(task)
+        res = db.execute(
+            sa_delete(Task).where(Task.id == task.id, Task.is_deleted.is_(False))
+        )
+        if (res.rowcount or 0) == 0:
+            db.rollback()
+            undo.abort(del_entry)
+            return False
         db.commit()
         logger.info("物理删除任务（闪建闪删）：id=%s「%s」", task_id, task.title)
         undo.finish(del_entry)
         return True
     # 场景 2（草稿流产，TTL 后清理）与场景 3/6（永久软删）同为软删——是否会被
     # purge 清理由行状态（非重复且从未排期）决定，无需在此分叉
-    task.is_deleted = True
-    task.deleted_at = datetime.now()
+    now = datetime.now()
+    res = db.execute(
+        sa_update(Task)
+        .where(Task.id == task.id, Task.is_deleted.is_(False))
+        .values(is_deleted=True, deleted_at=now)
+    )
+    if (res.rowcount or 0) == 0:
+        db.rollback()
+        undo.abort(del_entry)
+        return False
     # 子行随主行连带软删（与闪删分支的物理清子行对齐）：活体例外行是独立已排期
     # 任务，主系列"删除所有"后若不动它会永久留在日历成孤儿；墓碑本就 is_deleted=True，
     # 仅补 deleted_at 无语义变化。purge 的 parent_id IS NULL 条件保证这批子行永不误清。
     db.execute(
         sa_update(Task).where(Task.parent_id == task.id),
-        {"is_deleted": True, "deleted_at": datetime.now()},
+        {"is_deleted": True, "deleted_at": now},
     )
     db.commit()
     logger.info("软删任务：id=%s「%s」", task_id, task.title)
@@ -1346,23 +1360,31 @@ def purge_expired_soft_deletes(db: Session) -> int:
     """物理清理场景 2（草稿流产）过期软删行：软删超 TTL 且非墓碑、非重复系列、
     从未排期——其余软删行是 AI 学习资产永久保留。返回清理条数。"""
     cutoff = datetime.now() - timedelta(days=SOFT_DELETE_TTL_DAYS)
-    result = db.execute(
-        sa_delete(Task).where(
-            Task.is_deleted.is_(True),
-            Task.parent_id.is_(None),  # 墓碑行永生
-            Task.recurrence_rule.is_(None),  # 重复系列永久软删
-            Task.ever_scheduled.is_(False),  # 排期取消永久软删
-            Task.replaced_by_split_at.is_(None),  # 被拆解替换的原任务保留溯源，不按草稿 TTL 物理抹除
-            Task.deleted_at < cutoff,
+    expired_ids = list(
+        db.scalars(
+            select(Task.id).where(
+                Task.is_deleted.is_(True),
+                Task.parent_id.is_(None),  # 墓碑行永生
+                Task.recurrence_rule.is_(None),  # 重复系列永久软删
+                Task.ever_scheduled.is_(False),  # 排期取消永久软删
+                Task.replaced_by_split_at.is_(None),  # 被拆解替换的原任务保留溯源，不按草稿 TTL 物理抹除
+                Task.deleted_at < cutoff,
+            )
         )
     )
+    n = 0
+    if expired_ids:
+        # 生产库 PRAGMA foreign_keys=ON：先清引用子行再删主行，防 IntegrityError
+        db.execute(sa_delete(Reminder).where(Reminder.task_id.in_(expired_ids)))
+        db.execute(sa_delete(Subtask).where(Subtask.task_id.in_(expired_ids)))
+        result = db.execute(sa_delete(Task).where(Task.id.in_(expired_ids)))
+        n = result.rowcount or 0
     # 孤儿子任务清理（批 C）：父行已物理删的清单行一并清（软删父任务的子任务
     # 不可见但父行仍在，不受影响）——task_id NOT IN tasks 一条 SQL 幂等
     db.execute(
         sa_delete(Subtask).where(Subtask.task_id.not_in(select(Task.id)))
     )
     db.commit()
-    n = result.rowcount or 0
     if n:
         logger.info("清理过期软删任务（草稿流产超 %d 天）：%d 条", SOFT_DELETE_TTL_DAYS, n)
     return n
