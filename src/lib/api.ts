@@ -25,8 +25,8 @@ export async function initApiBase(): Promise<void> {
 // 打包版 PyInstaller 边车需数秒就绪，期间所有 fetch 连接拒绝（fetch 网络层抛
 // TypeError）——此前各设置面板一次失败即渲染「加载失败」错误终态、App 启动
 // 四请求静默留空。底座统一自动等待后端：仅网络层失败重试（间隔 1.2s 上限 60s
-// 覆盖最慢打包启动）；HTTP 4xx/5xx 业务错误与 AbortError 不重试（真实故障
-// 立刻上抛）。本地回环无真网络故障，重试无害。
+// 覆盖最慢打包启动）；HTTP 4xx/5xx 业务错误与 AbortError / TimeoutError 不重试
+// （真实故障立刻上抛）。本地回环无真网络故障，重试无害。
 async function withStartupRetry<T>(fn: () => Promise<T>): Promise<T> {
   const deadline = Date.now() + 60_000;
   for (;;) {
@@ -91,7 +91,19 @@ export async function getJson<T>(
     if (externalSignal.aborted) controller.abort();
     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
-  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  // 超时带 reason 中止（2026-12-21 BUG-1）：fetch 以 signal.reason 拒绝，调用方按
+  // name 区分「超时 → 报错可重试」与「用户取消 → 静默」（lib/sse.ts 同款先例）；
+  // 外部 signal 取消仍是无 reason 的 abort() = 裸 AbortError
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(
+          () =>
+            controller.abort(
+              new DOMException(`GET ${path} 超时（${timeoutMs / 1000}s）`, "TimeoutError"),
+            ),
+          timeoutMs,
+        )
+      : undefined;
   let res: Response;
   try {
     res = await withStartupRetry(() =>
@@ -715,7 +727,17 @@ export async function request<T>(
     if (externalSignal.aborted) controller.abort();
     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
-  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
+  // 超时 TimeoutError 与取消 AbortError 分流，同 getJson
+  const timer =
+    timeoutMs > 0
+      ? setTimeout(
+          () =>
+            controller.abort(
+              new DOMException(`${method} ${path} 超时（${timeoutMs / 1000}s）`, "TimeoutError"),
+            ),
+          timeoutMs,
+        )
+      : undefined;
   let res: Response;
   try {
     res = await withStartupRetry(() =>

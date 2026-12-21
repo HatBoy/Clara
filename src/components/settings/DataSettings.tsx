@@ -527,7 +527,7 @@ function CliConnectModal({
       setProbe(await probeCliTool(tool.adapter_id));
     } catch (e) {
       setError(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "检测超时：CLI 未在限定时间内响应，请稍后重试"
           : "检测失败：后端服务不可用",
       );
@@ -575,7 +575,7 @@ function CliConnectModal({
       }
     } catch (e) {
       setError(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "发起授权超时：CLI 未响应，请稍后重试"
           : "发起授权失败：后端服务不可用",
       );
@@ -804,7 +804,7 @@ function CustomCliForm({
         text:
           status === 422
             ? "测试被拒：命令含写操作特征词，或参数超过 8 项 / 单项超过 100 字符"
-            : (e as Error).name === "AbortError"
+            : (e as Error).name === "TimeoutError"
               ? "测试超时：命令未在限定时间内返回，请稍后重试"
               : "测试失败：后端服务不可用",
       });
@@ -970,7 +970,7 @@ function DataSettings() {
     } catch (e) {
       const err = e as Error & { detail?: string; name?: string };
       setIcsError(
-        err.name === "AbortError"
+        err.name === "TimeoutError"
           ? "导入超时：文件过大或后端繁忙，请稍后再试"
           : (err.detail ?? "导入失败：文件无法解析（或后端服务未运行）"),
       );
@@ -1213,7 +1213,7 @@ function DataSettings() {
       if (r.key_ok) flashKeyOk("save");
     } catch (e) {
       setKeyError(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "验证超时：网络不佳或 Composio 云端无响应，请稍后重试"
           : "Key 保存失败：请确认后端服务正在运行",
       );
@@ -1233,7 +1233,7 @@ function DataSettings() {
       if (r.key_ok) flashKeyOk("verify");
     } catch (e) {
       setKeyError(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "验证超时：网络不佳或 Composio 云端无响应，请稍后重试"
           : "验证请求失败：请确认后端服务正在运行",
       );
@@ -1307,7 +1307,7 @@ function DataSettings() {
       // 缺席合并成一句笼统话（2026-11-05 网络排障定案）
       const msg =
         (e as { detail?: string }).detail ??
-        ((e as Error).name === "AbortError"
+        ((e as Error).name === "TimeoutError"
           ? "测试超时：云端未在限定时间内响应，请稍后重试"
           : "测试失败：后端服务不可用或无法连接 Composio 云端");
       setConnTests((prev) => ({
@@ -1410,7 +1410,7 @@ function DataSettings() {
         );
         rememberTestError(row.id, r.ok ? null : r.error);
       } catch (e) {
-        if ((e as Error).name === "AbortError") {
+        if ((e as Error).name === "TimeoutError") {
           setActionError(
             "自动测试超时：服务未在限定时间内完成握手，请稍后重试",
           );
@@ -1446,7 +1446,7 @@ function DataSettings() {
       );
       rememberTestError(id, r.ok ? null : r.error);
     } catch (e) {
-      if ((e as Error).name === "AbortError") {
+      if ((e as Error).name === "TimeoutError") {
         setActionError("测试超时：服务未在限定时间内完成握手，请稍后重试");
       }
       /* 其余（后端缺席）：徽标不动 */
@@ -1517,7 +1517,7 @@ function DataSettings() {
       }
     } catch (e) {
       const msg =
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "测试超时：CLI 未在限定时间内响应，请稍后重试"
           : "请求失败：后端服务不可用";
       rememberTestError(t.adapter_id, msg);
@@ -1575,7 +1575,7 @@ function DataSettings() {
       );
     } catch (e) {
       const msg =
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "测试超时：目录文件过多或后端繁忙，请稍后重试"
           : "请求失败：后端服务不可用";
       rememberTestError(LOCAL_FOLDER_KEY, msg);
@@ -1681,7 +1681,7 @@ function DataSettings() {
     } catch (e) {
       setFolderTestOk(false);
       setFolderTestResult(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "测试超时：目录文件过多或后端繁忙，请稍后重试"
           : "请求失败：后端服务不可用",
       );

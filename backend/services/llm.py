@@ -347,6 +347,7 @@ def init_llm(
     max_tokens: int | None = None,
     json_mode: bool = False,
     role: str = "main",  # main=激活模型 / aux=轻量助手槽（未配置回落 main，批 9）
+    retry: bool = True,  # False = 单次尝试（两层重试全关，见参数策略）
 ) -> ClaraChatModel:
     """读激活 ModelProvider 构造聊天模型实例（LangChain BaseChatModel）。
 
@@ -365,9 +366,14 @@ def init_llm(
       钉固定值可能在低上限模型上 400，比偶尔输出偏长更糟
     - timeout 按 max_tokens 自动分档（2026-10-26 增）：≤200 的小调用 45s，其余
       120s（_timeout_for 单点），不暴露
+    - retry（2026-12-21 增）：默认开——SDK 层 num_retries=2 与引擎 tenacity 层
+      max_retries=1 两层重试都留给后台工作流（无客户端截止，瞬态错误多试划算）。
+      有客户端截止的页面级同步调用传 False：单次 120s 与前端 130s 对齐，客户端
+      放弃后服务端不再重试烧 token（统计洞察/报告先例，verify-bugs BUG-1）。
+      超时重试本就鲜有意义——同参数再打一次大概率同样超时
     """
     global _init_cache
-    key = (role, temperature, max_tokens, json_mode)
+    key = (role, temperature, max_tokens, json_mode, retry)
     now = time.perf_counter()
     if (_init_cache is not None and _init_cache[1] == key
             and now - _init_cache[0] < _INIT_CACHE_TTL_S):
@@ -396,15 +402,18 @@ def init_llm(
         max_tokens=eff_max,
         request_timeout=_timeout_for(max_tokens),
         context_length=model.context_length,
+        # 引擎自带 tenacity 层（litellm.Timeout/APIError/连接错误/限频各重试一次），
+        # 单次尝试时一并归零——只关 SDK 层的话超时仍会被这里再打一次
+        max_retries=1 if retry else 0,
         model_kwargs={
             "drop_params": True,  # provider 不支持的可选参数静默丢弃（如 zai/GLM 无 reasoning_effort）
             # 瞬态网络错误重试（2026-11-17 真机批：deepseek SSL EOF 中断洞察
             # 生成——litellm 默认零重试，ChatLiteLLM 的 tenacity 层只认
             # Timeout/APIError/连接错误/限频，不含 InternalServerError，SSL 中断
-            # 被包装成 InternalServerError 直接穿透）。num_retries 走 litellm
-            # 官方重试（Timeout/连接错误/429/5xx，指数退避）；四个生成路径
-            # （同步/异步 × 整段/流式）单点全覆盖
-            "num_retries": 2,
+            # 被包装成 InternalServerError 直接穿透）。num_retries 经 litellm 转交
+            # OpenAI 客户端 max_retries（Timeout/连接错误/429/5xx，指数退避）；四个
+            # 生成路径（同步/异步 × 整段/流式）单点全覆盖。单次尝试归零（见 retry）
+            "num_retries": 2 if retry else 0,
             **thinking,
             **({"response_format": {"type": "json_object"}} if json_mode else {}),
         },
@@ -498,18 +507,21 @@ def call_llm(
     *,
     json_mode: bool = False,
     max_tokens: int | None = None,
+    retry: bool = True,
 ) -> str:
-    """调激活模型补全一段对话，返回 content 文本（§3.1 冻结签名不变）。
+    """调激活模型补全一段对话，返回 content 文本（§3.1 签名；2026-12-21 增
+    仅关键字可选项 retry，既有调用方与替身零影响）。
 
     messages 形如 [{"role": "system", "content": ...}, {"role": "user", ...}]；
     json_mode=True 时要求 JSON 输出（litellm response_format）；异常向上抛
     （NoActiveModelError / ContextOverflowError / litellm 原生异常）。
+    retry=False 为单次尝试（有客户端截止的页面级调用用，语义见 init_llm）。
     实现为 init_llm 薄壳：dict 消息经基类 coercion 转 LangChain 消息，行为与
     直接调 init_llm().invoke(...) 完全一致（单一调用路径，不漂移）。
     """
     tag = _log_enter(messages, json_mode=json_mode, max_tokens=max_tokens)
     t0 = time.perf_counter()
-    client = init_llm(json_mode=json_mode, max_tokens=max_tokens)
+    client = init_llm(json_mode=json_mode, max_tokens=max_tokens, retry=retry)
     msg = client.invoke(messages)
     out = msg.content or ""
     _record_usage(client, msg, "main", tag, t0)
@@ -520,7 +532,7 @@ def call_llm(
         retry_max = max(max_tokens or 0, _EMPTY_RETRY_MAX_TOKENS)
         logger.info("[llm] 空正文，按更大预算重试一次（max=%d）", retry_max)
         retry_t0 = time.perf_counter()
-        client2 = init_llm(json_mode=json_mode, max_tokens=retry_max)
+        client2 = init_llm(json_mode=json_mode, max_tokens=retry_max, retry=retry)
         msg2 = client2.invoke(messages)
         out = msg2.content or ""
         _record_usage(client2, msg2, "main", tag, retry_t0)

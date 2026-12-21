@@ -1193,7 +1193,9 @@ def _period_lock(period: str, lo: datetime) -> threading.Lock:
         return lock
 
 
-def generate_report(db: Session, period: str, *, now: datetime | None = None) -> StatsReport:
+def generate_report(
+    db: Session, period: str, *, now: datetime | None = None, retry: bool = True,
+) -> StatsReport:
     """生成周/月报并落库：周期聚合 → 复盘上下文（画像/纵向/上期结论/偏差聚类）
     → call_llm 总结 → Markdown + 结构化建议落库返回。手动（POST /api/stats/
     reports）与周日晚自动两入口共用。
@@ -1201,14 +1203,20 @@ def generate_report(db: Session, period: str, *, now: datetime | None = None) ->
     同周期 (period_type, period_start) 通过进程内互斥锁串行化并原地更新已有记录，
     防止并发请求或重复生成堆出多条同周期报告。
 
+    retry=False 为单次尝试：手动端点是前端 130s 截止的同步请求，服务端重试到
+    360s 只会客户端先放弃（2026-12-21 verify-bugs BUG-1）；周日晚自动生成无
+    客户端截止，保持默认重试。
+
     月报注入成长指标（月度对比）；周报注入周际对比（growth 同构）。LLM 输出
     文末的结构化建议块被解析剥离，存 payload.advice_items 供下期对照追踪。"""
     lo, hi = period_range(period, now)
     with _period_lock(period, lo):
-        return _generate_report_locked(db, period, lo, hi)
+        return _generate_report_locked(db, period, lo, hi, retry=retry)
 
 
-def _generate_report_locked(db: Session, period: str, lo: datetime, hi: datetime) -> StatsReport:
+def _generate_report_locked(
+    db: Session, period: str, lo: datetime, hi: datetime, *, retry: bool = True,
+) -> StatsReport:
     label = "本周报" if period == "week" else "本月报"
     summary = stats_summary(db, lo=lo, hi=hi)
     ctx = build_review_context(db, summary, days=(hi - lo).days, period=period)
@@ -1253,7 +1261,7 @@ def _generate_report_locked(db: Session, period: str, lo: datetime, hi: datetime
         content = call_llm([{"role": "user", "content": instruction.format(
             label=label, profile=profile, review=review,
             data=json.dumps(llm_data, ensure_ascii=False, default=str),
-        )}])
+        )}], retry=retry)
         content, structured = _parse_structured_tail(content)
     except Exception as e:  # NoActiveModelError / ContextOverflowError / 网络层
         logger.warning("AI 报告生成失败，回落纯数据模板：%s", e)
@@ -1343,6 +1351,9 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
     extra_intro = "、用户画像与上期结论" if extra_parts else ""
 
     try:
+        # 单次尝试：页面级同步请求，前端 130s 截止对齐服务端 120s 单次超时；
+        # 开重试时慢模型下服务端最坏 3×120s，客户端放弃后仍烧 token 且超时被
+        # 前端吞成「暂无小结」（2026-12-21 verify-bugs BUG-1）
         raw = call_llm([{"role": "user", "content": _INSIGHT_INSTRUCTION.format(
             data=json.dumps({
                 "overview": summary["overview"],
@@ -1360,7 +1371,7 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
             habits=habits_text or "暂无习惯数据",
             extra_intro=extra_intro,
             extra=extra,
-        )}])
+        )}], retry=False)
         # 结构化尾部（fact_candidates）剥离后缓存正文；事实沉淀失败不连坐
         insight, structured = _parse_structured_tail(raw)
         _persist_fact_candidates(db, structured.get("fact_candidates") or [])

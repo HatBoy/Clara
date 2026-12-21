@@ -4,7 +4,9 @@ import {
   epochDayOf,
   errDetail,
   formatRelativeDay,
+  getJson,
   priorityToNum,
+  request,
   toFrontendProject,
   toFrontendTask,
   toNaiveLocalISO,
@@ -125,5 +127,70 @@ describe("api pure helpers", () => {
     expect(scheduled.checklist).toEqual([{ id: "s1", title: "子项", done: false }]);
     expect(scheduled.sourceKey).toBe("minutes:m1");
     expect(scheduled.rescheduleCount).toBe(3);
+  });
+});
+
+// —— 请求底座：超时与用户取消必须可区分（2026-12-21 BUG-1）——————————————
+// 此前两者都是裸 AbortError，调用方把超时当「取消」静默 return，统计洞察卡
+// 超时后落到「暂无小结」空态。fetch 替身按平台契约模拟：signal 中止即以
+// signal.reason 拒绝（lib/sse.ts 的超时 reason 同样依赖该契约）。
+describe("api request base: timeout vs cancel", () => {
+  function stubPendingFetch() {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) =>
+        new Promise<Response>((_, reject) => {
+          init.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        }),
+      ),
+    );
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  /** 拨表到超时并取回拒绝值（handler 先于拨表挂上，避免未处理拒绝告警；
+   *  没超时反而 resolve 时明确失败） */
+  async function rejectAfter(ms: number, p: Promise<unknown>) {
+    const caught = p.then(
+      () => {
+        throw new Error("应当超时拒绝，却 resolve 了");
+      },
+      (e: unknown) => e as { name: string; message: string },
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return caught;
+  }
+
+  it("getJson 超时抛 TimeoutError（非 AbortError），文案带路径与秒数", async () => {
+    vi.useFakeTimers();
+    stubPendingFetch();
+    const err = await rejectAfter(130_000, getJson("/api/stats/insight?days=30", 130_000));
+    expect(err).toBeInstanceOf(DOMException);
+    expect(err.name).toBe("TimeoutError");
+    expect(err.message).toContain("超时");
+    expect(err.message).toContain("/api/stats/insight?days=30");
+  });
+
+  it("getJson 外部 signal 取消仍是 AbortError", async () => {
+    stubPendingFetch();
+    const ac = new AbortController();
+    const p = getJson("/api/projects", 0, ac.signal).catch((e: unknown) => e);
+    ac.abort();
+    const err = (await p) as { name: string };
+    expect(err.name).toBe("AbortError");
+  });
+
+  it("request 超时抛 TimeoutError（非 AbortError）", async () => {
+    vi.useFakeTimers();
+    stubPendingFetch();
+    const err = await rejectAfter(
+      130_000,
+      request("POST", "/api/stats/reports", { period: "week" }, 130_000),
+    );
+    expect(err.name).toBe("TimeoutError");
+    expect(err.message).toContain("POST /api/stats/reports");
   });
 });

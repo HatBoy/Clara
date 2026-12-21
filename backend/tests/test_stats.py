@@ -193,6 +193,39 @@ def test_generate_report_with_llm_and_fallback(client: TestClient, seeded_db, mo
     assert reports[0]["created_at"] >= reports[1]["created_at"]
 
 
+def test_generate_report_requests_single_llm_attempt(client: TestClient, seeded_db, monkeypatch):
+    """报告生成与洞察同属页面级同步调用（前端 130s 截止）：向 call_llm 要单次
+    尝试（retry=False），服务端最坏 120s 内回落模板返回而非客户端先超时
+    （2026-12-21 BUG-1；单次语义本体在 test_llm 验证）。"""
+    seen: dict = {}
+
+    def fake_llm(messages, **kw):
+        seen.update(kw)
+        return "【总评】稳。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+    res = client.post("/api/stats/reports", json={"period": "week"})
+    assert res.status_code == 200
+    assert seen.get("retry") is False
+
+
+def test_weekly_auto_report_keeps_llm_retry(fresh_db, monkeypatch):
+    """周日晚自动生成（workflows._run_weekly_report 直调 service）没有客户端截止，
+    瞬态错误仍走两层重试——单次尝试只属于手动端点那条 130s 请求。"""
+    from conftest import TestingSessionLocal
+
+    seen: dict = {}
+
+    def fake_llm(messages, **kw):
+        seen.update(kw)
+        return "【总评】稳。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+    with TestingSessionLocal() as db:
+        stats_svc.generate_report(db, "week")
+    assert seen.get("retry") is True
+
+
 def test_generate_report_injects_previous_review(client: TestClient, seeded_db, monkeypatch):
     """上期结论注入：首期零注入；有上期时【总评】+「## 建议」节注入且在统计数据段
     之前；建议节截到下一个 ##（越界节不进）；周/月跨型不串。"""
@@ -695,6 +728,27 @@ def test_insight_llm_cached_and_fallback(fresh_db, monkeypatch):
         fallback = stats_svc.generate_insight(db, days=7)
     assert fallback.startswith("【总评】")
     assert 7 not in stats_svc._INSIGHT_CACHE
+
+
+def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
+    """洞察是页面级同步调用（前端 130s 截止）：向 call_llm 要单次尝试（retry=False）
+    ——服务端最坏 120s 与前端对齐，客户端断开后不再重试烧 token；超时走既有
+    规则文案降级且不缓存（2026-12-21 BUG-1；单次语义本体在 test_llm 验证）。"""
+    from conftest import TestingSessionLocal
+
+    _seed_activity()  # 非零数据绕过零数据早退
+    stats_svc._INSIGHT_CACHE.clear()
+    seen: dict = {}
+
+    def fake_llm(messages, **kw):
+        seen.update(kw)
+        return "【总评】稳。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+    with TestingSessionLocal() as db:
+        stats_svc.generate_insight(db, days=7)
+    stats_svc._INSIGHT_CACHE.clear()
+    assert seen.get("retry") is False
 
 
 # —— 统计问答独立通道（POST /api/stats/ask，SSE 流式） ————————————————————

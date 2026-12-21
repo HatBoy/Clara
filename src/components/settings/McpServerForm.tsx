@@ -321,7 +321,7 @@ export function McpServerForm({
     } catch (e) {
       setTestOk(false);
       setTestResult(
-        (e as Error).name === "AbortError"
+        (e as Error).name === "TimeoutError"
           ? "测试超时，请稍后重试"
           : "请求失败：后端服务不可用",
       );

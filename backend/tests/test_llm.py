@@ -234,6 +234,37 @@ def test_init_llm_maps_provider_row(monkeypatch):
     assert "reasoning_effort" not in m.model_kwargs
 
 
+def test_call_llm_retry_false_single_attempt_on_timeout(monkeypatch):
+    # 页面级有客户端截止的调用（统计洞察/报告：前端 130s 对齐服务端 120s 单次）
+    # retry=False 关掉两层重试：引擎 tenacity 层 max_retries=0（provider 抛 Timeout
+    # 不再打第二次）+ SDK 层 num_retries=0（否则 OpenAI 客户端自行重试到 3×120s，
+    # 客户端早放弃服务端仍烧 token——2026-12-21 BUG-1）；异常照旧上抛由调用方降级
+    _use_test_db(monkeypatch)
+    _activate()
+    calls: list[dict] = []
+
+    def timeout(**kwargs):
+        calls.append(kwargs)
+        raise llm.litellm.Timeout("timed out", "openai", "deepseek/deepseek-chat")
+
+    monkeypatch.setattr(llm.litellm, "completion", timeout)
+    with pytest.raises(llm.litellm.Timeout):
+        llm.call_llm([{"role": "user", "content": "洞察"}], retry=False)
+    assert len(calls) == 1
+    assert calls[0]["num_retries"] == 0
+
+
+def test_init_llm_retry_flag_in_cache_key(monkeypatch):
+    # 5s 微缓存键含 retry：单次尝试实例不得与默认重试实例互相命中
+    _use_test_db(monkeypatch)
+    _activate()
+    single = llm.init_llm(retry=False)
+    default = llm.init_llm()
+    assert single is not default
+    assert single.max_retries == 0 and single.model_kwargs["num_retries"] == 0
+    assert default.max_retries == 1 and default.model_kwargs["num_retries"] == 2
+
+
 def test_init_llm_json_mode_response_format(monkeypatch):
     _use_test_db(monkeypatch)
     _activate()

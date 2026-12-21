@@ -94,8 +94,11 @@ def get_reports(db: Session = Depends(get_db)):
 
 @router.post("/reports", response_model=StatsReportOut)
 def create_report(body: ReportCreate, db: Session = Depends(get_db)):
-    """生成周/月报（聚合 + LLM 总结 + 落库；LLM 不可用回落纯数据模板）。"""
-    return stats_service.generate_report(db, body.period)
+    """生成周/月报（聚合 + LLM 总结 + 落库；LLM 不可用回落纯数据模板）。
+
+    单次尝试（retry=False）：前端 130s 截止的同步请求，服务端最坏 120s 内回落
+    模板返回；周日晚自动生成入口无客户端截止，保持默认重试。"""
+    return stats_service.generate_report(db, body.period, retry=False)
 
 
 @router.post("/reports/{report_id}/export", response_model=ReportExportOut)
@@ -119,6 +122,7 @@ def get_insight(days: int = 30, refresh: int = 0, db: Session = Depends(get_db))
 
     返回 {"insight": Markdown 文本}；服务层带一天 TTL 缓存（低频场景，反复进出
     页面不重复烧 LLM），refresh=1 跳过缓存手动重新生成（仍刷新缓存）。
+    LLM 单次尝试（服务端 120s 超时内回落规则文案），与前端 130s 请求超时对齐。
     """
     if days not in (7, 30, 90):
         raise HTTPException(status_code=422, detail="days 仅支持 7/30/90")
