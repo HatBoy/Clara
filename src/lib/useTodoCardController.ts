@@ -201,6 +201,20 @@ export function shouldCloseExpandedOnKey(ev: {
   return ev.key === "Escape" && !ev.isComposing && ev.editingId === null;
 }
 
+/**
+ * 展开态外点收起判定：
+ * - 当前展开卡内部交互不收起
+ * - 点击另一张卡的编辑展开钮时不抢先在 pointerdown 收起（避免布局上移吞掉 click），
+ *   交由该按钮 click -> toggleExpand -> openCard 原子落盘旧卡并展开新卡
+ */
+export function shouldCloseExpandedOnPointerDown(
+  target: Pick<Element, "closest">,
+): boolean {
+  if (target.closest(".inbox-todo.expanded")) return false;
+  if (target.closest(".inbox-todo-icon[aria-expanded]")) return false;
+  return true;
+}
+
 /** 列表键盘导航解析（ArrowDown/j、ArrowUp/k、Enter、F2、x、s、Delete）。 */
 export function resolveListKeyAction(
   list: Task[],
@@ -443,7 +457,8 @@ export function useTodoCardController({
   useEffect(() => {
     if (expandedId === null) return;
     const onPointerDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest(".inbox-todo.expanded")) return;
+      const target = e.target as Element | null;
+      if (!target || !shouldCloseExpandedOnPointerDown(target)) return;
       closeExpanded(tasks.find((t) => t.id === expandedId));
     };
     const onKeyDown = (e: KeyboardEvent) => {

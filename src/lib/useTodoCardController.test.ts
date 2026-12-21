@@ -11,6 +11,7 @@ import {
   resolveListKeyAction,
   restoreEstimateHint,
   shouldCloseExpandedOnKey,
+  shouldCloseExpandedOnPointerDown,
   type TodoEditDraft,
 } from "./useTodoCardController";
 
@@ -104,6 +105,20 @@ describe("useTodoCardController pure helpers", () => {
     expect(
       shouldCloseExpandedOnKey({ key: "Enter", isComposing: false, editingId: null }),
     ).toBe(false);
+  });
+
+  it("shouldCloseExpandedOnPointerDown skips expanded card and other expand toggles", () => {
+    const makeTarget = (matches: string[]) => ({
+      closest: (selector: string) => (matches.includes(selector) ? ({} as Element) : null),
+    });
+
+    expect(shouldCloseExpandedOnPointerDown(makeTarget([".inbox-todo.expanded"]))).toBe(
+      false,
+    );
+    expect(
+      shouldCloseExpandedOnPointerDown(makeTarget([".inbox-todo-icon[aria-expanded]"])),
+    ).toBe(false);
+    expect(shouldCloseExpandedOnPointerDown(makeTarget([]))).toBe(true);
   });
 
   it("resolveListKeyAction wraps focus and dispatches semantic actions", () => {
