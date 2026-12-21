@@ -95,20 +95,45 @@ async function quickAdd({ page, step, assert, api }) {
   assert(created, `后端未排期列表中找不到「${todoTitle}」`);
   assert(created.duration_mins === 30, `待办耗时应为 30，实际 ${created.duration_mins}`);
 
-  // 带日期的快捷录入落库后画布自动跳到该日（ScheduleCanvas onJumpDate），无需手动翻页
+  // 带日期的快捷录入落库后画布自动跳到该日（ScheduleCanvas dispatchCanvasJump），无需手动翻页；
+  // 且新卡片须完全落在滚动容器视口内——只 setViewedDate 不滚到录入时刻会让 9:00 的卡片留在视口上方
+  //（2026-12-21 BUG-2）。Playwright visible 只要求有盒且未 CSS 隐藏，不要求在滚动视口内，故另立几何谓词
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowLabel = `${tomorrow.getMonth() + 1}月${tomorrow.getDate()}日`;
+  let cardBox = null;
   steps.push(
     await step(
-      `录入日程「${eventTitle} @明天9:00 ~1h」→ 画布自动跳到明天`,
+      `录入日程「${eventTitle} @明天9:00 ~1h」→ 画布自动跳到明天且新卡片在滚动容器视口内`,
       async () => {
         await input.fill(`${eventTitle} @明天9:00 ~1h`);
         await input.press("Enter");
       },
       async () => {
-        await page.locator(".timeline-event.card").filter({ hasText: eventTitle }).first().waitFor({ state: "visible", timeout: 10_000 });
         await page.locator(".schedule-date").filter({ hasText: tomorrowLabel }).first().waitFor({ state: "visible", timeout: 10_000 });
+        // 谓词 = 卡片包围盒完全落在 .schedule-scroll 可视区内（命中时返回几何供取证，不 scrollIntoView）；
+        // 卡片已挂载但恒在视口外 → 超时失败，即 BUG-2 形态
+        const handle = await page.waitForFunction(
+          (title) => {
+            const el = document.querySelector(".schedule-scroll");
+            const card = [...document.querySelectorAll(".timeline-event.card")].find((c) => (c.textContent || "").includes(title));
+            if (!el || !card) return false;
+            const c = card.getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            if (c.top < r.top || c.bottom > r.bottom) return false;
+            return {
+              cardTop: Math.round(c.top),
+              cardBottom: Math.round(c.bottom),
+              containerTop: Math.round(r.top),
+              containerBottom: Math.round(r.bottom),
+              scrollTop: Math.round(el.scrollTop),
+              splitHighlight: card.classList.contains("split-highlight"),
+            };
+          },
+          eventTitle,
+          { timeout: 10_000 },
+        );
+        cardBox = await handle.jsonValue();
       },
       { evidence: "quick-add-event-next-day" },
     ),
@@ -125,7 +150,7 @@ async function quickAdd({ page, step, assert, api }) {
       { evidence: "quick-add-inbox" },
     ),
   );
-  return { steps, sideEffects: { todoId: created.id, eventId: event.id } };
+  return { steps, sideEffects: { todoId: created.id, eventId: event.id, cardBox } };
 }
 
 /** 统一搜索：Ctrl+K 与侧栏两入口、结果分组、Esc 关闭。 */

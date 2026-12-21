@@ -586,16 +586,6 @@ function ScheduleCanvas({
     todayAnchor.getDate(),
   ).getTime();
   const viewedOffset = Math.round((viewedDayStart - todayStart) / 86_400_000);
-  // 快捷录入创建已排期任务后跳转查看该日：日/周/月三视图都从 viewedDate 派生，
-  // 一次设置全适配（原生构造器跨月/跨年自动进位）
-  const jumpToDate = (dateOffset: number) => {
-    const base = new Date(
-      todayAnchor.getFullYear(),
-      todayAnchor.getMonth(),
-      todayAnchor.getDate() + dateOffset,
-    );
-    setViewedDate(base);
-  };
   // 项目筛选渲染源（2026-11-10）：过滤只作用于"画哪些卡"；**计算恒全量**——
   // 负载指示器/负载灯/智能放置（monthDropHour 直读 events）不随筛选变（筛选≠
   // 删除，容量信号须反映真实总负载，否则筛后大片"空闲"误导排期）
@@ -3191,6 +3181,15 @@ function ScheduleCanvas({
           projects={projects}
           onCreateTask={async (draft) => {
             const created = (await onCreateTask(draft)) as Task | undefined;
+            if (draft.dateOffset !== undefined && draft.startHour !== undefined) {
+              // 与搜索跳转 / 拆解采纳 / 破冰块同一条定位链（onCanvasJump）：切日视图、跳到录入日、
+              // 平滑滚到录入时刻并脉冲高亮新卡；全天 startHour=0 → 滚到顶部条区。只 setViewedDate
+              // 会把 9:00 的卡片留在滚动视口上方（2026-12-21 BUG-2）
+              dispatchCanvasJump(
+                scheduleToISO(draft.dateOffset, draft.startHour),
+                { taskId: created?.id },
+              );
+            }
             if (
               created &&
               !draft.allDay &&
@@ -3206,7 +3205,6 @@ function ScheduleCanvas({
             }
             return created;
           }}
-          onJumpDate={jumpToDate}
           hours={{ start: START, end: END }}
         />
         {offscreenGhost && (
