@@ -352,11 +352,11 @@ async function main() {
     await todoCard.hover();
     const editToggle = todoCard.locator("button[aria-label='编辑']").first();
     await editToggle.click();
-    const highPrioBtn = todoCard.locator(".inbox-todo-prio-item[aria-label='高']").first();
+    const highPrioBtn = todoCard.locator(".inbox-todo-prio-item[aria-label='优先级高']").first();
     await highPrioBtn.waitFor({ state: "visible", timeout: 5000 });
     await highPrioBtn.click();
     // 耗时和优先级在收起时自动保存落库
-    await editToggle.click();
+    await todoCard.locator("button[aria-label='收起']").first().click();
     await sleep(500);
     assert((await promptBar.count()) === 0, "忽略后修改优先级不应重弹轻提醒");
 

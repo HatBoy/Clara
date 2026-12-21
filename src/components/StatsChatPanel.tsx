@@ -13,12 +13,17 @@ import {
   appendStatsMessage,
   askStats,
   clearStatsMessages,
-  fetchModels,
   fetchStatsMessages,
   saveStatsFact,
   type StatsAskTurn,
   type StatsFactCandidate,
 } from "../lib/api";
+import {
+  annotateDayDividers,
+  createChatStreamBuffer,
+  findRetryUserContent,
+  type ChatStreamBuffer,
+} from "../lib/chatStreamController";
 import { useStickToBottom } from "../lib/useStickToBottom";
 import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
 import { ChatMarkdown } from "./chat/ChatMarkdown";
@@ -32,19 +37,6 @@ type Message = {
   stopped?: boolean;
   createdAt?: string;
 };
-
-function msgDayKey(iso?: string): string {
-  if (!iso) return "";
-  const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : "";
-}
-
-function formatDayDivider(dayKey: string, todayKey: string, yesterdayKey: string): string {
-  if (dayKey === todayKey) return "今天";
-  if (dayKey === yesterdayKey) return "昨天";
-  const [, mm, dd] = dayKey.split("-");
-  return `${Number(mm)}月${Number(dd)}日`;
-}
 
 const WELCOME = "直接问，或输入 / 查看命令。";
 
@@ -72,8 +64,8 @@ function StatsChatPanel({
   onCollapse,
   days,
   aiEnabled = true,
+  modelReady = true,
   onOpenSettings,
-  refreshKey,
   style,
 }: {
   onCollapse: () => void;
@@ -81,10 +73,10 @@ function StatsChatPanel({
   days: 7 | 30 | 90;
   /** AI 总闸状态（关闭时展示引导卡并禁用输入） */
   aiEnabled?: boolean;
+  /** 模型就绪态（由 App 顶层单源拉取并下传） */
+  modelReady?: boolean;
   /** 跳转设置页（模型接入 / 智能体） */
   onOpenSettings?: (menu: "model" | "agent") => void;
-  /** 设置页变更模型后触发重查激活态 */
-  refreshKey?: number;
   style?: React.CSSProperties;
 }) {
   const [messages, setMessages] = useState<Message[]>([
@@ -95,7 +87,6 @@ function StatsChatPanel({
   ]);
   const [input, setInput] = useState("");
   const [isStreaming, setIsStreaming] = useState(false);
-  const [modelReady, setModelReady] = useState(true);
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [reviewMode, setReviewMode] = useState(false);
   const [pendingFacts, setPendingFacts] = useState<StatsFactCandidate[] | null>(null);
@@ -104,8 +95,7 @@ function StatsChatPanel({
   const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const feedRef = useRef<HTMLDivElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  const stoppedRef = useRef(false);
+  const streamBufRef = useRef<ChatStreamBuffer | null>(null);
 
   // 智能吸底滚动（smooth=false 避免高频流式反复平滑动画误判离底）
   const scrollDep = `${messages.length}:${messages[messages.length - 1]?.content.length ?? 0}:${pendingFacts?.length ?? 0}`;
@@ -115,13 +105,7 @@ function StatsChatPanel({
     false,
   );
 
-  const refreshModelReady = () => {
-    void fetchModels()
-      .then((rows) => setModelReady(rows.some((m) => m.is_active)))
-      .catch(() => {});
-  };
-
-  // 挂载拉取持久化历史与模型激活态；卸载中止在途流与计时器
+  // 挂载拉取持久化历史；卸载中止在途流与计时器
   useEffect(() => {
     let cancelled = false;
     fetchStatsMessages()
@@ -138,17 +122,12 @@ function StatsChatPanel({
       .catch(() => {
         /* 后端未就绪由底座重试兜底；其他失败静默 */
       });
-    refreshModelReady();
     return () => {
       cancelled = true;
-      abortRef.current?.abort();
+      streamBufRef.current?.stop();
       window.clearTimeout(copiedTimerRef.current);
     };
   }, []);
-
-  useEffect(() => {
-    if (refreshKey) refreshModelReady();
-  }, [refreshKey]);
 
   const copyMessage = (idx: number, content: string) => {
     void navigator.clipboard
@@ -178,15 +157,20 @@ function StatsChatPanel({
   const exitReview = () => setReviewMode(false);
 
   const stopStream = () => {
-    if (!isStreaming) return;
-    stoppedRef.current = true;
-    abortRef.current?.abort();
+    const buf = streamBufRef.current;
+    if (!isStreaming || !buf) return;
+    const partial = buf.stop();
+    if (partial) {
+      patchLast({ content: partial, stopped: true });
+    } else {
+      setMessages((prev) => prev.slice(0, -1));
+    }
   };
 
   const runCommand = (name: string) => {
     setInput("");
     if (name === "/clear") {
-      abortRef.current?.abort();
+      streamBufRef.current?.stop();
       setReviewMode(false);
       setPendingFacts(null);
       setFactError(null);
@@ -216,7 +200,6 @@ function StatsChatPanel({
 
   /** 发送核心：错误消息置 error: true 且绝不落库、不进 history */
   const send = async (question: string, mode: "ask" | "review") => {
-    stoppedRef.current = false;
     setIsStreaming(true);
     stickBottomRef.current = true;
     const nowIso = new Date().toISOString();
@@ -230,17 +213,9 @@ function StatsChatPanel({
       { role: "assistant", content: "", createdAt: nowIso },
     ]);
 
-    const controller = new AbortController();
-    abortRef.current = controller;
-    let acc = "";
+    const buf = createChatStreamBuffer((text) => patchLast({ content: text }));
+    streamBufRef.current = buf;
     let hadError = false;
-    let rafId: number | null = null;
-    const cancelFlush = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    };
     try {
       await askStats(
         days,
@@ -248,52 +223,42 @@ function StatsChatPanel({
         history,
         (ev) => {
           if (ev.type === "delta" && ev.text) {
-            acc += ev.text;
-            if (rafId === null) {
-              rafId = requestAnimationFrame(() => {
-                rafId = null;
-                patchLast({ content: acc });
-              });
-            }
+            buf.append(ev.text);
           } else if (ev.type === "reply" && ev.content) {
-            cancelFlush();
-            acc = ev.content;
-            patchLast({ content: acc, error: false });
+            buf.replace(ev.content);
+            patchLast({ content: ev.content, error: false });
           } else if (ev.type === "facts" && ev.candidates?.length) {
             setFactError(null);
             setPendingFacts(ev.candidates);
           } else if (ev.type === "error") {
-            cancelFlush();
+            buf.replace(ev.message);
             hadError = true;
-            acc = ev.message;
-            patchLast({ content: acc, error: true });
+            patchLast({ content: ev.message, error: true });
           }
         },
-        controller.signal,
+        buf.signal,
         mode,
       );
-      if (!acc) {
+      const finalAcc = buf.getText();
+      if (!finalAcc) {
         hadError = true;
         patchLast({ content: "未收到回复，请重试", error: true });
       }
       // 仅正常完成的回复才落库（错误帧与中止半截均不写入持久表、不污染多端）
-      if (acc && !hadError && !stoppedRef.current) {
+      if (finalAcc && !hadError && !buf.isStopped()) {
         try {
           await appendStatsMessage("user", question);
-          await appendStatsMessage("assistant", acc);
+          await appendStatsMessage("assistant", finalAcc);
         } catch {
           /* 持久化失败不拦对话 */
         }
       }
     } catch (e) {
       if (e instanceof DOMException && e.name === "AbortError") {
-        cancelFlush();
-        if (acc) {
-          patchLast({ content: acc, stopped: true });
-        } else {
-          setMessages((prev) => prev.slice(0, -1));
-        }
+        buf.cancel();
       } else {
+        buf.cancel();
+        const acc = buf.getText();
         if (!acc) {
           patchLast({ content: "生成失败，请重试", error: true });
         } else {
@@ -301,13 +266,9 @@ function StatsChatPanel({
         }
       }
     } finally {
-      if (rafId !== null) {
-        cancelFlush();
-        if (acc) patchLast({ content: acc, stopped: stoppedRef.current || undefined });
-      }
+      buf.cancel();
       setIsStreaming(false);
-      abortRef.current = null;
-      refreshModelReady();
+      streamBufRef.current = null;
     }
   };
 
@@ -341,12 +302,8 @@ function StatsChatPanel({
   };
 
   const retryFromError = (idx: number) => {
-    for (let i = idx - 1; i >= 0; i--) {
-      if (messages[i].role === "user") {
-        void send(messages[i].content, reviewMode ? "review" : "ask");
-        return;
-      }
-    }
+    const prevUser = findRetryUserContent(messages, idx);
+    if (prevUser !== null) void send(prevUser, reviewMode ? "review" : "ask");
   };
 
   const removePendingFact = (idx: number) => {
@@ -399,12 +356,7 @@ function StatsChatPanel({
   const showQuickPrompts =
     messages.length === 1 && messages[0]?.role === "assistant" && !isStreaming;
 
-  const nowDate = new Date();
-  const pad2 = (n: number) => String(n).padStart(2, "0");
-  const todayKey = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
-  const yest = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
-  const yesterdayKey = `${yest.getFullYear()}-${pad2(yest.getMonth() + 1)}-${pad2(yest.getDate())}`;
-  const dayKeys = messages.map((m) => msgDayKey(m.createdAt));
+  const dayDividers = annotateDayDividers(messages);
 
   return (
     <section className="stats-chat-panel" aria-label="统计问答" style={style}>
@@ -488,20 +440,12 @@ function StatsChatPanel({
 
         {messages.map((msg, i) => {
           const isLastStreaming = i === messages.length - 1 && streaming;
-          const dKey = dayKeys[i];
-          let prevDay = "";
-          for (let j = i - 1; j >= 0; j--) {
-            if (dayKeys[j]) {
-              prevDay = dayKeys[j];
-              break;
-            }
-          }
-          const showDivider = Boolean(dKey && dKey !== prevDay);
+          const divider = dayDividers[i];
           return (
             <div key={i} className="stats-msg-group">
-              {showDivider && (
+              {divider.showDivider && (
                 <div className="stats-day-divider" role="separator">
-                  <span>{formatDayDivider(dKey, todayKey, yesterdayKey)}</span>
+                  <span>{divider.label}</span>
                 </div>
               )}
               <div className={`stats-msg ${msg.role}${msg.error ? " error" : ""}`}>

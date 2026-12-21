@@ -8,9 +8,6 @@ import {
   clearAiSession,
   compactAiSession,
   fetchAiMessages,
-  fetchAiProposals,
-  resolveProposal,
-  splitProposalToDraft,
   type ProposalDecision,
   type DecisionResult,
   streamChat,
@@ -23,7 +20,14 @@ import {
   type SplitMode,
   type SplitPlanItem,
 } from "../lib/ai";
-import { epochDayOf, fetchModels, formatRelativeDay, type ApiTask } from "../lib/api";
+import { epochDayOf, formatRelativeDay, type ApiTask } from "../lib/api";
+import * as proposalStore from "../lib/proposalStore";
+import {
+  annotateDayDividers,
+  createChatStreamBuffer,
+  findRetryUserContent,
+  type ChatStreamBuffer,
+} from "../lib/chatStreamController";
 import { onShortcutCmd } from "../lib/shortcuts";
 import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
 // 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
@@ -47,19 +51,6 @@ type PanelMessage = {
   streaming?: boolean; // 打字机流式中（纯文本 + 光标；reply 终帧撤除切 md 渲染）
   stopped?: boolean; // 用户主动停止生成：保留已输出部分并尾部标注（已停止）
 };
-
-function msgDayKey(iso?: string): string {
-  if (!iso) return "";
-  const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
-  return m ? m[1] : "";
-}
-
-function formatDayDivider(dayKey: string, todayKey: string, yesterdayKey: string): string {
-  if (dayKey === todayKey) return "今天";
-  if (dayKey === yesterdayKey) return "昨天";
-  const [, mm, dd] = dayKey.split("-");
-  return `${Number(mm)}月${Number(dd)}日`;
-}
 
 // 渠道徽标文案（provider → 展示名；未知 provider 兜底原值——目录变更不炸渲染）
 const SOURCE_LABELS: Record<string, string> = {
@@ -965,9 +956,8 @@ function CopilotPanel({
   // AI 总闸（2026-10-21 五点修缮）：关闭时引导态——「AI 助手已关闭」引导卡 +
   // 输入禁用；总闸比零激活更高层，两者同关时本卡优先（开了总闸才轮到配模型）
   aiEnabled,
-  draft,
-  onDiscardDraft,
-  onDraft,
+  modelReady = true,
+  onModelNotReady,
   onDecide,
   onApplied,
   onRecomputeSplit,
@@ -980,21 +970,10 @@ function CopilotPanel({
   // 引导卡直达设置页（menu 可指定初始分区，如 "model"）
   onOpenSettings: (menu?: string) => void;
   aiEnabled: boolean;
-  // 当前幽灵方块草案（App 持有；null = 无）
-  draft: {
-    proposalId: string;
-    items: DraftPlanItem[];
-    kind?: "schedule" | "split";
-    replacingTaskId?: string | null;
-  } | null;
-  onDiscardDraft: () => void;
-  // draft/split 事件上抛（App 置幽灵方块与原任务待替换态）
-  onDraft: (
-    items: DraftPlanItem[],
-    proposalId: string,
-    kind?: "schedule" | "split",
-    replacingTaskId?: string | null,
-  ) => void;
+  // 模型就绪态（由 App 顶层单源拉取并下传）
+  modelReady?: boolean;
+  // 对话返回 no_model 错误帧时回告顶层
+  onModelNotReady?: () => void;
   onDecide: (id: string, items: ProposalDecision[]) => Promise<DecisionResult>;
   // 快录直落 / 对话快捷确认（applied 帧，含 split 原子替换的 replacedTaskId）：
   // 后端已写库，直通 App 刷画布、清旧幽灵并同步小部件
@@ -1010,16 +989,14 @@ function CopilotPanel({
   // 工作流广播递增键（晨/夜/采集 SSE 完成后 App 递增 → 重拉纠偏；overload 除外）
   refreshKey?: number;
 }) {
+  const { proposals } = proposalStore.useProposalStore();
   const [messages, setMessages] = useState<PanelMessage[]>([]);
-  const [proposals, setProposals] = useState<AiProposal[]>([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
   // 阶段反馈（2026-10-26 提速批 2）：status 帧文案替换静态「思考中…」；
   // 帧频极低（每重节点一帧）直接 setState 无渲染压力，轮始/轮末清空
   const [statusText, setStatusText] = useState("");
   const [streamNotice, setStreamNotice] = useState("");
-  // 零激活引导（挂载拉一次模型表判定；拉取失败不误报——保持 true 不显引导卡）
-  const [modelReady, setModelReady] = useState(true);
   const [guideDismissed, setGuideDismissed] = useState(false);
   // 问号常用语句弹层（hover 开合；120ms 延迟关兜底按钮→弹层间隙的 mouseleave）
   const [hintsOpen, setHintsOpen] = useState(false);
@@ -1027,10 +1004,7 @@ function CopilotPanel({
   const copiedTimerRef = useRef<number | undefined>(undefined);
   const feedRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const abortRef = useRef<AbortController | null>(null);
-  // 用户 /stop 主动中止标志：中止轮 finally 跳过消息重拉（保留已流式输出的文本）
-  const stopFlagRef = useRef(false);
-  const activeStreamRef = useRef<{ key: string; flush: () => string } | null>(null);
+  const activeStreamRef = useRef<{ key: string; buffer: ChatStreamBuffer } | null>(null);
   const keySeqRef = useRef(0);
   const hintsTimerRef = useRef<number | undefined>(undefined);
   const streamNoticeTimerRef = useRef<number | undefined>(undefined);
@@ -1090,81 +1064,30 @@ function CopilotPanel({
       createdAt: m.created_at,
     }));
 
-  const refreshModelReady = () =>
-    void fetchModels()
-      .then((rows) => setModelReady(rows.some((m) => m.is_active)))
-      .catch(() => {});
+  const refreshMessages = () =>
+    fetchAiMessages().then((rows) => setMessages(toPanelMessages(rows))).catch(() => {});
 
-  const mountSplitGhost = (prop: AiProposal) => {
-    const sd = splitProposalToDraft(prop);
-    onDraft(sd.items, sd.proposalId, "split", sd.replacingTaskId);
-  };
-
-  // 重拉会话历史 / 建议列表（挂载、发送收尾、工作流广播递增 refreshKey 三处复用）
-  const draftIdRef = useRef<string | null>(draft?.proposalId ?? null);
-  useEffect(() => {
-    draftIdRef.current = draft?.proposalId ?? null;
-  }, [draft?.proposalId]);
-  const proposalRead = useRef(0);
-  const refreshProposals = (): Promise<AiProposal[] | null> => {
-    const gen = ++proposalRead.current;
-    return fetchAiProposals().then((rows) => {
-      if (gen !== proposalRead.current) return rows;
-      setProposals(rows);
-      const activeDraftId = draftIdRef.current;
-      const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
-      if (activeDraftId) {
-        const matched = rows.find((r) => r.id === activeDraftId);
-        if (matched && matched.outcome !== null) {
-          // 仅当同原任务的 split 草案被重算/微调置为 ignored 时自动接管新版幽灵块；
-          // 已采纳或已拒绝（含远程渠道结算）一律清除幽灵，绝不误挂其他任务的未决草案
-          const matchedSourceId =
-            matched.kind === "split" && typeof matched.payload?.source_task_id === "string"
-              ? matched.payload.source_task_id
-              : null;
-          const replacement =
-            matched.outcome === "ignored" && matchedSourceId
-              ? rows.find(
-                  (r) =>
-                    r.kind === "split" &&
-                    r.outcome === null &&
-                    r.payload?.source_task_id === matchedSourceId,
-                )
-              : undefined;
-          if (replacement) mountSplitGhost(replacement);
-          else onDiscardDraft();
-        }
-      } else if (latestSplit) {
-        // 若当前无活跃幽灵但存在待处理 split 草案（例如切换视图后回看或工作流推送），自动挂载画布幽灵与待替换对照
-        mountSplitGhost(latestSplit);
-      }
-      return rows;
-    }).catch(() => null);
-  };
   const refreshAll = async (): Promise<AiProposal[] | null> => {
     const [, latestProposals] = await Promise.all([
-      fetchAiMessages().then((rows) => setMessages(toPanelMessages(rows))).catch(() => {}),
-      refreshProposals(),
+      refreshMessages(),
+      proposalStore.refreshProposals(),
     ]);
     return latestProposals;
   };
 
-  // 挂载拉取会话历史 / 建议列表 / 模型激活态；卸载中断在途流
+  // 挂载拉取会话历史；建议列表与模型激活态由 App 顶层单源拉取；卸载中断在途流
   useEffect(() => {
-    refreshAll();
-    refreshModelReady();
-    return () => abortRef.current?.abort();
+    void refreshMessages();
+    return () => {
+      activeStreamRef.current?.buffer.stop();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 工作流广播（晨/夜/采集）完成 → App 递增 refreshKey → 重拉真值（新建议卡/自动收录纠偏）；
-  // 模型配置变更（设置页保存/激活/删除）也走同一把钥匙 → 顺带重查激活态，零激活
-  // 引导卡随配置即时消失/出现（2026-10-22：曾只在挂载时查一次，配完模型提示
-  // 仍滞留到下一轮问答才消失）
+  // 工作流广播（晨/夜/采集）完成 → App 递增 refreshKey → 重拉会话历史（建议列表由 App 统一刷新）
   useEffect(() => {
     if (refreshKey) {
-      void refreshAll();
-      refreshModelReady();
+      void refreshMessages();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refreshKey]);
@@ -1192,7 +1115,8 @@ function CopilotPanel({
   // 跳过消息重拉——重拉整组替换会抹掉本地停止反馈。user 消息已在后端、
   // assistant 未落即丢弃，这轮作废）
   const stopStream = () => {
-    if (!sending || !abortRef.current) {
+    const active = activeStreamRef.current;
+    if (!sending || !active) {
       setMessages((prev) => [
         ...prev,
         {
@@ -1204,24 +1128,19 @@ function CopilotPanel({
       ]);
       return;
     }
-    const active = activeStreamRef.current;
-    const partial = active ? active.flush() : "";
-    stopFlagRef.current = true;
-    abortRef.current.abort();
-    if (active) {
-      if (partial) {
-        setMessages((prev) =>
-          prev.map((m) =>
-            m.key === active.key
-              ? { ...m, content: partial, streaming: undefined, stopped: true }
-              : m,
-          ),
-        );
-      } else {
-        setMessages((prev) => prev.filter((m) => m.key !== active.key));
-      }
-      activeStreamRef.current = null;
+    const partial = active.buffer.stop();
+    if (partial) {
+      setMessages((prev) =>
+        prev.map((m) =>
+          m.key === active.key
+            ? { ...m, content: partial, streaming: undefined, stopped: true }
+            : m,
+        ),
+      );
+    } else {
+      setMessages((prev) => prev.filter((m) => m.key !== active.key));
     }
+    activeStreamRef.current = null;
   };
 
   const runCommand = (name: string) => {
@@ -1240,7 +1159,7 @@ function CopilotPanel({
           setMessages([
             { key: `local-${++keySeqRef.current}`, role: "assistant", content: "已清空会话历史", proposalId: null },
           ]);
-          refreshProposals();
+          void proposalStore.refreshProposals();
         })
         .catch(() => {
           setMessages((prev) => [
@@ -1302,7 +1221,6 @@ function CopilotPanel({
       return;
     }
     setInput("");
-    stopFlagRef.current = false;
     setSending(true);
     showStreamNotice("");
     setStatusText("");
@@ -1310,42 +1228,30 @@ function CopilotPanel({
       ...prev,
       { key: `local-${++keySeqRef.current}`, role: "user", content: text, proposalId: null },
     ]);
-    const controller = new AbortController();
-    abortRef.current = controller;
     const push = (m: Omit<PanelMessage, "key">) =>
       setMessages((prev) => [...prev, { ...m, key: `local-${++keySeqRef.current}` }]);
     const streamKey = `local-${++keySeqRef.current}`;
-    let streamText = "";
     let streaming = false;
-    let rafId: number | null = null;
-    const cancelFlush = () => {
-      if (rafId !== null) {
-        cancelAnimationFrame(rafId);
-        rafId = null;
-      }
-    };
+    const buf = createChatStreamBuffer((streamText) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.key === streamKey ? { ...m, content: streamText } : m)),
+      );
+    });
     const dropStreamBubble = () => {
-      cancelFlush();
-      if (streaming && !stopFlagRef.current) {
+      buf.cancel();
+      if (streaming && !buf.isStopped()) {
         streaming = false;
         setMessages((prev) => prev.filter((m) => m.key !== streamKey));
       }
     };
-    activeStreamRef.current = {
-      key: streamKey,
-      flush: () => {
-        cancelFlush();
-        streaming = false;
-        return streamText;
-      },
-    };
+    activeStreamRef.current = { key: streamKey, buffer: buf };
     streamChat(
       text,
       (ev) => {
         if (ev.type === "status") {
           setStatusText(ev.text);
         } else if (ev.type === "delta") {
-          streamText += ev.text;
+          if (buf.isStopped()) return;
           if (!streaming) {
             streaming = true;
             setMessages((prev) => [
@@ -1353,16 +1259,9 @@ function CopilotPanel({
               { key: streamKey, role: "assistant", content: "", proposalId: null, streaming: true },
             ]);
           }
-          if (rafId === null) {
-            rafId = requestAnimationFrame(() => {
-              rafId = null;
-              setMessages((prev) =>
-                prev.map((m) => (m.key === streamKey ? { ...m, content: streamText } : m)),
-              );
-            });
-          }
+          buf.append(ev.text);
         } else if (ev.type === "reply") {
-          cancelFlush();
+          buf.replace(ev.content);
           if (streaming) {
             // 权威整段原地转正：content 以 reply 为准（strip 等权威口径），撤流式标记
             streaming = false;
@@ -1375,22 +1274,9 @@ function CopilotPanel({
             push({ role: "assistant", content: ev.content, proposalId: null });
           }
         } else if (ev.type === "draft") {
-          onDraft(ev.draft_plan, ev.proposal_id);
-          setProposals((prev) => [
-            {
-              id: ev.proposal_id,
-              item_ids: ev.item_ids,
-              settled_count: 0,
-              kind: "schedule",
-              payload: { draft_plan: ev.draft_plan },
-              outcome: null,
-              created_at: "",
-              resolved_at: null,
-            },
-            ...prev,
-          ]);
+          proposalStore.recordIncomingDraft(ev.draft_plan, ev.proposal_id, ev.item_ids);
         } else if (ev.type === "proposal") {
-          const nextProp: AiProposal = {
+          proposalStore.recordIncomingProposal({
             id: ev.proposal_id,
             item_ids: ev.item_ids,
             settled_count: 0,
@@ -1399,25 +1285,7 @@ function CopilotPanel({
             outcome: null,
             created_at: "",
             resolved_at: null,
-          };
-          if (nextProp.kind === "split") {
-            mountSplitGhost(nextProp);
-          }
-          const srcTaskId =
-            nextProp.kind === "split" && typeof ev.payload?.source_task_id === "string"
-              ? ev.payload.source_task_id
-              : null;
-          setProposals((prev) => [
-            nextProp,
-            ...prev.map((row) =>
-              srcTaskId &&
-              row.kind === "split" &&
-              row.outcome === null &&
-              row.payload?.source_task_id === srcTaskId
-                ? { ...row, outcome: "ignored" as const }
-                : row,
-            ),
-          ]);
+          });
         } else if (ev.type === "applied") {
           // 快录直落 / 对话快捷确认（含 split 原子替换）：任务已由后端写库，直通 App 刷画布、清旧幽灵并同步小部件
           onApplied(ev.tasks, ev.proposal_id, ev.replaced_task_id);
@@ -1430,10 +1298,10 @@ function CopilotPanel({
         } else if (ev.type === "error") {
           dropStreamBubble();
           push({ role: "assistant", content: ev.message, proposalId: null, error: true });
-          if (ev.code === "no_model") setModelReady(false);
+          if (ev.code === "no_model") onModelNotReady?.();
         }
       },
-      controller.signal,
+      buf.signal,
     )
       .catch((e) => {
         // fetch 网络层失败（后端未起等）——显示为警示气泡；卸载中断不算错
@@ -1446,49 +1314,39 @@ function CopilotPanel({
         dropStreamBubble();
         setSending(false);
         setStatusText("");
-        abortRef.current = null;
-        if (stopFlagRef.current) {
-          refreshProposals();
+        if (buf.isStopped()) {
+          void proposalStore.refreshProposals();
         } else {
-          refreshAll();
+          void refreshAll();
         }
-        refreshModelReady();
       });
   };
 
   const retryLastUser = (idx: number) => {
-    for (let i = idx - 1; i >= 0; i--) {
-      if (messages[i].role === "user") {
-        sendText(messages[i].content);
-        return;
-      }
-    }
+    const prevUser = findRetryUserContent(messages, idx);
+    if (prevUser !== null) sendText(prevUser);
   };
 
   const commitDecision = async (p: AiProposal, items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => {
     try {
-      const updated = items.length ? (await onDecide(p.id, items)).proposal
-        : await resolveProposal(p.id, emptyOutcome ?? "accepted", reason);
-      ++proposalRead.current; // 更旧的列表请求不能覆盖已确认的结果。
-      setProposals(prev => prev.map(row => row.id === p.id ? updated : row));
-      if (draft?.proposalId === p.id && updated.outcome) onDiscardDraft();
+      if (items.length) {
+        await onDecide(p.id, items);
+      } else {
+        await proposalStore.resolve(p.id, emptyOutcome ?? "accepted", reason);
+      }
       showStreamNotice("");
       return true;
     } catch (e) {
       const err = e as { status?: number; detail?: string };
       if (err.status === 409) {
         showStreamNotice("正在同步最新状态…");
-        const latest = await refreshAll();
-        if (latest === null) {
-          showStreamNotice("刷新失败，请稍后重试");
+        void refreshMessages();
+        const fresh = proposalStore.getSnapshot().proposals.find((row) => row.id === p.id);
+        if (!fresh || fresh.outcome !== null) {
+          showStreamNotice("建议已更新为最新状态", 3500);
         } else {
-          const fresh = latest.find((row) => row.id === p.id);
-          if (!fresh || fresh.outcome !== null) {
-            showStreamNotice("建议已更新为最新状态", 3500);
-          } else {
-            const cleanDetail = err.detail?.replace(/，请刷新$/, "").trim();
-            showStreamNotice(cleanDetail || "操作未生效，请核对建议内容");
-          }
+          const cleanDetail = err.detail?.replace(/，请刷新$/, "").trim();
+          showStreamNotice(cleanDetail || "操作未生效，请核对建议内容");
         }
       } else {
         showStreamNotice(err.detail?.trim() || "操作超时或连接中断，请核对结果");
@@ -1631,20 +1489,11 @@ function CopilotPanel({
           const nowDate = new Date();
           const pad2 = (n: number) => String(n).padStart(2, "0");
           const todayKey = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
-          const yest = new Date(nowDate.getFullYear(), nowDate.getMonth(), nowDate.getDate() - 1);
-          const yesterdayKey = `${yest.getFullYear()}-${pad2(yest.getMonth() + 1)}-${pad2(yest.getDate())}`;
-          const dayKeys = messages.map((msg) => msgDayKey(msg.createdAt));
+          const dayDividers = annotateDayDividers(messages, nowDate);
           return messages.map((m, idx) => {
             const linked = m.proposalId ? proposals.find((p) => p.id === m.proposalId) : undefined;
-            const dKey = dayKeys[idx];
-            let prevDay = "";
-            for (let j = idx - 1; j >= 0; j--) {
-              if (dayKeys[j]) {
-                prevDay = dayKeys[j];
-                break;
-              }
-            }
-            const showDivider = Boolean(dKey && dKey !== prevDay);
+            const divider = dayDividers[idx];
+            const dKey = divider.dayKey;
             const isPastDay = Boolean(dKey && dKey !== todayKey);
             const isFoldable =
               m.role === "assistant" &&
@@ -1660,9 +1509,9 @@ function CopilotPanel({
               "历史消息";
             return (
               <div key={m.key} className="copilot-msg-group">
-                {showDivider && (
+                {divider.showDivider && (
                   <div className="copilot-day-divider" role="separator">
-                    <span>{formatDayDivider(dKey, todayKey, yesterdayKey)}</span>
+                    <span>{divider.label}</span>
                   </div>
                 )}
                 {isFolded ? (
@@ -1734,9 +1583,17 @@ function CopilotPanel({
                           proposal={linked}
                           key={`${linked.id}:${linked.item_ids.join(",")}`}
                           onDecision={(items, outcome, reason) => commitDecision(linked, items, outcome, reason)}
-                          onPreviewDay={(items, day) => { onDraft(items, linked.id); dispatchCanvasJump(`${day}T12:00:00`); }}
+                          onPreviewDay={(items, day) => {
+                            proposalStore.setActiveDraft({
+                              proposalId: linked.id,
+                              items,
+                              kind: "schedule",
+                              replacingTaskId: null,
+                            });
+                            dispatchCanvasJump(`${day}T12:00:00`);
+                          }}
                           onPreviewSplitItem={(item) => {
-                            mountSplitGhost(linked);
+                            proposalStore.setSplitDraftFromProposal(linked);
                             if (item.start) {
                               dispatchCanvasJump(item.start, { ghostTitle: item.title });
                             }

@@ -17,7 +17,6 @@ import {
 import EmptyState from "./EmptyState";
 import {
   entryHasSource,
-  fetchAiProposals,
   ingestItemsOf,
   isIngestProposal,
   type ProposalDecision,
@@ -27,6 +26,7 @@ import {
   type EvidenceEntry,
   type InboxItem,
 } from "../lib/ai";
+import * as proposalStore from "../lib/proposalStore";
 import { runIngestAndWait } from "../lib/api";
 import { TODO_MIME } from "../lib/dnd";
 import ConfirmPopover from "./ConfirmPopover";
@@ -147,7 +147,6 @@ function DataSourcePanel({
   onCollapse,
   onDecide,
   onOpenSettings,
-  refreshKey = 0,
   syncTrigger = 0,
 }: {
   style?: CSSProperties;
@@ -155,15 +154,13 @@ function DataSourcePanel({
   onDecide: (id: string, items: ProposalDecision[]) => Promise<DecisionResult>;
   // 空态动作（2026-11-17 批 1）：打开设置 → 数据接入
   onOpenSettings?: () => void;
-  // 重拉信号（App 的 aiRefreshKey：工作流事件递增；effect 初跑即挂载拉取）
-  refreshKey: number;
   // 全局快捷键 sync-now 触发计数（App 递增；0 = 从未触发）。经 props 驱动而非
   // 事件转派：本面板是 activeView 条件挂载，CustomEvent 可能在挂载 effect 注册
   // 订阅之前发出而丢失（2026-11-05 真机回归——常驻挂载的 QuickAdd/CopilotPanel
   // 先例不适用于此）；依赖驱动的 effect 由 React 保证挂载后必跑，零竞态
   syncTrigger: number;
 }) {
-  const [proposals, setProposals] = useState<AiProposal[]>([]);
+  const { proposals, loadError } = proposalStore.useProposalStore();
   // 溯源展开 / 编辑态（均为单条，键 `${proposalId}#${idx}`）
   const [traceKey, setTraceKey] = useState<string | null>(null);
   const [editingKey, setEditingKey] = useState<string | null>(null);
@@ -194,26 +191,9 @@ function DataSourcePanel({
   // 手动刷新态（2026-11-04 手动刷新批）：采集在途时按钮转圈禁点；完成按摘要反馈
   const [refreshing, setRefreshing] = useState(false);
 
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const readGeneration = useRef(0);
   const refetch = () => {
-    const generation = ++readGeneration.current;
-    fetchAiProposals(true)
-      .then((rows) => {
-        if (generation !== readGeneration.current) return;
-        setProposals(rows);
-        setLoadError(null);
-      })
-      .catch((e) => {
-        if (generation !== readGeneration.current) return;
-        console.error("数据源建议拉取失败", e);
-        setLoadError(e instanceof Error ? e.message : "拉取失败");
-      });
+    void proposalStore.refreshProposals();
   };
-
-  useEffect(() => {
-    refetch();
-  }, [refreshKey]);
 
   useEffect(() => {
     if (!notice) return;
@@ -221,13 +201,8 @@ function DataSourcePanel({
     return () => window.clearTimeout(t);
   }, [notice]);
 
-  const submit = async (p: AiProposal, decisions: ProposalDecision[]) => {
-    const result = await onDecide(p.id, decisions);
-    ++readGeneration.current;
-    setProposals(prev => prev.flatMap(row => row.id !== p.id || row.settled_count > result.proposal.settled_count
-      ? [row] : result.proposal.outcome ? [] : [result.proposal]));
-    return result;
-  };
+  const submit = async (p: AiProposal, decisions: ProposalDecision[]) =>
+    onDecide(p.id, decisions);
 
   // 手动刷新（2026-11-04）：立即采集一轮并等待完成（feed 类内容页的刷新语义
   // ——定时档 1-4 次/天间隙大，用户在数据源页想看最新数据时在此刷）。等待型

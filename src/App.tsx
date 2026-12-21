@@ -4,6 +4,7 @@ import { Database, Folder, Inbox } from "lucide-react";
 import "./App.css";
 import * as taskStore from "./lib/taskStore";
 import { INITIAL_LOOKBACK_DAYS } from "./lib/taskStore";
+import * as proposalStore from "./lib/proposalStore";
 import Sidebar from "./components/Sidebar";
 import ScheduleCanvas from "./components/ScheduleCanvas";
 import SearchModal from "./components/SearchModal";
@@ -41,7 +42,6 @@ import {
   fetchSettings,
   fetchSyncConfig,
   fetchTasks,
-  formatRelativeDay,
   icebreakTask,
   applyUndo,
   fetchUndoState,
@@ -60,12 +60,6 @@ import {
 } from "./lib/api";
 import {
   draftToGhost,
-  fetchAiProposals,
-  entryHasSource,
-  ingestItemsOf,
-  isIngestProposal,
-  decideProposal,
-  splitProposalToDraft,
   splitTask,
   type ProposalDecision,
   type DraftPlanItem,
@@ -200,8 +194,11 @@ function App() {
   const [writeError, setWriteError] = useState<string | null>(null);
   const writeErrTimerRef = useRef<number | null>(null);
   // 长任务（>2h）即时轻提醒胶囊与 AI 可用性闸门（long-task-split 票 03）：
-  // hasActiveModel 默认 false（安全闭态，拉取确认存在激活模型前绝不弹自动提醒）
+  // hasActiveModel 默认 false（安全闭态，拉取确认存在激活模型前绝不弹自动提醒）；
+  // modelsChecked 区分「未探测」与「探测确认无激活模型」，防聊天面板首帧闪烁引导卡
   const [hasActiveModel, setHasActiveModel] = useState(false);
+  const [modelsChecked, setModelsChecked] = useState(false);
+  const modelReady = modelsChecked ? hasActiveModel : true;
   const hasActiveModelRef = useRef(hasActiveModel);
   // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供异步写回回调读实时激活模型态
   hasActiveModelRef.current = hasActiveModel;
@@ -213,21 +210,9 @@ function App() {
     showMute: boolean;
   } | null>(null);
   const [longTaskSplitBusy, setLongTaskSplitBusy] = useState(false);
-  // AI 排期/拆解草案（幽灵方块，阶段二 / ADR-0002）：draft/split 事件驱动，采纳/拒绝后清空。
-  // 仅主窗口内存态（不经 notifyPeer——widget 无画布消费方）
-  const [aiDraft, setAiDraft] = useState<{
-    proposalId: string;
-    items: DraftPlanItem[];
-    kind?: "schedule" | "split";
-    replacingTaskId?: string | null;
-  } | null>(null);
-  // 批量排期弹窗（2026-10-25 功能边界批）：bulk 帧载荷（引擎草案 + 卡行 id），
-  // 草案条目标识随快照保存，重试沿用同一份选择。
-  const [bulkDraft, setBulkDraft] = useState<{
-    proposalId: string;
-    items: DraftPlanItem[];
-    ids: string[];
-  } | null>(null);
+  // 草案、幽灵方块、批量确认草案与数据源待审徽标（2026-12-21 R3 #05 单源收口 proposalStore）
+  const { activeDraft: aiDraft, bulkDraft, dsPendingCount } =
+    proposalStore.useProposalStore();
   const [decisionError, setDecisionError] = useState("");
   const [bulkSubmitting, setBulkSubmitting] = useState(false);
   // AI 面板刷新信号：工作流事件流收 morning/ingest/nightly 即递增——
@@ -254,11 +239,6 @@ function App() {
   // copilotVisibleRef 供 SSE onmessage 闭包读实时可见性（state 闭包会滞后）
   const [aiUnread, setAiUnread] = useState(0);
   const copilotVisibleRef = useRef(false);
-  // 数据源页徽标（2026-10-23）：待确认采集建议卡数（from_ingest 未决行）。工作流
-  // 事件递增与面板结算操作时重拉——chat 轮的对话框内可见卡仍不触发（CopilotPanel
-  // 自身重拉即纠偏），但采集轮经 onIngestDone 递增（2026-10-25 功能边界：卡只落
-  // 数据源页，对话框零卡片，徽标必须及时），取舍登记 docs/tech-debt.md
-  const [dsPendingCount, setDsPendingCount] = useState(0);
   // 设置页初始分区（助手面板引导卡直达 "model" 用；打开时消费，关闭回落默认第一项）
   const [settingsMenu, setSettingsMenu] = useState<string | null>(null);
 
@@ -314,10 +294,13 @@ function App() {
           }),
           fetchSettings(),
           fetchSyncConfig().catch(() => null), // 同步状态独立失败不拖垮启动
-          fetchModels().catch(() => []), // 模型列表失败保持安全闭态（不误弹长任务提醒）
+          fetchModels().catch(() => null), // 模型列表失败保持安全闭态（不误弹长任务提醒，也不误报未配置）
         ]);
         if (cancelled) return;
-        setHasActiveModel(apiModels.some((m) => m.is_active));
+        if (apiModels !== null) {
+          setHasActiveModel(apiModels.some((m) => m.is_active));
+          setModelsChecked(true);
+        }
         taskStore.setProjects(apiProjects.map(toFrontendProject));
         // 设置落位 + 启动副作用对齐（DB 为真源单向同步）：关闭行为同步 Rust（托盘拦截读它）、
         // 开机自启同步注册表；主题由下方 themeMode effect 驱动，无需在此重复调用
@@ -372,7 +355,10 @@ function App() {
     let active = true;
     void fetchModels()
       .then((rows) => {
-        if (active) setHasActiveModel(rows.some((m) => m.is_active));
+        if (active) {
+          setHasActiveModel(rows.some((m) => m.is_active));
+          setModelsChecked(true);
+        }
       })
       .catch(() => {});
     return () => {
@@ -640,7 +626,7 @@ function App() {
         void splitTask(payload.taskId)
           .then((proposal) => {
             setLongTaskPrompt((p) => (p?.taskId === payload.taskId ? null : p));
-            setAiDraft(splitProposalToDraft(proposal));
+            proposalStore.setSplitDraftFromProposal(proposal);
             setActiveView("schedule");
             setActiveProject(null);
             setRightCollapsed(false);
@@ -1041,7 +1027,7 @@ function App() {
     async (taskId: string, mode?: SplitMode): Promise<void> => {
       const proposal = await splitTask(taskId, mode ? { mode } : undefined);
       setLongTaskPrompt((p) => (p?.taskId === taskId ? null : p));
-      setAiDraft(splitProposalToDraft(proposal));
+      proposalStore.setSplitDraftFromProposal(proposal);
       setActiveView("schedule");
       setActiveProject(null);
       setRightCollapsed(false);
@@ -1142,78 +1128,35 @@ function App() {
 
   // —— AI 排期草案（阶段二）：幽灵方块驱动与采纳落库 ——
 
-  // 拆解采纳反馈文案单源（卡片按钮与对话快捷确认共享）：块数 + 日期跨度 + 暂入收件箱数
-  const showSplitUndoBar = useCallback(
-    (totalCount: number, scheduledStarts: string[]) => {
-      const sorted = [...scheduledStarts].sort((a, b) => a.localeCompare(b));
-      const inboxN = totalCount - sorted.length;
-      const todayEpoch = epochDayOf(new Date());
-      let spanPart = "";
-      if (sorted.length > 0) {
-        const firstDay = formatRelativeDay(sorted[0], todayEpoch);
-        const lastDay = formatRelativeDay(sorted[sorted.length - 1], todayEpoch);
-        spanPart = firstDay === lastDay ? firstDay : `${firstDay} – ${lastDay}`;
-      }
-      const detailParts = [
-        spanPart,
-        inboxN > 0 ? `含 ${inboxN} 块暂入收件箱` : "",
-      ].filter(Boolean);
-      const summaryLabel = `已拆解为 ${totalCount} 个任务块${detailParts.length ? `（${detailParts.join(" · ")}）` : ""}`;
-      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-      setHasUndoStack(true);
-      setUndoHint({ label: summaryLabel });
-      undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
-    },
-    [],
-  );
+  // 拆解采纳反馈单源消费（卡片确认与 SSE applied 双路径共用 proposalStore.computeSplitAdoptReceipt）
+  const applySplitReceipt = useCallback((receipt: proposalStore.SplitAdoptReceipt) => {
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setHasUndoStack(true);
+    setUndoHint({ label: receipt.summaryLabel });
+    undoTimerRef.current = window.setTimeout(() => setUndoHint(null), 6000);
+    if (receipt.jumpTarget) {
+      dispatchCanvasJump(receipt.jumpTarget.startTime, {
+        taskId: receipt.jumpTarget.taskId,
+        onlyIfDifferentDay: receipt.jumpTarget.onlyIfDifferentDay,
+      });
+    }
+  }, []);
 
-  // 建任务、改期、删除、拆解替换和结算都由同一个后端事务负责。响应丢失也重新拉取两端真值。
+  // 建任务、改期、删除、拆解替换和结算都由同一个后端事务负责；store 内收口 409 自动对齐与幽灵块清理
   const handleDecide = useCallback(
     async (id: string, items: ProposalDecision[]) => {
-      if (!items.length || items.some((it) => !it.item_id)) {
-        const err = new Error("建议已变更，请刷新") as Error & {
-          status?: number;
-          detail?: string;
-        };
-        err.status = 409;
-        err.detail = "建议已变更，请刷新";
-        throw err;
-      }
       try {
-        const res = await decideProposal(id, items);
-        if (res.proposal.outcome !== null) {
-          setAiDraft((prev) => (prev?.proposalId === id ? null : prev));
-        }
+        const { result, splitReceipt } = await proposalStore.decide(id, items);
         notifyPeer("main", { kind: "reload" });
-        if (res.proposal.kind === "split" && res.replaced_task_id) {
-          setAiDraft(null);
-          const accepted = res.receipts.filter(
-            (r) => r.action !== "reject" && r.action !== "skip" && r.task_id,
-          );
-          const scheduled = accepted
-            .filter(
-              (r): r is typeof r & { task_id: string; start_time: string } =>
-                Boolean(r.scheduled && r.task_id && r.start_time),
-            )
-            .sort((a, b) => a.start_time.localeCompare(b.start_time));
-          showSplitUndoBar(
-            accepted.length,
-            scheduled.map((r) => r.start_time),
-          );
-          if (scheduled.length > 0) {
-            dispatchCanvasJump(scheduled[0].start_time, {
-              taskId: scheduled[0].task_id,
-              onlyIfDifferentDay: true,
-            });
-          }
+        if (splitReceipt) {
+          applySplitReceipt(splitReceipt);
         }
-        return res;
+        return result;
       } finally {
         reloadTasks();
-        setAiRefreshKey((k) => k + 1);
       }
     },
-    [reloadTasks, showSplitUndoBar],
+    [reloadTasks, applySplitReceipt],
   );
 
   const handleSuggestDrop = useCallback(
@@ -1241,77 +1184,27 @@ function App() {
     [handleDecide],
   );
 
-  // 数据源页徽标（2026-10-24 改条目数口径——一卡多条拆条渲染后卡数与页面视觉
-  // 对不上）：挂载初拉 + 工作流事件重拉 + 切页重拉（activeView——面板自拉只在
-  // 打开时刷新面板 state，徽标若不随切页重拉会出现「页里 6 条徽标 0」的错位）；
-  // 徽标只按重新读取的待处理条目计数。
+  // 草案列表 / 数据源待审徽标 / 拆解幽灵块单一刷新通道（替代原 App + CopilotPanel + DataSourcePanel 三路并行拉取）
   useEffect(() => {
-    let current = true;
-    fetchAiProposals(true)
-      .then(
-        (rows) =>
-          current &&
-          setDsPendingCount(
-            rows
-              .filter(isIngestProposal)
-              .reduce(
-                (n, p) =>
-                  n +
-                  ingestItemsOf(p).filter((_, i) => entryHasSource(p, i))
-                    .length,
-                0,
-              ),
-          ),
-      )
-      .catch(() => {});
-    return () => {
-      current = false;
-    };
-  }, [aiRefreshKey, activeView]);
-
-  // chat 的 draft/split 事件：置幽灵方块（叠画中栏日/周视图）与拆解待替换原卡标识
-  const handleDraftEvent = useCallback(
-    (
-      items: DraftPlanItem[],
-      proposalId: string,
-      kind: "schedule" | "split" = "schedule",
-      replacingTaskId: string | null = null,
-    ) => {
-      setAiDraft({ proposalId, items, kind, replacingTaskId });
-    },
-    [],
-  );
+    void proposalStore.refreshProposals();
+  }, [bootSeq, aiRefreshKey]);
 
   // chat 的 applied 事件（快录直落 / 对话快捷确认，含 split 原子替换）：任务已由后端写库，
   // 立即清除对应旧幽灵；若为 split 替换则同步移除原任务、刷新画布/小部件与撤销条并跨日跳转首块
   const handleAppliedEvent = useCallback(
     (apiTasks: ApiTask[], proposalId?: string, replacedTaskId?: string | null) => {
-      setAiDraft((prev) =>
-        prev && (!proposalId || prev.proposalId === proposalId) ? null : prev,
-      );
+      proposalStore.discardActiveDraft(proposalId);
       const existingById = new Map(
         taskStore.getSnapshot().tasks.map((t) => [t.id, t]),
       );
       const frontend = apiTasks.map(taskStore.mapApiTask);
       if (replacedTaskId) {
-        setAiDraft(null);
+        proposalStore.discardActiveDraft();
         taskStore.mapTasks((list) => list.filter((t) => t.id !== replacedTaskId));
         if (frontend.length) upsertTasks(frontend);
         reloadTasks();
         notifyPeer("main", { kind: "reload" });
-        const scheduled = apiTasks
-          .filter((t): t is ApiTask & { start_time: string } => Boolean(t.start_time))
-          .sort((a, b) => a.start_time.localeCompare(b.start_time));
-        showSplitUndoBar(
-          apiTasks.length,
-          scheduled.map((t) => t.start_time),
-        );
-        if (scheduled.length > 0) {
-          dispatchCanvasJump(scheduled[0].start_time, {
-            taskId: scheduled[0].id,
-            onlyIfDifferentDay: true,
-          });
-        }
+        applySplitReceipt(proposalStore.computeSplitAdoptReceiptFromTasks(apiTasks));
         return;
       }
       if (!frontend.length) {
@@ -1334,7 +1227,7 @@ function App() {
         }
       }
     },
-    [upsertTasks, reloadTasks, showSplitUndoBar, maybePromptLongTask],
+    [upsertTasks, reloadTasks, applySplitReceipt, maybePromptLongTask],
   );
 
   // 一次提交整份选择；未勾选是跳过，不是拒绝数据源。
@@ -1355,7 +1248,7 @@ function App() {
                 : "skip",
         })),
       );
-      setBulkDraft(null);
+      proposalStore.setBulkDraft(null);
     } catch (e) {
       const conflict = (e as { status?: number }).status === 409;
       setDecisionError(
@@ -1363,7 +1256,7 @@ function App() {
           ? "建议已被其他操作更改，请查看最新状态。"
           : "未收到写入回执，请重试。",
       );
-      if (conflict) setBulkDraft(null);
+      if (conflict) proposalStore.setBulkDraft(null);
     } finally {
       setBulkSubmitting(false);
     }
@@ -1487,7 +1380,10 @@ function App() {
   const expandCopilot = useCallback(() => setRightCollapsed(false), []);
   const openSearchFromSidebar = useCallback(() => setSearchOpen(true), []);
   const openSettingsPlain = useCallback(() => setSettingsOpen(true), []);
-  const discardDraft = useCallback(() => setAiDraft(null), []);
+  const handleModelNotReady = useCallback(() => {
+    setHasActiveModel(false);
+    setModelsChecked(true);
+  }, []);
   const ingestDone = useCallback(() => setAiRefreshKey((k) => k + 1), []);
   const clearProjectFilter = useCallback(() => setCalendarFilter(null), []);
   const openDataSettings = useCallback(
@@ -1511,7 +1407,7 @@ function App() {
   const handleBulkEvent = useCallback(
     (items: DraftPlanItem[], proposalId: string, ids: string[]) => {
       setDecisionError("");
-      setBulkDraft({ items, proposalId, ids });
+      proposalStore.setBulkDraft({ items, proposalId, ids });
     },
     [],
   );
@@ -1788,10 +1684,8 @@ function App() {
           // AI 总闸状态（2026-10-21 五点修缮）：关闭时面板进入引导态——
           // 「AI 助手已关闭」引导卡 + 输入禁用，总闸效果前端可见
           aiEnabled={settings.aiEnabled}
-          draft={aiDraft}
-          // 收到结算回执后再撤幽灵方块。
-          onDiscardDraft={discardDraft}
-          onDraft={handleDraftEvent}
+          modelReady={modelReady}
+          onModelNotReady={handleModelNotReady}
           onDecide={handleDecide}
           onApplied={handleAppliedEvent}
           onRecomputeSplit={handleSplitTask}
@@ -1850,10 +1744,7 @@ function App() {
                 style={rightPanelStyle}
                 onCollapse={collapseRight}
                 onDecide={handleDecide}
-                // 乐观减徽标（2026-10-24 竞态根修）：结算不再触发 aiRefreshKey 重拉——
-                // 重拉与后端回写竞态曾致「点两次才消失」；权威对账留给外部事件/切页
                 onOpenSettings={openDataSettings}
-                refreshKey={aiRefreshKey}
                 syncTrigger={syncNowTick}
               />
             ) : null}
@@ -1897,8 +1788,8 @@ function App() {
           onCollapse={collapseRight}
           days={statsDays}
           aiEnabled={settings.aiEnabled}
+          modelReady={modelReady}
           onOpenSettings={handleOpenSettings}
-          refreshKey={aiRefreshKey}
         />
       </ErrorBoundary>
 

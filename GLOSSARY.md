@@ -114,3 +114,15 @@
   目录与配置持久化、epoch 守卫、入站公共握手（`dispatch_inbound`：epoch 拦截
   → 幂等去重 → 非文本提示 → 目标缓存 → 投递轮次）与推送分发，支持通过内存
   `FakeChannelAdapter` 零全局 monkeypatch 直测。
+- **草案与幽灵块 store（proposalStore）**：`src/lib/proposalStore.ts`——
+  待审草案列表、激活幽灵预览块（含任务拆解替换目标标识）、批量确认草案与派生
+  数据源待审计数（`dsPendingCount`）的唯一数据源。合并原顶层、主对话面板、
+  数据源页三路并行草案拉取为单一受代数防抖保护的刷新通道（`refreshProposals`），
+  内部收口 409 冲突自动刷新对齐、部分结算防回退、任务拆解草案被忽略/替换时的
+  幽灵块平滑交接，以及卡片确认与 SSE `applied` 双路径共用的拆解采纳回执计算
+  （`computeSplitAdoptReceipt`）。通过 `ProposalStorePort` 支持内存替身直测。
+- **聊天流式缓冲控制器（chatStreamController）**：`src/lib/chatStreamController.ts`——
+  主对话面板（`CopilotPanel`）与统计问答面板（`StatsChatPanel`）共用的进程内
+  控制器，统一动画帧增量合并（`createChatStreamBuffer`）、主动中止留字并阻断
+  滞后帧、错误重试定位（`findRetryUserContent`）与 O(n) 单遍自然日分隔线标注
+  （`annotateDayDividers`）。模型就绪态由 `App.tsx` 顶层单源拉取并下传。
