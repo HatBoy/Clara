@@ -150,6 +150,12 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
   // 多条目时日期月历与重复面板互斥单开（同时至多一条展开）
   const [whenIdx, setWhenIdx] = useState<number | null>(null);
   const [recurrenceIdx, setRecurrenceIdx] = useState<number | null>(null);
+  const editRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (editing && editRef.current && !editRef.current.contains(document.activeElement)) {
+      editRef.current.focus({ preventScroll: true });
+    }
+  }, [editing]);
   // 邀请卡补记态（批 3）：收起 = 「补记纪要 / 本次不用」两钮；展开 = textarea
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteText, setInviteText] = useState("");
@@ -484,6 +490,8 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
           hardtask 纯标题；标删行灰化划线可恢复，确认时整组原子提交） */}
       {pending && editing && (
         <div
+          ref={editRef}
+          tabIndex={-1}
           className="copilot-edit"
           onKeyDown={(e) => {
             if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null && recurrenceIdx === null) {
@@ -579,7 +587,12 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             </div>
             );
           })}
-          <div className="copilot-edit-actions">
+          <div
+            className="copilot-edit-actions"
+            // 阻止冒泡至 WhenPicker/RecurrencePanel 的 document pointerdown 监听，
+            // 避免面板在 pointerdown 卸载引起布局上移而吞掉「取消 / 确认采纳」click
+            onPointerDown={(e) => e.stopPropagation()}
+          >
             <button
               type="button"
               className="copilot-prop-btn ghost"

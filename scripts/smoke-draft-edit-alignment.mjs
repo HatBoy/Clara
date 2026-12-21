@@ -10,7 +10,7 @@
  *   4. 多条目面板互斥与 Escape 键盘守卫（面板打开时先关面板，再按才退出编辑态）
  *   5. 日历详情浮层：常规日程重复药丸与时间药丸等高同填充对齐；全天日程单列铺满
  *
- * 用法（需 8000/1420 端口空闲）：
+ * 用法（需 1420 与 18000 端口空闲，不占用 8000）：
  *   node scripts/smoke-draft-edit-alignment.mjs
  */
 /* global console, document, getComputedStyle, localStorage, process, fetch, setTimeout */
@@ -180,6 +180,8 @@ async function run() {
   const devWal = path.join(REPO, "backend", "data", "clara.db-wal");
   const devWalMtimeBefore = fs.existsSync(devWal) ? fs.statSync(devWal).mtimeMs : null;
 
+  const backendLogPath = path.join(tmpDir, "backend.log");
+  const backendLogStream = fs.createWriteStream(backendLogPath, { flags: "a" });
   const backendTail = tailBuffer();
   const viteTail = tailBuffer();
   let backendProc = null;
@@ -197,8 +199,14 @@ async function run() {
         stdio: ["ignore", "pipe", "pipe"],
       },
     );
-    backendProc.stdout.on("data", (c) => backendTail.push(c));
-    backendProc.stderr.on("data", (c) => backendTail.push(c));
+    backendProc.stdout.on("data", (c) => {
+      backendLogStream.write(c);
+      backendTail.push(c);
+    });
+    backendProc.stderr.on("data", (c) => {
+      backendLogStream.write(c);
+      backendTail.push(c);
+    });
     await waitForHttp(`${BACKEND_URL}/api/health`, 30000, backendTail);
 
     const today = isoDateOffset(0);
@@ -435,6 +443,7 @@ async function run() {
     await browser?.close();
     await killTree(viteProc);
     await killTree(backendProc);
+    backendLogStream.end();
     try {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     } catch {
