@@ -124,5 +124,11 @@
 - **聊天流式缓冲控制器（chatStreamController）**：`src/lib/chatStreamController.ts`——
   主对话面板（`CopilotPanel`）与统计问答面板（`StatsChatPanel`）共用的进程内
   控制器，统一动画帧增量合并（`createChatStreamBuffer`）、主动中止留字并阻断
-  滞后帧、错误重试定位（`findRetryUserContent`）与 O(n) 单遍自然日分隔线标注
+  滞后帧、错误轮标记与「结束后是否重拉历史」的单一判定（`markErrored` /
+  `shouldReloadHistory`：主动停止轮与错误轮都不重拉，保留本地气泡；目前由
+  `CopilotPanel` 消费，`StatsChatPanel` 无历史重拉、暂以本地 `hadError` 跟踪同一
+  概念）、错误重试定位（`findRetryUserContent`）与 O(n) 单遍自然日分隔线标注
   （`annotateDayDividers`）。模型就绪态由 `App.tsx` 顶层单源拉取并下传。
+- **错误轮**：对话发送以 SSE `error` 帧（闸门 / `agent_error`）或网络层失败收尾的
+  轮次。与 AI 可用性闸门正交：闸门是一种错误轮的来源。错误轮服务端不落 assistant
+  行（闸门轮次连 user 行也不落），故面板不得以服务端历史整组替换本地消息。

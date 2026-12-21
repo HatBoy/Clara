@@ -116,4 +116,38 @@ describe("chatStreamController", () => {
     expect(findRetryUserContent(msgs, 3)).toBe("问题 2");
     expect(findRetryUserContent(msgs, 0)).toBeNull();
   });
+
+  it("skips history reload after an error turn without touching buffer or signal", () => {
+    const fakeRaf = createFakeRaf();
+    const flushed: string[] = [];
+    const buf = createChatStreamBuffer((text) => flushed.push(text), fakeRaf);
+
+    buf.append("半截");
+    buf.markErrored();
+    expect(buf.shouldReloadHistory()).toBe(false);
+    // 错误轮不是主动停止：信号未中止，流照常走到 done 正常 resolve
+    expect(buf.isStopped()).toBe(false);
+    expect(buf.signal.aborted).toBe(false);
+
+    // 权威覆盖语义不变（error 帧文案整段替换半截增量）
+    buf.replace("未激活任何模型");
+    fakeRaf.flush();
+    expect(flushed).toEqual([]);
+    expect(buf.getText()).toBe("未激活任何模型");
+  });
+
+  it("reloads history on normal completion but not after stop", () => {
+    const buf = createChatStreamBuffer(() => {}, createFakeRaf());
+    expect(buf.shouldReloadHistory()).toBe(true);
+    buf.stop();
+    expect(buf.shouldReloadHistory()).toBe(false);
+  });
+
+  it("keeps the no-reload decision when stop follows an error", () => {
+    const buf = createChatStreamBuffer(() => {}, createFakeRaf());
+    buf.markErrored();
+    buf.stop();
+    expect(buf.isStopped()).toBe(true);
+    expect(buf.shouldReloadHistory()).toBe(false);
+  });
 });

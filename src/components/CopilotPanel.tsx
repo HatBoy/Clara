@@ -1114,7 +1114,9 @@ function CopilotPanel({
   // 一条确认气泡——与 /clear 不同不重建消息流）；
   // /stop：中止在途流（abort → catch AbortError 静默；置 stopFlag 让 finally
   // 跳过消息重拉——重拉整组替换会抹掉本地停止反馈。user 消息已在后端、
-  // assistant 未落即丢弃，这轮作废）
+  // assistant 未落即丢弃，这轮作废）。错误轮（error 帧 / 网络失败）同一机制：
+  // buf.markErrored() → finally 据 shouldReloadHistory() 跳过重拉，本地 user 气泡
+  // 与警示气泡留存、「重试」可达——闸门轮次服务端零落库，重拉会把两气泡一起抹掉
   const stopStream = () => {
     const active = activeStreamRef.current;
     if (!active) {
@@ -1298,6 +1300,9 @@ function CopilotPanel({
           // 批量排期草案：上抛 App 开弹窗（面板零卡片零幽灵方块）
           onBulk?.(ev.draft_plan, ev.proposal_id, ev.item_ids);
         } else if (ev.type === "error") {
+          // 错误轮：闸门轮次服务端零落库、agent_error 只落 user 行——置错误标记让 finally
+          // 跳过消息重拉，下方警示气泡与本地 user 气泡一同留存（重试靠两者相邻定位）
+          buf.markErrored();
           dropStreamBubble();
           push({ role: "assistant", content: ev.message, proposalId: null, error: true });
           if (ev.code === "no_model") onModelNotReady?.();
@@ -1308,6 +1313,8 @@ function CopilotPanel({
       .catch((e) => {
         // fetch 网络层失败（后端未起等）——显示为警示气泡；卸载中断不算错
         if (e instanceof DOMException && e.name === "AbortError") return;
+        // 本地 user 气泡留存（重拉整组替换会抹掉它），同错误帧口径
+        buf.markErrored();
         dropStreamBubble();
         showStreamNotice("连接中断，请核对后重试");
       })
@@ -1316,10 +1323,12 @@ function CopilotPanel({
         dropStreamBubble();
         setSending(false);
         setStatusText("");
-        if (buf.isStopped()) {
-          void proposalStore.refreshProposals();
-        } else {
+        // 停止轮 / 错误轮不重拉消息：整组替换会抹掉本地反馈（停止留字、警示气泡），
+        // 只对账建议；正常完成才以服务端真值纠偏
+        if (buf.shouldReloadHistory()) {
           void refreshAll();
+        } else {
+          void proposalStore.refreshProposals();
         }
       });
   };

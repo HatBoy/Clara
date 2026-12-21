@@ -367,7 +367,8 @@ export type ChatEvent =
 
 /**
  * 对话流：POST /api/ai/chat 逐帧回调（注释行 / 坏帧静默丢弃——提示与纠偏以
- * finally 重拉真值为准）。fetch 流读到 EOF 即返回（done 帧后服务端收流）；
+ * finally 重拉真值为准；error 帧轮次例外：面板置 buf.markErrored() 跳过重拉，
+ * 保留本地 user 气泡与警示气泡）。fetch 流读到 EOF 即返回（done 帧后服务端收流）；
  * signal 透传 AbortController（挂载卸载时中断在途流）。
  */
 export async function streamChat(
