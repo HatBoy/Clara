@@ -529,7 +529,7 @@ async def _run_morning() -> None:
                 logger.info("晨间对齐：%s，静默跳过（降级矩阵）", gate.message)
                 return
             report_min = settings.morning_brief_min  # 补账静默判定的报点
-            preflight_fn = _load_agent("agents.graph", "run_preflight")
+            preflight_fn = _load_agent("agents.briefs", "run_preflight")
             if preflight_fn is None:
                 return
             try:
@@ -583,7 +583,7 @@ async def _run_prep() -> None:
                 logger.info("会前准备：低介入档（近14天采纳率<30%），主动清单跳过")
                 return
             report_min = settings.nightly_start_min  # 报点（与夜间整理共用门槛）
-            prep_fn = _load_agent("agents.graph", "run_meeting_prep")
+            prep_fn = _load_agent("agents.briefs", "run_meeting_prep")
             if prep_fn is None:
                 return
             tomorrow = date.today() + timedelta(days=1)
@@ -670,7 +670,7 @@ async def _run_hardtask() -> None:
                 logger.info("高难协助：%s，静默跳过（降级矩阵）", gate.message)
                 return
             report_min = settings.nightly_start_min  # 报点（与夜间整理共用门槛）
-            fn = _load_agent("agents.graph", "run_hard_task")
+            fn = _load_agent("agents.briefs", "run_hard_task")
             if fn is None:
                 return
             from services.job_rules import pick_hard_task
@@ -777,7 +777,7 @@ async def _run_custom_brief(brief_id: str) -> None:
 
             report_min = next(
                 (b.brief_min for b in list_briefs(db) if b.id == brief_id), None)
-            fn = _load_agent("agents.graph", "run_custom_brief")
+            fn = _load_agent("agents.briefs", "run_custom_brief")
             if fn is None:
                 return
             result = await asyncio.to_thread(fn, db, brief_id)
@@ -1206,7 +1206,7 @@ async def _run_nightly() -> None:
                 # 零激活预检在 ai_enabled 之内再加一道——学习段无 LLM 前置需求，
                 # 综述段必须真有激活模型才调；异常单独吞，不炸夜间主流程。
                 if get_active_model(db) is not None:
-                    eve_fn = _load_agent("agents.graph", "run_preflight")
+                    eve_fn = _load_agent("agents.briefs", "run_preflight")
                     if eve_fn is not None:
                         try:
                             eve = await asyncio.to_thread(eve_fn, db, tomorrow)

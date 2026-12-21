@@ -245,7 +245,7 @@ def test_overload_endpoint_detects_chain_halfday_and_recovery_exemption(fresh_db
 
 def test_icebreak_hybrid_uses_llm_steps_when_active_and_falls_back(fresh_db, client, monkeypatch):
     """A3 提案 3：模型激活时用 LLM 拆 3 步挂子任务 + 首步 15m 落位，失败时无缝降级。"""
-    from agents import nodes as agents_nodes
+    from agents import briefs as agents_briefs
     from services import llm as llm_svc
 
     with TestingSessionLocal() as db:
@@ -257,7 +257,7 @@ def test_icebreak_hybrid_uses_llm_steps_when_active_and_falls_back(fresh_db, cli
 
     monkeypatch.setattr(llm_svc, "check_ai", lambda db, settings=None: None)
     monkeypatch.setattr(
-        agents_nodes,
+        agents_briefs,
         "build_hardtask_brief",
         lambda *a, **k: {
             "headline": "先列出三页提纲",
@@ -285,7 +285,7 @@ def test_icebreak_hybrid_uses_llm_steps_when_active_and_falls_back(fresh_db, cli
     def _boom(*a, **k):
         raise RuntimeError("upstream timeout")
 
-    monkeypatch.setattr(agents_nodes, "build_hardtask_brief", _boom)
+    monkeypatch.setattr(agents_briefs, "build_hardtask_brief", _boom)
     r_fb = client.post("/api/strategy/tasks/t-hard-fallback/icebreak")
     assert r_fb.status_code == 200
     assert r_fb.json()["duration_mins"] == 15

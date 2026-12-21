@@ -656,5 +656,77 @@ def test_refinement_edge_cases_earlier_step1_multistep_deadline_and_guards(clien
     assert len(router_hits) == 0 or router_hits[-1]  # 走 qa 预路由或 LLM qa 均可，绝不判 coach
 
 
+def test_split_chat_routing_seam_parity_and_boundaries(client, monkeypatch):
+    """直接对 task_split.should_preroute_split 与 try_handle_split_turn 做边界对拍：
+    - 拆解发起、活跃草案微调、负向排除、危机/偏好守卫、纯问答排除、无匹配回退；
+    - 确保预路由判定与轮次执行共用同一规则源，零语义缝隙。"""
+    from services import llm as llm_svc, task_split
+
+    _activate_model()
+    with TestingSessionLocal() as db:
+        src = tasks.create_task(db, TaskCreate(
+            title="编写季度技术路线图",
+            duration_mins=180,
+            priority=1,
+        ))
+        tid = src.id
+
+    def fake_split_llm(messages, **kwargs):
+        return json.dumps({
+            "headline": "路线图三步拆解",
+            "rationale": "保序推进",
+            "items": [
+                {"title": "路线图·盘点现状", "duration": 60},
+                {"title": "路线图·撰写规划", "duration": 60},
+                {"title": "路线图·评审定稿", "duration": 60},
+            ],
+        }, ensure_ascii=False)
+
+    monkeypatch.setattr(llm_svc, "call_llm", fake_split_llm)
+
+    active = {
+        "proposal_id": "prop-active-1",
+        "source_task_id": tid,
+        "source_title": "编写季度技术路线图",
+        "mode": "auto",
+        "items": [{"title": "旧步骤1", "duration": 60, "start": None}],
+    }
+
+    # 1. 负向排除与非拆解语句：两函数严格同步返回 None
+    for phrase in (
+        "以后长任务不要自动拆解",
+        "删掉拆解好的任务",
+        "拆解后的任务有哪些？",
+        "项目全乱了，帮我拆一下",
+    ):
+        assert task_split.should_preroute_split(phrase, None) is None, phrase
+        with TestingSessionLocal() as db:
+            assert task_split.try_handle_split_turn(db, phrase, None) is None, phrase
+
+    # 活跃草案下：教练复盘/危机/纯时间问句/无关偏好否定词均不被劫持
+    for phrase in (
+        "复盘一下今天的进展",
+        "今天有什么安排？",
+        "项目崩了全乱了",
+        "以后不要在下午排会",
+    ):
+        assert task_split.should_preroute_split(phrase, active) is None, phrase
+        with TestingSessionLocal() as db:
+            assert task_split.try_handle_split_turn(db, phrase, active) is None, phrase
+
+    # 2. 新拆解命中：无匹配库内任务时 try_handle_split_turn 返回 None 回退幕僚长
+    assert task_split.should_preroute_split("帮我拆一下不存在的火星计划", None) == "new"
+    with TestingSessionLocal() as db:
+        assert task_split.try_handle_split_turn(db, "帮我拆一下不存在的火星计划", None) is None
+
+    # 3. 活跃草案微调命中（含豁免「不要」的步骤剔除语）：两函数均命中并产新版草案
+    for phrase in ("不要最后一步", "合并成两块", "第 2 步挪到明天下午"):
+        assert task_split.should_preroute_split(phrase, active) == "refine", phrase
+        with TestingSessionLocal() as db:
+            handled = task_split.try_handle_split_turn(db, phrase, active)
+            assert handled is not None and handled["split_proposal"]["source_task_id"] == tid
+
+
+
 
 

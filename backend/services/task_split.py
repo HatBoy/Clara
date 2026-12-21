@@ -361,6 +361,150 @@ def _period_bounds(
     return (lo, hi) if lo < hi else (day_start_min, day_end_min)
 
 
+# —— 对话拆解意图分类与轮次处理（单一规则源，供 center_router 与 strategist_node 共用） ————
+
+_SPLIT_VERB_RE = re.compile(r"拆解|拆分|分解|拆成|拆一下|帮我拆")
+_SPLIT_QA_GUARD_RE = re.compile(
+    r"(?:拆解后|拆出来|拆好的|拆完后|拆出的).{0,10}(?:什么|哪|多少|吗|呢|有没有|有哪些)"
+)
+_STEP_REMOVE_RE = re.compile(
+    r"(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
+)
+_SPLIT_REFINE_RE = re.compile(
+    r"第\s*[一二三四五六1-6]\s*[步块条个]"
+    r"|合并成?|再拆|拆细|拆成|拆少|拆多|太细|太粗|太碎|太长|太短"
+    r"|集中.{0,4}(?:今天|当天|明天|一块|一起)|分散.{0,4}(?:多[天日]|几天|排)"
+    r"|全[部都]?.{0,3}(?:排|放|挪|改|搞定|完成)"
+    r"|(?:挪|移|调|改)[到成在].{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d+\s*[点时分钟块步])"
+    r"|^(?:帮我|请你?|麻烦)?(?:排到|排在|安排到|安排在|放到).{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上)"
+    r"|(?:今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]).{0,3}(?:排完|搞定|做完)"
+    r"|(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
+    r"|每[步块].{0,4}\d+\s*分钟"
+)
+_COACH_NON_SPLIT_RE = re.compile(r"复盘|总结|拖延|写不动|破局|领导|面谈|谈判|拒绝同事|怎么准备")
+
+
+def _has_active_split(active_split: dict | None) -> bool:
+    return isinstance(active_split, dict) and bool(active_split.get("source_task_id"))
+
+
+def _classify_split_turn(
+    raw: str, active_split: dict | None
+) -> str | None:
+    """对话拆解单一分类器：返回 'refine' | 'new' | None。
+
+    路由谓词 should_preroute_split 与执行处理器 try_handle_split_turn 共用此函数，
+    消除预路由命中拆解却在执行期漏判给通用大模型的语义缝隙。"""
+    from agents.nodes import _DELETE_VERB_RE, _PREF_NEG_RE, _QUESTION_RE, _TIME_HINT_RE
+    from agents.strategist.classifier import _CRISIS_RE
+
+    text = (raw or "").strip()
+    if not text:
+        return None
+    has_split_verb = bool(
+        _SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text)
+    )
+    delete_hit = bool(_DELETE_VERB_RE.search(text))
+    neg_hit = bool(_PREF_NEG_RE.search(text))
+    crisis_hit = bool(_CRISIS_RE.search(text))
+    step_remove_hit = bool(_STEP_REMOVE_RE.search(text))
+    question_hit = bool(_QUESTION_RE.search(text))
+    time_hit = bool(_TIME_HINT_RE.search(text))
+
+    if (
+        _has_active_split(active_split)
+        and not _COACH_NON_SPLIT_RE.search(text)
+        and (not neg_hit or step_remove_hit)
+        and not crisis_hit
+        and (
+            bool(_SPLIT_REFINE_RE.search(text))
+            or has_split_verb
+            or infer_split_mode(text, default="") != ""
+            or (time_hit and not delete_hit and not question_hit)
+        )
+    ):
+        return "refine"
+
+    if has_split_verb and not delete_hit and not neg_hit and not crisis_hit:
+        return "new"
+    return None
+
+
+def should_preroute_split(raw: str, active_split: dict | None = None) -> str | None:
+    """供中枢路由调用的单一拆解预路由判定谓词：返回 'refine' | 'new' | None。"""
+    return _classify_split_turn(raw, active_split)
+
+
+def try_handle_split_turn(
+    db: Session,
+    raw: str,
+    active_split: dict | None,
+    *,
+    status_cb=None,
+) -> dict | None:
+    """对话拆解轮次尝试处理器（供 strategist_node 调用）。
+
+    - 命中活跃拆解草案微调且未改指其他任务 → 就地生成新版 split 草案替代旧卡；
+    - 命中库内单次未完成任务的拆解诉求 → 产出 kind='split' 替换式草案；
+    - 其余情形返回 None，由调用方交还幕僚长子图处理。"""
+    text = (raw or "").strip()
+    kind = _classify_split_turn(text, active_split)
+    if kind is None:
+        return None
+
+    has_split_verb = bool(
+        _SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text)
+    )
+    matched_new = match_split_target_task(db, text) if has_split_verb else None
+
+    if (
+        kind == "refine"
+        and _has_active_split(active_split)
+        and (matched_new is None or matched_new.id == active_split["source_task_id"])
+    ):
+        if status_cb is not None:
+            status_cb("正在根据你的要求重新调整拆解草案…")
+        next_mode = infer_split_mode(text, default="auto")
+        try:
+            payload, summary = build_split_plan(
+                db,
+                str(active_split["source_task_id"]),
+                mode=next_mode,
+                instruction=text,
+                previous_items=active_split.get("items") or [],
+                previous_mode=active_split.get("mode") or "auto",
+                allow_rule_fallback=False,
+            )
+        except (KeyError, TaskSplitConflictError):
+            return {
+                "resolved_proposal": {
+                    "proposal_id": active_split["proposal_id"],
+                    "outcome": "ignored",
+                },
+                "final_reply": "原任务已变更或已完成，无法继续调整该拆解草案，请刷新查看。",
+            }
+        except ValueError as exc:
+            return {"final_reply": f"暂时无法调整该拆解草案：{exc}"}
+        return {"split_proposal": payload, "final_reply": summary}
+
+    if matched_new is not None:
+        if status_cb is not None:
+            status_cb("正在拆解任务并保序排期…")
+        try:
+            payload, summary = build_split_plan(
+                db,
+                matched_new.id,
+                mode=infer_split_mode(text, default="auto"),
+                instruction=text,
+                allow_rule_fallback=False,
+            )
+        except (KeyError, TaskSplitConflictError, ValueError) as exc:
+            return {"final_reply": f"暂时无法拆解「{matched_new.title}」：{exc}"}
+        return {"split_proposal": payload, "final_reply": summary}
+
+    return None
+
+
 def match_split_target_task(db: Session, user_input: str) -> Task | None:
     """在当前未完成单次任务中定位对话拆解所指的原大任务；无明确匹配时返回 None。"""
     from services.tasks import normalize_title

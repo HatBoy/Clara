@@ -34,12 +34,13 @@ build_graph()：返回编译后的图；壳以 graph().invoke(initial_state) 驱
 故默认不挂 checkpointer，见 build_graph 注释）。initial_state 由壳构造：
 {"user_input": str, "memory_rules": list[str]}（memory_rules 已按 user_manual 优先 +
 confidence 降序排好，预算截断直接头部切片）。
-run_ingest(db, day) / run_preflight(db, day)：工作流独立入口，签名冻结。
+run_ingest(db, day)：工作流独立入口，签名冻结。
+非对话图定时简报与纪要提炼（run_preflight / run_meeting_prep / run_meeting_minutes /
+run_hard_task / run_custom_brief）已收拢至 agents/briefs.py（本模块仅保留兼容重导出）。
 """
 
 import json
 import logging
-import re
 import threading
 from datetime import date, datetime, timedelta
 from typing import TYPE_CHECKING
@@ -49,6 +50,13 @@ from langgraph.checkpoint.memory import MemorySaver
 from sqlalchemy.orm import Session
 
 from agents import nodes
+from agents.briefs import (  # 兼容重导出（非图定时简报已收拢至 agents/briefs.py）
+    run_custom_brief,
+    run_hard_task,
+    run_meeting_minutes,
+    run_meeting_prep,
+    run_preflight,
+)
 from agents.common import bump_day_load, status_emitter
 from agents.parsing import is_int as _is_int, loads_obj as _loads_obj
 from agents.prompts import MERGE_PROMPT, SOURCE_DIGEST_PROMPT
@@ -699,268 +707,6 @@ def run_ingest(db: Session, day: date) -> dict:
     )
 
 
-# 生日/纪念日前瞻（2026-10-22 批 5 场景用例）：晨间扫描标题命中 → 零 LLM 模板
-# 出 kind=inbox「准备礼物」待办卡（礼物后置倒推的场景化形态——不建 LLM 循环）
-_BIRTHDAY_RE = re.compile(r"生日|纪念日")
-_BIRTHDAY_LOOKAHEAD_DAYS = 7
-
-
-def _birthday_inbox_items(db: Session, day: date) -> list[dict]:
-    """未来 7 天已排期任务标题命中生日/纪念日 → 礼物准备待办条目（去重：近
-    7 天已出的 kind=inbox 卡里有同名条目不再重出——晨跑连出 7 天卡会刷屏；
-    proposals 拉回 Python 比对，量小）。纯规则零 LLM。"""
-    from models import Proposal
-    from services.tasks import expand_occurrences, list_tasks
-    from sqlalchemy import select
-
-    lo = datetime(day.year, day.month, day.day)
-    hi = lo + timedelta(days=_BIRTHDAY_LOOKAHEAD_DAYS + 1)
-    hits = []
-    seen_occ: set[tuple[str, date]] = set()
-    for t in list_tasks(db, start=lo, end=hi):
-        if not _BIRTHDAY_RE.search(t.title or ""):
-            continue
-        # 重复系列展开实例（2026-11-16 优化批 2）：年度生日/纪念日的主行
-        # start_time 可能落在窗口外，只看主行会漏掉窗口内的实例。
-        if getattr(t, "recurrence_rule", None):
-            occs = expand_occurrences(t, lo, hi)
-        else:
-            occs = [t.start_time] if t.start_time and lo <= t.start_time < hi else []
-        for occ in occs:
-            k = (t.title, occ.date())
-            if k in seen_occ:
-                continue
-            seen_occ.add(k)
-            hits.append({
-                "title": f"为「{t.title[:22]}」准备礼物",
-                "duration": 30,
-                "notes": f"{occ:%m-%d} {t.title}，提前选购与包装",
-            })
-    if not hits:
-        return []
-    recent = db.scalars(select(Proposal).where(
-        Proposal.kind == "inbox",
-        Proposal.created_at >= datetime.now() - timedelta(days=_BIRTHDAY_LOOKAHEAD_DAYS),
-    )).all()
-    seen = {it.get("title") for p in recent
-            for it in (p.payload or {}).get("items") or [] if isinstance(it, dict)}
-    return [h for h in hits if h["title"] not in seen]
-
-
-def run_preflight(db: Session, day: date) -> dict:
-    """晨间简报 / 前夜综述独立入口（services/workflows.py 消费，签名冻结）：
-    strategist 子图 cron 直调（2026-10-21 Track B 批 6 收编——旧
-    build_coach_brief 链退役，晨夜形态改由子图场景段承担）。
-
-    保留：静好分支（day 无任务零 LLM 早退，坑 ⑦ final_reply 恒有意义）、
-    人格前置 rules、is_eve 判定（day>今天 → nightly 前夜综述 / morning 晨间
-    启航）。旧版代码层高优筛选退役——morning 场景段「挑 1 件高能耗硬骨头」
-    方法论承担选择职责（秘书化方向：给全盘视野让模型判断）。
-    LLM 调用数 1（子图大脑单次，与旧链持平）。
-
-    新增：cron 轮 memory 问询承接——dispatcher 出 question_plan（kind=memory）
-    时由本入口落 question 行（cron 消费端无 pending 通道，落库归此单点），
-    ask 已由 dispatcher 拼进 final_reply；返回 question_proposal_id 键供消费端
-    把 assistant 消息锚点挂问询行——不挂则消息锚点落在 preflight 行上，
-    active_pending 找不到 kind=question 的锚点，问询次日失活（返回键增量，
-    {"preflight", "final_reply"} 原两键不变）。
-    新增：生日/纪念日前瞻（2026-10-22 批 5）——晨间形态零 LLM 扫描未来 7 天
-    标题命中 → kind=inbox 礼物准备待办卡（近 7 天已出同名条目不重出）。"""
-    from services.ai_data import create_proposal
-    from services.tasks import list_tasks
-
-    lo = datetime(day.year, day.month, day.day)  # day 0 点 → +1 天，一次窗口查询
-    hi = lo + timedelta(days=1)
-    # 重复系列只在"当天确有实例"时才算今天有安排（2026-11-16 优化批 2）：
-    # 窗口查询恒返回全部系列主行，直接判非空会让静好分支永久失效（空简报）。
-    from services.tasks import expand_occurrences
-
-    tasks = [t for t in list_tasks(db, start=lo, end=hi)
-             if not getattr(t, "recurrence_rule", None)
-             or expand_occurrences(t, lo, hi)]
-    is_eve = day > date.today()
-    # 生日/纪念日前瞻（批 5）：晨间形态才扫（夜综述聚焦明日复盘，礼物提醒
-    # 放早上更贴习惯）；出卡不并简报卡——kind=inbox 独立收件箱清单卡，采纳后
-    # 逐条入收件箱，消息锚点挂生日卡自身
-    birthday_note = ""
-    if not is_eve:
-        # 低介入档跳过生日前瞻（优化批 5 信任闸）：近 14 天采纳率 <30% 时主动
-        # 推送物降频——简报本体照出（被动应答保留），礼物卡这类加餐先撤
-        from services.ai_data import trust_tier
-
-        if trust_tier(db) == "low":
-            logger.info("[preflight] 低介入档：生日前瞻卡跳过（近14天采纳率<30%）")
-        else:
-            gifts = _birthday_inbox_items(db, day)
-            if gifts:
-                gift_prop = create_proposal(db, kind="inbox", payload={"items": gifts})
-                from services.ai_data import append_message
-
-                append_message(db, role="assistant",
-                               content=f"未来 {_BIRTHDAY_LOOKAHEAD_DAYS} 天内有生日/纪念日事项，已出「准备礼物」待办卡，记得提前安排～",
-                               proposal_id=gift_prop.id)
-                birthday_note = f"（另：未来 {len(gifts)} 项生日/纪念日，已出礼物准备待办卡）"
-    if not tasks:
-        quiet = f"{day.month}月{day.day}日没有已排期日程，节奏放松"
-        return {"preflight": {"headline": f"{quiet}～", "checklist": []},
-                "final_reply": f"{quiet}的一天，无需特别准备。{birthday_note}".rstrip()}
-
-    # 注入上下文单源（2026-11-17 架构批 1）：人格前置保持（2026-10-20 晨/夜简报
-    # 同受回复风格与管理哲学引导）；分级格式与顺序约束收在 ai_data.injected_rules
-    from services.ai_data import injected_rules
-
-    rules = injected_rules(db).all
-    from agents.strategist import strategist_app
-
-    result = strategist_app.invoke({
-        "user_input": "", "memory_rules": rules, "pending": None,
-        "trigger": "nightly" if is_eve else "morning",
-    })
-    out = {"preflight": result.get("preflight") or {"headline": "简报生成失败",
-                                                    "checklist": []},
-           "final_reply": result.get("final_reply") or ""}
-    if birthday_note:  # 生日卡附注并入简报回复（静好分支已拼，此处覆盖常态）
-        out["final_reply"] += birthday_note
-    question = result.get("question_plan")
-    if isinstance(question, dict) and question.get("kind") == "memory":
-        row = create_proposal(db, kind="question", payload={
-            "kind": "memory", "entries": [],
-            "rule": question.get("rule") or {},
-            "ask_text": question.get("ask_text") or out["final_reply"]})
-        out["question_proposal_id"] = row.id
-    return out
-
-
-def run_meeting_prep(db: Session, day: date) -> dict:
-    """会前准备独立入口（services/workflows.py prep 流消费，签名冻结）：
-    规则层识别 day 重要会议（job_rules.pick_important_meetings，纯规则零 LLM，
-    单次+重复系列两路合流）→ 空清单零 LLM 直接返回 → build_prep_brief 单次
-    调用产各会议准备清单 → 条目回填 title/start 展示字段（LLM 只回 task_id/
-    headline/checklist，白名单后滤防幻觉）→
-    {"meetings": [{task_id, title, start, headline, checklist}], "final_reply"}。
-    解析失败/全部免备 → meetings 空数组（调用方静默零卡零消息）。LLM 调用数 0-1。
-    """
-    from services.job_rules import pick_important_meetings
-    from services.tasks import _task_dur
-
-    meetings = pick_important_meetings(db, day)
-    if not meetings:
-        return {"meetings": [], "final_reply": ""}
-    # 建议史回放（2026-11-01 优化批 7）：该会议此前的 prep 卡处理痕迹——重推
-    # 清单记得「上次你删了哪条准备项」，不再重复推被拒项（近 30 天 kind=prep
-    # 行里按 task_id 匹配，取最近一次已决）
-    from models import Proposal
-    from sqlalchemy import select as _sel
-
-    hist: dict[str, dict] = {}
-    # 按时间倒序取近 20 张（2026-11-16 优化批 2）：原查询无 order_by，
-    # 「取最近一次已决」可能拿到最早的卡，重推清单参考到过期偏离。
-    for p in db.scalars(_sel(Proposal).where(
-            Proposal.kind == "prep",
-            Proposal.created_at >= datetime.now() - timedelta(days=30))
-            .order_by(Proposal.created_at.desc()).limit(20)):
-        if not p.outcome:
-            continue
-        for m in (p.payload or {}).get("meetings") or []:
-            tid = m.get("task_id")
-            if isinstance(tid, str) and tid not in hist:
-                pl = p.payload or {}
-                hist[tid] = {"outcome": p.outcome,
-                             "reject_reason": pl.get("reject_reason"),
-                             "modified_diff": (pl.get("modified_diff")
-                                               or pl.get("item_diffs"))}
-
-    def _minutes_carryover(task_id: str) -> dict | None:
-        """该会议上期纪要行动项完成情况（批 3 prep 联动）：source_key 前缀
-        匹配的行动项行数与 done 计数，遗留标题 ≤5 条——系列会议（同主行
-        task_id）与单次会议同口径；无行动项返回 None。"""
-        from models import Task as _Task
-
-        rows = list(db.scalars(_sel(_Task).where(
-            _Task.source_key == f"minutes:{task_id}",
-            _Task.is_deleted.is_(False)).limit(20)))
-        if not rows:
-            return None
-        done = sum(1 for r in rows if r.done_at is not None)
-        leftover = [r.title for r in rows if r.done_at is None][:5]
-        return {"done": done, "total": len(rows), "leftover": leftover}
-
-    payload = []
-    for t, occ in meetings:
-        entry = {
-            "task_id": t.id,
-            "title": t.title,
-            "start": occ.isoformat(),
-            "priority": t.priority,
-            "duration_mins": _task_dur(t),
-            "notes": (t.notes or "").strip()[:60],
-            "recurrence": t.recurrence_rule is not None,
-        }
-        if t.id in hist:
-            entry["history"] = hist[t.id]
-        carry = _minutes_carryover(t.id)
-        if carry:
-            entry["minutes_carryover"] = carry
-        payload.append(entry)
-    # 注入上下文单源（2026-11-17 架构批 1）：core 传 build 双段渲染，
-    # 顺序约束收在 ai_data.injected_rules（原 9 处配方逐字拷贝收敛）
-    from services.ai_data import injected_rules
-
-    inj = injected_rules(db)
-    parsed, reply = nodes.build_prep_brief(payload, inj.all, day.isoformat(),
-                                           core_rules=inj.core)
-    by_id = {p["task_id"]: p for p in payload}
-    meetings_out = [
-        {
-            "task_id": m["task_id"],
-            "title": by_id[m["task_id"]]["title"],
-            "start": by_id[m["task_id"]]["start"],
-            "headline": m["headline"],
-            "checklist": m["checklist"],
-        }
-        for m in parsed
-    ]
-    return {"meetings": meetings_out, "final_reply": reply}
-
-
-def run_meeting_minutes(db: Session, task_id: str | None, text: str) -> dict:
-    """会后纪要提炼独立入口（routers/ai_coach.py meeting-minutes 端点消费，
-    2026-11-10 增）：task_id 给定则回读会议元信息（存在性由壳前置 404 判定，
-    这里信任传入 id；已删/查无按未关联处理），build_minutes_brief 单次 LLM
-    提炼行动项 →
-    {"headline", "items", "final_reply", "meeting": {task_id, title, start} | None}。
-    提炼失败（非 JSON 全空）原样上抛语义由壳判（不建空壳卡）。LLM 调用数 1。"""
-    from models import Task
-    from services.tasks import _task_dur
-
-    meeting_out: dict | None = None
-    meeting_payload: dict | None = None
-    if task_id:
-        t = db.get(Task, task_id)
-        if t is not None and not t.is_deleted:
-            meeting_payload = {
-                "title": t.title,
-                "start": t.start_time.isoformat() if t.start_time else None,
-                "duration_mins": _task_dur(t),
-                "priority": t.priority,
-                "notes": (t.notes or "").strip()[:60],
-            }
-            meeting_out = {"task_id": t.id, "title": t.title,
-                           "start": meeting_payload["start"]}
-    # 注入上下文单源（同 run_meeting_prep）+ 去重对照（批 2：收件箱既有未完成待办）
-    from services.ai_data import injected_rules
-
-    inj = injected_rules(db)
-    from services import tasks as tasks_svc
-
-    existing = [t.title for t in tasks_svc.list_tasks(db, unscheduled=True)[:20]]
-    headline, items, reply = nodes.build_minutes_brief(
-        meeting_payload, text, inj.all, core_rules=inj.core,
-        existing_titles=existing)
-    return {"headline": headline, "items": items, "final_reply": reply,
-            "meeting": meeting_out}
-
-
 def _compact_chunks(msgs: list) -> list[list[dict]]:
     """压缩片段切块（纯函数，2026-10-26 增）：单条超长截 CHAT_COMPACT_MSG_CHARS
     加"（超长截断）"标记，再按 CHAT_COMPACT_CHUNK_CHARS 贪心组块——防单次压缩
@@ -1139,14 +885,9 @@ _STRATEGIST_EXITS = ("resolved_proposal", "question_plan", "final_reply",
                      "draft_plan", "preflight", "inbox_items")
 
 
-_COACH_NON_SPLIT_RE = re.compile(r"复盘|总结|拖延|写不动|破局|领导|面谈|谈判|拒绝同事|怎么准备")
-
-
 def strategist_node(state: AgentState) -> dict:
-    """教练分支包装节点（Track B 批 5 翻转；long-task-split 票 04 接入统一拆解与活跃草案微调）：
-    1) 存在活跃未决 split 草案且用户在微调该草案 → 就地生成新版 split 草案替代旧卡；
-    2) 命中库内任务的拆解诉求 → 直走 task_split 产出 kind="split" 替换式草案；
-    3) 其余常规教练场景（含无匹配库内任务的抽象规划）继续走 strategist_app 子图。"""
+    """教练分支包装节点：先交由 services.task_split.try_handle_split_turn 处理
+    活跃拆解草案微调或新任务拆解（ADR-0002 替换式模型），返回 None 时交还 strategist_app 子图。"""
     from database import SessionLocal as _SL
     from services import ai_data, task_split
 
@@ -1158,60 +899,11 @@ def strategist_node(state: AgentState) -> dict:
                 if "active_split" in state
                 else ai_data.active_split(db)
             )
-            has_split_verb = nodes.is_split_verb(raw)
-            matched_new = task_split.match_split_target_task(db, raw) if has_split_verb else None
-
-            # ① 活跃 split 草案自然语言微调（除非用户明确点名拆解另一个不同任务）
-            if (
-                isinstance(active_split, dict)
-                and active_split.get("source_task_id")
-                and (matched_new is None or matched_new.id == active_split["source_task_id"])
-                and not _COACH_NON_SPLIT_RE.search(raw)
-                and (
-                    nodes.is_split_refinement(raw)
-                    or has_split_verb
-                    or task_split.infer_split_mode(raw, default="") != ""
-                    or nodes.has_time_hint(raw)
-                )
-            ):
-                status_emitter()("正在根据你的要求重新调整拆解草案…")
-                next_mode = task_split.infer_split_mode(raw, default="auto")
-                try:
-                    payload, summary = task_split.build_split_plan(
-                        db,
-                        str(active_split["source_task_id"]),
-                        mode=next_mode,
-                        instruction=raw,
-                        previous_items=active_split.get("items") or [],
-                        previous_mode=active_split.get("mode") or "auto",
-                        allow_rule_fallback=False,
-                    )
-                except (KeyError, task_split.TaskSplitConflictError):
-                    return {
-                        "resolved_proposal": {
-                            "proposal_id": active_split["proposal_id"],
-                            "outcome": "ignored",
-                        },
-                        "final_reply": "原任务已变更或已完成，无法继续调整该拆解草案，请刷新查看。",
-                    }
-                except ValueError as exc:
-                    return {"final_reply": f"暂时无法调整该拆解草案：{exc}"}
-                return {"split_proposal": payload, "final_reply": summary}
-
-            # ② 发起新任务拆解（命中库内单次未完成任务 → 统一产出 kind="split" 替换草案）
-            if matched_new is not None:
-                status_emitter()("正在拆解任务并保序排期…")
-                try:
-                    payload, summary = task_split.build_split_plan(
-                        db,
-                        matched_new.id,
-                        mode=task_split.infer_split_mode(raw, default="auto"),
-                        instruction=raw,
-                        allow_rule_fallback=False,
-                    )
-                except (KeyError, task_split.TaskSplitConflictError, ValueError) as exc:
-                    return {"final_reply": f"暂时无法拆解「{matched_new.title}」：{exc}"}
-                return {"split_proposal": payload, "final_reply": summary}
+            handled = task_split.try_handle_split_turn(
+                db, raw, active_split, status_cb=status_emitter()
+            )
+            if handled is not None:
+                return handled
 
     from agents.strategist import strategist_app  # 延迟 import 防环
 
@@ -1240,86 +932,6 @@ def _route_shortcut(state: AgentState) -> str:
     正常七分类。final_reply 此刻非空 ⇔ 短路命中（initial_state 无此键，后续
     分支节点尚未跑），判定无歧义。"""
     return END if state.get("final_reply") else "center_router"
-
-
-def run_hard_task(db: Session, task_id: str) -> dict | None:
-    """高难协助入口（workflows hardtask 流消费，签名冻结；2026-12-18 票 05 收编至
-    统一 task_split 服务）：规则层复核资格（认领与执行间任务可能刚被排期/完成/删除）
-    → 不符静默 None → task_split.build_split_plan(allow_rule_fallback=False, allow_skip=True)
-    产出带排期的替换式拆解草案载荷 → skip/不可用/解析失败返回 None（调用方静默零卡）。
-    LLM 调用数 0-1。
-    """
-    from datetime import datetime as _dt
-    from services import task_split, tasks as tasks_svc
-    from services.job_rules import hard_task_score
-    from services.llm import NoActiveModelError
-
-    task = tasks_svc.get_task(db, task_id)
-    if task is None or hard_task_score(task, _dt.now()) is None:
-        return None
-    try:
-        payload, summary = task_split.build_split_plan(
-            db,
-            task.id,
-            mode="auto",
-            allow_rule_fallback=False,
-            allow_skip=True,
-        )
-    except (
-        task_split.TaskSplitSkippedError,
-        task_split.TaskSplitUnavailableError,
-        task_split.TaskSplitConflictError,
-        NoActiveModelError,
-        KeyError,
-        ValueError,
-    ):
-        return None
-    payload = {**payload, "workflow_source": "hardtask"}
-    return {
-        "task_id": task.id,
-        "title": task.title,
-        "headline": payload["headline"],
-        "payload": payload,
-        "summary": summary,
-    }
-
-
-def run_custom_brief(db: Session, brief_id: str) -> dict | None:
-    """自定义简报入口（workflows brief 流消费，签名冻结）：行已删/停用 →
-    静默 None（认领后窗口内停用，停用意图优先）；纯规则组当日数据
-    （今日任务截 20 条 / 负荷率 / 未排期计数，零 LLM）→ build_custom_brief
-    单次调用 → 解析失败 None。LLM 调用数 1。
-    """
-    from models import CustomBrief
-    from services.workflows import load_ratio
-    from services.tasks import list_tasks
-
-    brief = db.get(CustomBrief, brief_id)
-    if brief is None or not brief.enabled:
-        return None
-    day0 = datetime.combine(date.today(), datetime.min.time())
-    tasks_today = list_tasks(db, start=day0, end=day0 + timedelta(days=1))[:20]
-    unscheduled = list_tasks(db, unscheduled=True)
-    tasks_payload = [
-        {
-            "title": t.title,
-            "start": t.start_time.isoformat() if t.start_time else None,
-            "priority": t.priority,
-            "duration_mins": t.duration_mins,
-        }
-        for t in tasks_today
-    ]
-    # 注入上下文单源（2026-11-17 架构批 1）：core 传 build 双段渲染，
-    # 顺序约束收在 ai_data.injected_rules（原 9 处配方逐字拷贝收敛）
-    from services.ai_data import injected_rules
-
-    inj = injected_rules(db)
-    parsed = nodes.build_custom_brief(
-        brief.instruction, tasks_payload, load_ratio(db, date.today()),
-        len(unscheduled), inj.all, date.today().isoformat(), core_rules=inj.core)
-    if parsed is None:
-        return None
-    return {"headline": parsed["headline"], "body": parsed["body"]}
 
 
 def build_graph(checkpointer=None):

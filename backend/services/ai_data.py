@@ -576,6 +576,50 @@ def pending_prep_by_task(db: Session) -> dict[str, str]:
     return mapping
 
 
+def recent_inbox_proposal_titles(db: Session, *, days: int = 7) -> set[str]:
+    """近 days 天内 kind=inbox 建议卡中出现过的条目标题集合（生日前瞻去重）。"""
+    rows = db.scalars(
+        select(Proposal).where(
+            Proposal.kind == "inbox",
+            Proposal.created_at >= datetime.now() - timedelta(days=days),
+        )
+    ).all()
+    return {
+        it.get("title")
+        for p in rows
+        for it in (p.payload or {}).get("items") or []
+        if isinstance(it, dict) and isinstance(it.get("title"), str)
+    }
+
+
+def recent_prep_history(
+    db: Session, *, days: int = 30, limit: int = 20
+) -> dict[str, dict]:
+    """近 days 天内已决 kind=prep 卡按 task_id 索引的最近一次处理痕迹。"""
+    hist: dict[str, dict] = {}
+    for p in db.scalars(
+        select(Proposal)
+        .where(
+            Proposal.kind == "prep",
+            Proposal.created_at >= datetime.now() - timedelta(days=days),
+        )
+        .order_by(Proposal.created_at.desc())
+        .limit(limit)
+    ):
+        if not p.outcome:
+            continue
+        pl = p.payload or {}
+        for m in pl.get("meetings") or []:
+            tid = m.get("task_id")
+            if isinstance(tid, str) and tid not in hist:
+                hist[tid] = {
+                    "outcome": p.outcome,
+                    "reject_reason": pl.get("reject_reason"),
+                    "modified_diff": pl.get("modified_diff") or pl.get("item_diffs"),
+                }
+    return hist
+
+
 # modified 偏离比对的字段域（优化批 4）：schedule 条目与 inbox 条目的公共可编辑键
 _DIFF_FIELDS = ("title", "start", "start_time", "duration", "duration_mins",
                 "priority", "notes")

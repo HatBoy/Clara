@@ -135,7 +135,7 @@ def meeting_minutes(body: MinutesIn, db: Session = Depends(get_db)):
         t = db.get(Task, body.task_id)
         if t is None or t.is_deleted:
             raise HTTPException(404, "会议日程不存在")
-    from agents.graph import run_meeting_minutes
+    from agents.briefs import run_meeting_minutes
 
     result = run_meeting_minutes(db, body.task_id, body.text)
     headline = result.get("headline") or ""

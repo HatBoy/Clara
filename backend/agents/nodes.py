@@ -87,41 +87,10 @@ _PRIORITY_LABELS = {1: "高", 2: "中", 3: "低"}
 # 滚动摘要注入前缀（qa/smalltalk 经 _with_chat_history 同款拼接——2026-10-21
 # 复查批 A 提常量，改文案只动一处）
 _CHAT_SUMMARY_PREFIX = "（更早对话的脉络摘要，供衔接参考）"
-# 高确信幕僚长（coach）预路由词表（模块级预编译，避免热路径反复编译正则）
-_SPLIT_VERB_RE = re.compile(r"拆解|拆分|分解|拆成|拆一下|帮我拆")
-_SPLIT_QA_GUARD_RE = re.compile(r"(?:拆解后|拆出来|拆好的|拆完后|拆出的).{0,10}(?:什么|哪|多少|吗|呢|有没有|有哪些)")
-_STEP_REMOVE_RE = re.compile(
-    r"(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
-)
-_SPLIT_REFINE_RE = re.compile(
-    r"第\s*[一二三四五六1-6]\s*[步块条个]"
-    r"|合并成?|再拆|拆细|拆成|拆少|拆多|太细|太粗|太碎|太长|太短"
-    r"|集中.{0,4}(?:今天|当天|明天|一块|一起)|分散.{0,4}(?:多[天日]|几天|排)"
-    r"|全[部都]?.{0,3}(?:排|放|挪|改|搞定|完成)"
-    r"|(?:挪|移|调|改)[到成在].{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上|\d+\s*[点时分钟块步])"
-    r"|^(?:帮我|请你?|麻烦)?(?:排到|排在|安排到|安排在|放到).{0,8}(?:今天|明天|后天|大后天|周[一二三四五六日天]|星期[一二三四五六日天]|上午|下午|晚上)"
-    r"|(?:今天|明天|后天|周[一二三四五六日天]|星期[一二三四五六日天]).{0,3}(?:排完|搞定|做完)"
-    r"|(?:去掉|删掉|移除|不要).{0,6}(?:第\s*[一二三四五六1-6]\s*[步块条个]|最后一步|那[一]?[步块])"
-    r"|每[步块].{0,4}\d+\s*分钟"
-)
+# 高确信幕僚长（coach）预路由词表（拆解分类/微调/负向排除规则已收口至 services.task_split）
 _COACH_HINT_RE = re.compile(
     r"(?:帮我拆解|拆解一下|拆成子任务|复盘一下今天|总结一下今天|拖延|写不动|怎么破局|如何破局)"
 )
-
-
-def is_split_verb(text: str) -> bool:
-    """判定原话是否包含明确任务拆解强词（排除已拆解结果的纯查询问句）。"""
-    return bool(_SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text))
-
-
-def is_split_refinement(text: str) -> bool:
-    """判定原话是否命中活跃拆解草案的自然语言微调模式。"""
-    return bool(_SPLIT_REFINE_RE.search(text))
-
-
-def has_time_hint(text: str) -> bool:
-    """判定原话是否包含时间/日期线索。"""
-    return bool(_TIME_HINT_RE.search(text))
 
 
 
@@ -396,25 +365,13 @@ def center_router(state: AgentState) -> dict:
         # 规则：危机情绪一律 coach），词表单源在 classifier
         from agents.strategist.classifier import _CRISIS_RE
 
-        # 活跃拆解草案自然语言微调预路由（long-task-split 票 04）：存在未决 split 草案时，
-        # 「全排今天搞定」「第 2 步挪到周五上午」「拆太细了合并成 3 块」「不要最后一步」优先直达 coach，
-        # 避免被 schedule/qa/delete 抢单（步骤剔除句豁免 _PREF_NEG_RE 中的「不要」）
-        active_split = state.get("active_split")
-        if (isinstance(active_split, dict) and active_split.get("source_task_id")
-                and is_split_refinement(raw)
-                and (not _PREF_NEG_RE.search(raw) or _STEP_REMOVE_RE.search(raw))
-                and not _CRISIS_RE.search(raw)):
-            logger.info("[router] 规则预路由 → coach（活跃拆解草案微调，零 LLM）")
-            return _early("coach")
+        # 任务拆解与活跃草案微调预路由（单一谓词收口至 services.task_split，
+        # 与 strategist_node 的 try_handle_split_turn 共享同一份意图与负向排除规则）
+        from services.task_split import should_preroute_split
 
-        # 任务拆解预路由（long-task-split 票 04）：拆解强词与时间/排期表达并存时
-        # （如「把大任务拆成几步排到明天」「拆分一下并安排到后天」）必须优先于 schedule / qa
-        # 预路由，避免被普通排期或疑问词「几」抢单
-        if (is_split_verb(raw)
-                and not _DELETE_VERB_RE.search(raw)
-                and not _PREF_NEG_RE.search(raw)
-                and not _CRISIS_RE.search(raw)):
-            logger.info("[router] 规则预路由 → coach（任务拆解，零 LLM）")
+        split_kind = should_preroute_split(raw, state.get("active_split"))
+        if split_kind is not None:
+            logger.info("[router] 规则预路由 → coach（拆解：%s，零 LLM）", split_kind)
             return _early("coach")
 
         if (_SCHEDULE_VERB_RE.search(raw) and _TIME_HINT_RE.search(raw)
@@ -788,141 +745,13 @@ def smalltalk_node(state: AgentState) -> dict:
 
 
 
-# —— 会前准备（prep 定时流，2026-10-20 增）：夜间报点后多会议合并单次 LLM ————————
-
-# prep 输出预算：多会议 × checklist 合并一次返回，比教练单卡略宽
-_PREP_MAX_TOKENS = 1200
-
-
-def _parse_prep_out(out: str, valid_ids: set[str]) -> tuple[list[dict], str]:
-    """会前准备 LLM 输出解析 → (meetings 条目, reply)。
-
-    防御口径：task_id 不在输入白名单 → 丢条（幻觉防御，同 MERGE 溯源白名单
-    后滤先例）；headline 非法或 checklist 全空的会议 → 整条丢（提示词"宁空
-    勿凑"的落地——无实质准备点的会议不出卡条）；整体非 JSON → 空列表交
-    调用方静默收场（prep 是后台流，无兜底卡形态）。"""
-    data = loads_obj(out)
-    if data is None:
-        return [], ""
-    meetings: list[dict] = []
-    for m in data.get("meetings") or []:
-        if not isinstance(m, dict):
-            continue
-        tid = m.get("task_id")
-        headline = m.get("headline")
-        if not isinstance(tid, str) or tid not in valid_ids:
-            continue
-        if not isinstance(headline, str) or not headline.strip():
-            continue
-        checklist = []
-        for item in (m.get("checklist") or [])[:6]:
-            if isinstance(item, str) and item.strip():
-                checklist.append(item.strip()[:40])
-        if not checklist:
-            continue
-        meetings.append({"task_id": tid, "headline": headline.strip()[:30], "checklist": checklist})
-    reply = data.get("reply")
-    return meetings, (reply.strip() if isinstance(reply, str) else "")
-
-
-def build_prep_brief(meetings_payload: list[dict], memory_rules: list[str],
-                     target_day_iso: str, *, core_rules: list[str] | None = None
-                     ) -> tuple[list[dict], str]:
-    """会前准备核心（prep 定时流专用，与 chat 无关）：多会议合并单次 LLM →
-    (meetings 条目, reply)。识别已由 job_rules 纯规则把关，这里只做内容生成；
-    记忆规则经 assemble_system_prompt 注入（同教练通道；core_rules 双段
-    2026-11-03 批 3，None 兼容旧调用）。call_llm 裸奔不 try
-    （故障上抛交壳记日志）；解析失败由 _parse_prep_out 返回空交调用方静默。
-    LLM 调用数 1（多会议合并，防 N 场会议 N 次调用）。"""
-    from agents.prompts import PREP_PROMPT
-    from services.llm import call_llm
-
-    system_content = assemble_system_prompt(memory_rules, PREP_PROMPT,
-                                            core_rules=core_rules)
-    out = call_llm(
-        [{"role": "system", "content": system_content},
-         {"role": "user", "content": json.dumps(
-             {"target_date": target_day_iso, "meetings": meetings_payload},
-             ensure_ascii=False)}],
-        json_mode=True, max_tokens=_PREP_MAX_TOKENS)
-    return _parse_prep_out(out, {m["task_id"] for m in meetings_payload})
-
-
-# —— 会后纪要行动项提炼（minutes 流，2026-11-10 增）：用户主动提交，单次 LLM ——
-# 与 prep 镜像（会前备会后落）；提取不生成——只从用户纪要原文挑行动项。
-
-_MINUTES_MAX_TOKENS = 1200
-
-
-def _parse_minutes_out(out: str) -> tuple[str, list[dict], str]:
-    """会后纪要 LLM 输出解析 → (headline, items, reply)。
-
-    防御口径：title 非法（非 str / 空）丢条；duration 非整数或 <1 → None
-    （未估时），>1440 钳 1440；priority 非法回落 2（中）；notes 非法/空白 →
-    None；条目 >8 截断（宁少勿多）。items 空时 headline 仍保留（纯纪要也有
-    总结价值）。整体非 JSON → 全空交调用方按解析失败处理（不建空壳卡）。"""
-    data = loads_obj(out)
-    if data is None:
-        return "", [], ""
-    headline = data.get("headline")
-    headline = headline.strip()[:30] if isinstance(headline, str) else ""
-    items: list[dict] = []
-    for it in (data.get("items") or [])[:8]:
-        if not isinstance(it, dict):
-            continue
-        title = it.get("title")
-        if not isinstance(title, str) or not title.strip():
-            continue
-        dur = it.get("duration")
-        if isinstance(dur, bool) or not isinstance(dur, int) or dur < 1:
-            dur = None
-        else:
-            dur = min(dur, 1440)
-        prio = it.get("priority")
-        prio = prio if isinstance(prio, int) and prio in (1, 2, 3) else 2
-        notes = it.get("notes")
-        notes = (notes.strip()[:60]
-                 if isinstance(notes, str) and notes.strip() else None)
-        items.append({"title": title.strip()[:30], "duration": dur,
-                      "priority": prio, "notes": notes})
-    reply = data.get("reply")
-    return headline, items, (reply.strip() if isinstance(reply, str) else "")
-
-
-def build_minutes_brief(meeting_payload: dict | None, minutes_text: str,
-                        memory_rules: list[str],
-                        *, core_rules: list[str] | None = None,
-                        existing_titles: list[str] | None = None,
-                        ) -> tuple[str, list[dict], str]:
-    """会后行动项提炼核心（浮层 / 聊天入口共用，非定时流）：会议元信息 +
-    纪要原文 → (headline, items, reply)。只提取不生成（反定位红线）；
-    existing_titles（批 2 去重对照）：收件箱既有未完成待办标题清单，prompt
-    据此跳过语义重复的行动项；记忆规则经 assemble_system_prompt 注入（同
-    prep 通道；core_rules 双段 2026-11-03 批 3，None 兼容旧调用）。
-    call_llm 裸奔不 try（故障上抛交壳记日志）；解析失败由 _parse_minutes_out
-    返回空交调用方处理。LLM 调用数 1。"""
-    from agents.prompts import MINUTES_PROMPT
-    from services.llm import call_llm
-
-    system_content = assemble_system_prompt(memory_rules, MINUTES_PROMPT,
-                                            core_rules=core_rules)
-    out = call_llm(
-        [{"role": "system", "content": system_content},
-         {"role": "user", "content": json.dumps(
-             {"meeting": meeting_payload, "minutes_text": minutes_text,
-              "existing_titles": existing_titles or []},
-             ensure_ascii=False)}],
-        json_mode=True, max_tokens=_MINUTES_MAX_TOKENS)
-    return _parse_minutes_out(out)
+# —— 会后纪要提炼聊天节点（提示构建与输出解析已收拢至 agents/briefs.py） ————
 
 
 def minutes_extractor(state: AgentState) -> dict:
-    """会后纪要提炼节点（2026-11-10 批 2，chat minutes 分支）：整条 user_input
-    即纪要原文（预路由保证纪要词 + 长文本形态），调 build_minutes_brief（含
-    记忆注入与收件箱去重对照）→ inbox_items + minutes_meta（壳据此建
-    kind=minutes 卡，payload 契约同浮层端点）+ final_reply。聊天入口不关联
-    会议（meeting 恒 None——自动匹配最近结束会议有误关联风险，宁缺勿滥，
-    关联诉求走日程浮层入口）。解析失败只回提示不建卡。LLM 调用数 1。"""
+    """会后纪要提炼节点（chat minutes 分支）：整条 user_input 即纪要原文，
+    调 agents.briefs.build_minutes_brief → inbox_items + minutes_meta + final_reply。"""
+    from agents.briefs import build_minutes_brief
     from database import SessionLocal
     from services import tasks as tasks_svc
     from services.ai_data import injected_rules
@@ -930,7 +759,6 @@ def minutes_extractor(state: AgentState) -> dict:
     raw = (state.get("user_input") or "").strip()
     with SessionLocal() as db:
         inj = injected_rules(db)
-        # 去重对照：收件箱未完成待办标题（list_tasks unscheduled 口径，≤20 条）
         existing = [t.title for t in tasks_svc.list_tasks(db, unscheduled=True)[:20]]
     headline, items, reply = build_minutes_brief(
         None, raw, inj.all, core_rules=inj.core, existing_titles=existing)
@@ -944,94 +772,6 @@ def minutes_extractor(state: AgentState) -> dict:
         },
         "final_reply": reply or "已收到纪要。",
     }
-
-
-# —— 高难协助与自定义简报（hardtask / brief 定时流，2026-10-20 增）：单次 LLM ———————
-
-_HARDTASK_MAX_TOKENS = 800
-_BRIEF_MAX_TOKENS = 800
-
-
-def _parse_hardtask_out(out: str) -> dict | None:
-    """高难协助 LLM 输出解析 → {headline, steps, advice} 或 None（skip/解析失败）。
-
-    防御口径：skip=true → None（提示词"宁缺勿滥"）；task_id 不采信 LLM 回传
-    （单任务流无幻觉过滤面，建卡直接以输入 id 为准）；headline 非法或 steps
-    全空 → None（拆不出可执行步骤就不打扰）；整体非 JSON → None 交调用方静默
-    收场。"""
-    data = loads_obj(out)
-    if not isinstance(data, dict) or data.get("skip") is True:
-        return None
-    headline = data.get("headline")
-    if not isinstance(headline, str) or not headline.strip():
-        return None
-    steps = []
-    for item in (data.get("steps") or [])[:6]:
-        if isinstance(item, str) and item.strip():
-            steps.append(item.strip()[:30])
-    if not steps:
-        return None
-    advice = data.get("advice")
-    return {
-        "headline": headline.strip()[:30],
-        "steps": steps,
-        "advice": advice.strip()[:80] if isinstance(advice, str) else "",
-    }
-
-
-def build_hardtask_brief(task_payload: dict, memory_rules: list[str],
-                         today_iso: str, *, core_rules: list[str] | None = None
-                         ) -> dict | None:
-    """高难协助核心（hardtask 定时流专用）：单任务拆解单次 LLM → 内容 dict 或
-    None。候选已由 job_rules.pick_hard_task 纯规则把关，这里只做拆解生成；
-    call_llm 裸奔不 try（故障上抛交壳记日志）。LLM 调用数 1。"""
-    from agents.prompts import HARDTASK_PROMPT
-    from services.llm import call_llm
-
-    system_content = assemble_system_prompt(memory_rules, HARDTASK_PROMPT,
-                                            core_rules=core_rules)
-    out = call_llm(
-        [{"role": "system", "content": system_content},
-         {"role": "user", "content": json.dumps(
-             {"task": task_payload, "today": today_iso}, ensure_ascii=False)}],
-        json_mode=True, max_tokens=_HARDTASK_MAX_TOKENS)
-    return _parse_hardtask_out(out)
-
-
-def _parse_brief_out(out: str) -> dict | None:
-    """自定义简报 LLM 输出解析 → {headline, body} 或 None（解析失败）。
-    brief 是用户主动订阅的流，无 skip 语义——解析失败返回 None 交调用方静默。"""
-    data = loads_obj(out)
-    if not isinstance(data, dict):
-        return None
-    headline = data.get("headline")
-    body = data.get("body")
-    if not isinstance(headline, str) or not headline.strip():
-        return None
-    if not isinstance(body, str) or not body.strip():
-        return None
-    return {"headline": headline.strip()[:30], "body": body.strip()}
-
-
-def build_custom_brief(instruction: str, tasks_payload: list[dict], load_ratio: float | None,
-                       unscheduled_count: int, memory_rules: list[str],
-                       today_iso: str, *, core_rules: list[str] | None = None) -> dict | None:
-    """自定义简报核心（brief:<uuid> 定时流专用）：指令 + 当日数据单次 LLM →
-    {headline, body} 或 None。数据收集在调用方（graph 入口）纯规则完成，这里
-    只做生成；call_llm 裸奔不 try。LLM 调用数 1。"""
-    from agents.prompts import BRIEF_PROMPT
-    from services.llm import call_llm
-
-    system_content = assemble_system_prompt(memory_rules, BRIEF_PROMPT,
-                                            core_rules=core_rules)
-    out = call_llm(
-        [{"role": "system", "content": system_content},
-         {"role": "user", "content": json.dumps(
-             {"instruction": instruction, "tasks": tasks_payload,
-              "load_ratio": load_ratio, "unscheduled_count": unscheduled_count,
-              "today": today_iso}, ensure_ascii=False)}],
-        json_mode=True, max_tokens=_BRIEF_MAX_TOKENS)
-    return _parse_brief_out(out)
 
 
 # —— delete 分支：删除定位器（只定位不执行，执行走前端确认卡） ——————————————————

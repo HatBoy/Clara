@@ -28,6 +28,11 @@ def list_briefs(db: Session) -> list[CustomBrief]:
     return list(db.scalars(select(CustomBrief).order_by(CustomBrief.brief_min)))
 
 
+def get_brief(db: Session, brief_id: str) -> CustomBrief | None:
+    """按 ID 读取单条自定义简报（不存在返回 None）。"""
+    return db.get(CustomBrief, brief_id)
+
+
 def _validate_brief_min(brief_min: int) -> None:
     if brief_min % 30 != 0:
         raise ValueError("简报时刻需为 30 分钟整点档")

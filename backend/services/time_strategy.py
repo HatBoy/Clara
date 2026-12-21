@@ -248,7 +248,7 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
     """滞留任务 15 分钟微启动破冰（Batch 4 提案 3 智能混合版）：
     模型已激活时尝试调 build_hardtask_brief 拆 2–5 步并全部挂入原任务子任务清单，
     提取第 1 步作为 15 分钟微启动破冰块自动落位；未激活或 LLM 失败时无缝降级零 LLM 规则破冰。"""
-    from agents import nodes as agents_nodes
+    from agents import briefs as agents_briefs
     from agents.engine import plan_slots
     from schemas import TaskCreate
     from services.ai_data import injected_rules
@@ -278,7 +278,7 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
                                if src.created_at else now.date().isoformat()),
                 "reschedule_count": src.reschedule_count or 0,
             }
-            parsed = agents_nodes.build_hardtask_brief(
+            parsed = agents_briefs.build_hardtask_brief(
                 payload, inj.all, now.date().isoformat(), core_rules=inj.core
             )
             if parsed and isinstance(parsed.get("steps"), list):

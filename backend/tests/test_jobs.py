@@ -420,12 +420,12 @@ def test_run_custom_brief_builds_proposal(monkeypatch):
 def test_run_custom_brief_missing_row_silent(monkeypatch):
     _use_test_db(monkeypatch)
     _activate_model()
-    import agents.nodes as nodes
+    import agents.briefs as briefs
     import services.workflows as wf
     called = []
-    monkeypatch.setattr(nodes, "build_custom_brief", lambda *a: called.append(1))
+    monkeypatch.setattr(briefs, "build_custom_brief", lambda *a: called.append(1))
     asyncio.run(wf._run_custom_brief("nope"))
-    assert called == []  # 行已删：graph 入口静默，agent 不进
+    assert called == []  # 行已删：briefs 入口静默，agent 不进
     with TestingSessionLocal() as db:
         assert ai_data.list_proposals(db) == []
 
@@ -439,10 +439,10 @@ def test_run_custom_brief_disabled_row_silent(monkeypatch):
 
         db.get(CustomBrief, bid).enabled = False
         db.commit()
-    import agents.nodes as nodes
+    import agents.briefs as briefs
     import services.workflows as wf
     called = []
-    monkeypatch.setattr(nodes, "build_custom_brief", lambda *a: called.append(1))
+    monkeypatch.setattr(briefs, "build_custom_brief", lambda *a: called.append(1))
     asyncio.run(wf._run_custom_brief(bid))
     assert called == []  # 已停用：停用意图优先于补账
 

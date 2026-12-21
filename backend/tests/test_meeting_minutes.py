@@ -9,7 +9,7 @@
 import json
 from datetime import datetime
 
-from agents.nodes import _parse_minutes_out
+from agents.briefs import _parse_minutes_out
 from agents.prompts import MINUTES_PROMPT
 from conftest import TestingSessionLocal
 from models import ModelProvider, Task

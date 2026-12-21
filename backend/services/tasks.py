@@ -326,6 +326,25 @@ def get_task(db: Session, task_id: str) -> Task | None:
     return result
 
 
+def minutes_carryover_for_task(
+    db: Session, task_id: str, *, limit: int = 20
+) -> dict | None:
+    """该会议上期纪要行动项完成情况（会前准备联动）：source_key 匹配的行动项计数与遗留标题。"""
+    rows = list(db.scalars(
+        select(Task)
+        .where(
+            Task.source_key == f"minutes:{task_id}",
+            Task.is_deleted.is_(False),
+        )
+        .limit(limit)
+    ))
+    if not rows:
+        return None
+    done = sum(1 for r in rows if r.done_at is not None)
+    leftover = [r.title for r in rows if r.done_at is None][:5]
+    return {"done": done, "total": len(rows), "leftover": leftover}
+
+
 def create_task(db: Session, body: TaskCreate, *, task_id: str | None = None) -> Task:
     """新建任务（快捷录入框）：sort_order 排全表末位，start_time 非空即 ever_scheduled。
 
