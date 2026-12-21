@@ -3183,8 +3183,8 @@ function ScheduleCanvas({
             const created = (await onCreateTask(draft)) as Task | undefined;
             if (draft.dateOffset !== undefined && draft.startHour !== undefined) {
               // 与搜索跳转 / 拆解采纳 / 破冰块同一条定位链（onCanvasJump）：切日视图、跳到录入日、
-              // 平滑滚到录入时刻并脉冲高亮新卡；全天 startHour=0 → 滚到顶部条区。只 setViewedDate
-              // 会把 9:00 的卡片留在滚动视口上方（2026-12-21 BUG-2）
+              // 平滑滚到录入时刻并脉冲高亮新卡（全天 startHour=0 → 只滚到顶部条区，全天条无脉冲类）。
+              // 只 setViewedDate 会把 9:00 的卡片留在滚动视口上方（2026-12-21 BUG-2）
               dispatchCanvasJump(
                 scheduleToISO(draft.dateOffset, draft.startHour),
                 { taskId: created?.id },

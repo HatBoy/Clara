@@ -101,26 +101,41 @@ async function quickAdd({ page, step, assert, api }) {
   const tomorrow = new Date();
   tomorrow.setDate(tomorrow.getDate() + 1);
   const tomorrowLabel = `${tomorrow.getMonth() + 1}月${tomorrow.getDate()}日`;
+  // 预置：先把滚动容器推到底部（等价用户拖滚动条）。挂载时滚屏以"现在"红线居中且切日不重定位，
+  // 本地 13:30 前跑旅程时旧代码的 9:00 卡也会碰巧在视口内——不推走，红绿判别力就随钟点漂移
+  await page.evaluate(() => {
+    const el = document.querySelector(".schedule-scroll");
+    if (el) el.scrollTop = el.scrollHeight;
+  });
   let cardBox = null;
   steps.push(
     await step(
-      `录入日程「${eventTitle} @明天9:00 ~1h」→ 画布自动跳到明天且新卡片在滚动容器视口内`,
+      `录入日程「${eventTitle} @明天9:00 ~1h」→ 画布自动跳到明天、切日视图且新卡片在滚动容器视口内`,
       async () => {
         await input.fill(`${eventTitle} @明天9:00 ~1h`);
         await input.press("Enter");
       },
       async () => {
         await page.locator(".schedule-date").filter({ hasText: tomorrowLabel }).first().waitFor({ state: "visible", timeout: 10_000 });
-        // 谓词 = 卡片包围盒完全落在 .schedule-scroll 可视区内（命中时返回几何供取证，不 scrollIntoView）；
-        // 卡片已挂载但恒在视口外 → 超时失败，即 BUG-2 形态
+        // 谓词 = 日视图在场 ∧ 卡片包围盒完全落在 .schedule-scroll 可视区内 ∧ 滚动已落定（scrollTop 连续
+        // 300ms 不变——带时间下限的稳定判据，不是裸 sleep：rAF 轮询会在平滑滚动中途命中，首帧几何不是
+        // 用户看到的落定态）。命中时返回几何供取证，不 scrollIntoView；卡片已挂载但恒在视口外 → 超时失败
         const handle = await page.waitForFunction(
           (title) => {
             const el = document.querySelector(".schedule-scroll");
             const card = [...document.querySelectorAll(".timeline-event.card")].find((c) => (c.textContent || "").includes(title));
             if (!el || !card) return false;
+            if (document.querySelector(".schedule-segment.active")?.textContent.trim() !== "日") return false;
             const c = card.getBoundingClientRect();
             const r = el.getBoundingClientRect();
             if (c.top < r.top || c.bottom > r.bottom) return false;
+            const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+            if (el.scrollTop !== w.last) {
+              w.last = el.scrollTop;
+              w.at = performance.now();
+              return false;
+            }
+            if (performance.now() - w.at < 300) return false;
             return {
               cardTop: Math.round(c.top),
               cardBottom: Math.round(c.bottom),
