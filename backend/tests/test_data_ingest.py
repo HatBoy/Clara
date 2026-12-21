@@ -1588,10 +1588,11 @@ def test_cli_fetch_commands_declare_domain():
     assert "lark" not in data_ingest.DEFAULT_TRUSTED_CLI
 
 
-def test_split_trusted_direct_partitions():
-    # 判定矩阵：trusted ∧ 台账域 ∈ {todo, calendar} 才直落；doc / 无证据 / 无
-    # source_ref / 非 trusted 源 / 台账查不到一律保守建卡；rest 证据 idx 重排
-    from models import IngestSource
+def test_apply_trusted_direct_persists_sets_metadata_and_dedupes():
+    # 单一落库命令 seam：trusted ∧ 台账域 ∈ {todo, calendar} 直落并统一写入
+    # auto=True 元数据、accepted 结算与台账 proposed_at；doc/无证据/无溯源/
+    # 未登记源留在 *_rest 且证据 idx 重排，剩余草案按 task_id 去重。
+    from models import IngestSource, Proposal, Task
 
     with TestingSessionLocal() as db:
         db.add(IngestSource(source_key="cli:lark", trusted=True))
@@ -1602,7 +1603,8 @@ def test_split_trusted_direct_partitions():
 
         draft = [
             {"task_id": None, "title": "日历直落", "start": "2026-10-25T10:00:00", "duration": 60},
-            {"task_id": None, "title": "无证据草案", "start": "2026-10-25T11:00:00", "duration": 30},
+            {"task_id": "dup-1", "title": "无证据草案", "start": "2026-10-25T11:00:00", "duration": 30},
+            {"task_id": "dup-1", "title": "重复task_id草案", "start": "2026-10-25T14:00:00", "duration": 30},
             {"task_id": None, "title": "笔记草案", "start": "2026-10-25T15:00:00", "duration": 45},
         ]
         inbox = [
@@ -1613,34 +1615,136 @@ def test_split_trusted_direct_partitions():
             {"title": "无溯源待办", "duration": None, "notes": None, "source_ref": None},
             {"title": "未登记源待办", "duration": None, "notes": None,
              "source_ref": {"source_key": "cli:todoist", "fingerprint": "d" * 40}},
+            {"title": "", "duration": None, "notes": None, "source_ref": None},
         ]
         evidence = [
             {"idx": 0, "source": "飞书", "source_key": "cli:lark", "item_id": "i1",
              "title": "日历直落", "time": None, "fingerprint": "b" * 40},
-            {"idx": 2, "source": "飞书", "source_key": "cli:lark", "item_id": "i3",
+            {"idx": 3, "source": "飞书", "source_key": "cli:lark", "item_id": "i4",
              "title": "笔记草案", "time": None, "fingerprint": "c" * 40},
         ]
-        split = data_ingest.split_trusted_direct(db, draft, inbox, evidence)
+        res = data_ingest.apply_trusted_direct(db, draft, inbox, evidence)
 
-        assert [d["title"] for d in split["draft_direct"]] == ["日历直落"]
-        assert [d["title"] for d in split["draft_rest"]] == ["无证据草案", "笔记草案"]
-        # rest 证据 idx 重排对齐收缩后草案序（原 idx2 → 1）
-        assert len(split["evidence_rest"]) == 1 and split["evidence_rest"][0]["idx"] == 1
-        assert len(split["inbox_direct"]) == 1 and split["inbox_direct"][0]["title"] == "待办直落"
-        assert [it["title"] for it in split["inbox_rest"]] == [
+        assert res.direct_calendar == 1 and res.direct_inbox == 1
+        assert res.applied_proposal_id is not None
+        assert [t.title for t in res.applied_tasks] == ["日历直落"]
+        assert res.summary_note == "高可信源直通：1 条日程直落日历、1 条待办直落收件箱。"
+        # 剩余草案：重复 task_id 仅保留首条，笔记草案证据 idx 重排对齐为 1
+        assert [d["title"] for d in res.draft_rest] == ["无证据草案", "笔记草案"]
+        assert len(res.evidence_rest) == 1 and res.evidence_rest[0]["idx"] == 1
+        assert [it["title"] for it in res.inbox_rest] == [
             "文档提炼待办", "无溯源待办", "未登记源待办"]
-        # 直落条目附 source_ref（apply_plan_entries 溯源透传），原条目不动
-        entry = split["draft_direct_entries"][0]
-        assert entry["source_ref"] == {"source_key": "cli:lark", "fingerprint": "b" * 40}
-        assert "source_ref" not in split["draft_direct"][0]
-        # 降级合并预计算：direct(1) + rest(2)，direct 证据 idx→0、rest 证据偏移 1
-        assert [d["title"] for d in split["draft_fallback"]] == [
-            "日历直落", "无证据草案", "笔记草案"]
-        assert [e["idx"] for e in split["evidence_fallback"]] == [0, 2]
+
+        tasks = {t.title: t for t in db.scalars(select(Task)).all()}
+        assert tasks["日历直落"].start_time is not None
+        assert tasks["日历直落"].source_fingerprint == "b" * 40
+        assert tasks["待办直落"].start_time is None
+        assert tasks["待办直落"].source_fingerprint == "a" * 40
+
+        sched_prop = db.get(Proposal, res.applied_proposal_id)
+        assert sched_prop is not None and sched_prop.outcome == "accepted"
+        assert sched_prop.payload.get("auto") is True
+        assert sched_prop.payload.get("from_ingest") is True
+
+        inbox_prop = db.scalar(select(Proposal).where(Proposal.kind == "inbox"))
+        assert inbox_prop is not None and inbox_prop.outcome == "accepted"
+        assert inbox_prop.payload.get("from_ingest") is True
+
+        ledger = {
+            row.fingerprint: row.proposed_at
+            for row in db.scalars(select(IngestionItem)).all()
+        }
+        assert ledger["a" * 40] is not None and ledger["b" * 40] is not None
+        assert ledger["c" * 40] is None
 
 
-def test_split_trusted_direct_all_pass_through_when_untrusted():
-    # 无 trusted 源时全量回传（调用方零分支）；evidence 原样（无重排发生）
+def test_apply_trusted_direct_calendar_batch_atomic_fallback():
+    # 任一日程条目校验失败（apply_plan_entries 抛 ValueError）→ 整批原子降级
+    # 回 draft_rest + 对齐 evidence，零任务落库、零 schedule 草案登记、台账未标记。
+    from models import IngestSource, Proposal, Task
+
+    with TestingSessionLocal() as db:
+        db.add(IngestSource(source_key="cli:lark", trusted=True))
+        for fp in ("1" * 40, "2" * 40, "3" * 40):
+            dom = "calendar" if fp != "3" * 40 else "doc"
+            db.add(IngestionItem(source_key="cli:lark", fingerprint=fp,
+                                 item_title="t", domain=dom))
+        db.commit()
+
+        draft = [
+            {"task_id": None, "title": "合法日程", "start": "2026-10-25T10:00:00", "duration": 60},
+            {"task_id": None, "title": "非法日程", "start": "not-a-datetime", "duration": 30},
+            {"task_id": None, "title": "笔记草案", "start": "2026-10-25T15:00:00", "duration": 45},
+        ]
+        evidence = [
+            {"idx": 0, "source": "飞书", "source_key": "cli:lark", "item_id": "i1",
+             "title": "合法日程", "time": None, "fingerprint": "1" * 40},
+            {"idx": 1, "source": "飞书", "source_key": "cli:lark", "item_id": "i2",
+             "title": "非法日程", "time": None, "fingerprint": "2" * 40},
+            {"idx": 2, "source": "飞书", "source_key": "cli:lark", "item_id": "i3",
+             "title": "笔记草案", "time": None, "fingerprint": "3" * 40},
+        ]
+        res = data_ingest.apply_trusted_direct(db, draft, [], evidence)
+
+        assert res.direct_calendar == 0 and res.applied_proposal_id is None
+        assert res.applied_tasks == [] and res.summary_note == ""
+        assert [d["title"] for d in res.draft_rest] == ["合法日程", "非法日程", "笔记草案"]
+        assert [e["idx"] for e in res.evidence_rest] == [0, 1, 2]
+        assert db.scalars(select(Task)).all() == []
+        assert db.scalars(select(Proposal)).all() == []
+        for row in db.scalars(select(IngestionItem)).all():
+            assert row.proposed_at is None
+
+
+def test_apply_trusted_direct_todo_single_item_fallback(monkeypatch):
+    # 待办直通单条创建失败 → 仅该条回退至 inbox_rest，其余成功条目正常落库、
+    # 登记 accepted 草案并标记台账。
+    from models import IngestSource, Proposal, Task
+    from services import tasks as tasks_svc
+
+    real_create = tasks_svc.create_task
+
+    def flaky_create(db, data):
+        if data.title == "坏待办":
+            raise RuntimeError("boom")
+        return real_create(db, data)
+
+    monkeypatch.setattr(tasks_svc, "create_task", flaky_create)
+
+    with TestingSessionLocal() as db:
+        db.add(IngestSource(source_key="cli:lark", trusted=True))
+        for fp in ("e" * 40, "f" * 40):
+            db.add(IngestionItem(source_key="cli:lark", fingerprint=fp,
+                                 item_title="t", domain="todo"))
+        db.commit()
+
+        inbox = [
+            {"title": "好待办", "duration": 20, "notes": None,
+             "source_ref": {"source_key": "cli:lark", "fingerprint": "e" * 40}},
+            {"title": "坏待办", "duration": 20, "notes": None,
+             "source_ref": {"source_key": "cli:lark", "fingerprint": "f" * 40}},
+        ]
+        res = data_ingest.apply_trusted_direct(db, [], inbox, [])
+
+        assert res.direct_inbox == 1
+        assert res.summary_note == "高可信源直通：1 条待办直落收件箱。"
+        assert [it["title"] for it in res.inbox_rest] == ["坏待办"]
+        assert [t.title for t in db.scalars(select(Task)).all()] == ["好待办"]
+
+        inbox_prop = db.scalar(select(Proposal).where(Proposal.kind == "inbox"))
+        assert inbox_prop is not None and inbox_prop.outcome == "accepted"
+        assert [it["title"] for it in inbox_prop.payload["items"]] == ["好待办"]
+
+        ledger = {
+            row.fingerprint: row.proposed_at
+            for row in db.scalars(select(IngestionItem)).all()
+        }
+        assert ledger["e" * 40] is not None
+        assert ledger["f" * 40] is None
+
+
+def test_apply_trusted_direct_all_pass_through_when_untrusted():
+    # 无 trusted 源时全量回传（调用方零分支）；零直落任务、零摘要文案
     with TestingSessionLocal() as db:
         draft = [{"task_id": None, "title": "草案", "start": "2026-10-25T10:00:00",
                   "duration": 60}]
@@ -1648,11 +1752,12 @@ def test_split_trusted_direct_all_pass_through_when_untrusted():
                      "title": "草案", "time": None, "fingerprint": "a" * 40}]
         inbox = [{"title": "待办", "duration": None, "notes": None,
                   "source_ref": {"source_key": "cli:lark", "fingerprint": "a" * 40}}]
-        split = data_ingest.split_trusted_direct(db, draft, inbox, evidence)
-        assert split["draft_rest"] == draft and split["inbox_rest"] == inbox
-        assert split["evidence_rest"] == evidence
-        assert not split["draft_direct"] and not split["inbox_direct"]
-        assert split["draft_direct_entries"] == [] and split["evidence_direct"] == []
+        res = data_ingest.apply_trusted_direct(db, draft, inbox, evidence)
+        assert res.draft_rest == draft and res.inbox_rest == inbox
+        assert res.evidence_rest == evidence
+        assert res.applied_tasks == [] and res.applied_proposal_id is None
+        assert res.direct_calendar == 0 and res.direct_inbox == 0
+        assert res.summary_note == ""
 
 
 def test_mirror_source_enabled_trusted_on_create_only():

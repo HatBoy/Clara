@@ -56,8 +56,10 @@ import hashlib
 import json
 import logging
 import re
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import Any
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -945,26 +947,61 @@ def split_structured_items(src: dict) -> tuple[list[dict], list[dict]]:
     return structured, rest
 
 
-# —— 高可信直通拆分（2026-10-24）———————————————————————————————————————
+# —— 高可信直通拆分与落库（2026-10-24；2026-12-21 收口为单一落库命令）————
 
-def split_trusted_direct(db: Session, draft_plan: list[dict], inbox_items: list[dict],
-                         evidence: list[dict]) -> dict:
-    """Reduce 产物按「源 trusted ∧ 台账 domain ∈ {todo, calendar}」拆直落组与建卡组
+
+@dataclass(frozen=True)
+class TrustedDirectResult:
+    """高可信直通落库结算结果：调用方只消费剩余待确认组、直落任务/草案锚点与规范摘要。"""
+
+    draft_rest: list[dict]
+    inbox_rest: list[dict]
+    evidence_rest: list[dict]
+    applied_tasks: list[Any]
+    applied_proposal_id: str | None
+    direct_calendar: int
+    direct_inbox: int
+    summary_note: str
+
+
+def dedupe_draft_task_ids(
+    entries: list[dict], evidence: list[dict] | None = None,
+) -> tuple[list[dict], list[dict]]:
+    """普通排期/采集草案批次内同一非空 task_id 仅保留首条，防止采纳时串行覆盖写回。"""
+    seen: set[str] = set()
+    kept: list[dict] = []
+    idx_map: dict[int, int] = {}
+    for i, entry in enumerate(entries):
+        tid = entry.get("task_id") if isinstance(entry, dict) else None
+        if tid:
+            key = str(tid)
+            if key in seen:
+                logger.warning("[ingest] 草案存在重复 task_id=%s，已去重跳过：%r",
+                               key, entry.get("title"))
+                continue
+            seen.add(key)
+        idx_map[i] = len(kept)
+        kept.append(entry)
+    if not evidence:
+        return kept, []
+    remapped = [
+        {**ev, "idx": idx_map[ev["idx"]]}
+        for ev in evidence
+        if isinstance(ev, dict) and ev.get("idx") in idx_map
+    ]
+    return kept, remapped
+
+
+def _split_trusted_direct(db: Session, draft_plan: list[dict], inbox_items: list[dict],
+                          evidence: list[dict]) -> dict:
+    """内部实现：按「源 trusted ∧ 台账 domain ∈ {todo, calendar}」拆直落组与建卡组
     （用户定案：结构性数据——待办/日历域——免确认直落收件箱/日历；笔记文档提炼
     的建议不准确，恒须进数据源页确认）。
 
     判定纯靠台账回查（指纹对账）——零 LLM 依赖、零提示词改动：inbox 条目读自带
     source_ref，draft 条目按 evidence 溯源行（无证据 = 无法对账，保守建卡）；台账
-    查不到（补采条目 / Reduce 白名单后滤残留）同样保守建卡。调用方：workflows.
-    run_ingest_now 与 chat_turn.finalize_turn（直落落库在壳层，同 auto_apply 先例）。
-
-    返回八键：draft_rest / inbox_rest / evidence_rest（建卡组——原条目形状不变，
-    rest 证据行 idx 已重排对齐收缩后的草案序，前端溯源契约不破）；draft_direct /
-    inbox_direct（直落组原条目，建 accepted 卡作落库快照与台账闭环）；draft_direct_
-    entries（直落草案 + source_ref——apply_plan_entries 溯源三列透传形态）；evidence_
-    direct（直落草案证据行，原 idx 保留，payload_refs / mark_items_proposed 消费）；
-    draft_fallback / evidence_fallback（降级合并预计算——直落落库失败整批并回建卡
-    时的 idx 重排形态）。无任何直落时退化为全量回传，调用方零分支。"""
+    查不到（补采条目 / Reduce 白名单后滤残留）同样保守建卡。对外统一由
+    apply_trusted_direct 编排落库与降级，不向调用方暴露内部九键分桶字典。"""
     trusted_keys = set(db.scalars(
         select(IngestSource.source_key).where(IngestSource.trusted.is_(True))))
 
@@ -1048,6 +1085,111 @@ def split_trusted_direct(db: Session, draft_plan: list[dict], inbox_items: list[
         "draft_direct_entries": draft_direct_entries, "evidence_direct": evidence_direct,
         "draft_fallback": draft_direct + draft_rest, "evidence_fallback": evidence_fallback,
     }
+
+
+def apply_trusted_direct(
+    db: Session,
+    draft_plan: list[dict] | None,
+    inbox_items: list[dict] | None,
+    evidence: list[dict] | None,
+) -> TrustedDirectResult:
+    """高可信直通单一落库命令（对话采集与定时工作流唯一消费口）。
+
+    收口全部直通不变量：
+    1. 过滤无标题/非 dict 的收件箱项；
+    2. 内部按「源 trusted ∧ 台账 domain ∈ {todo, calendar}」分桶；
+    3. 日程直通整批原子落库（ValueError 时整批回退为待确认草案与对齐证据）；
+       成功时统一写入 ``auto=True`` 元数据、登记 accepted 草案并标记采集台账；
+    4. 待办直通逐条落库（单条失败仅该条回退进 inbox_rest）；成功条目统一登记
+       accepted 草案并标记采集台账；
+    5. 剩余待确认草案统一执行 ``dedupe_draft_task_ids`` 去重规范化。
+    """
+    from schemas import TaskCreate
+    from services.ai_data import create_proposal, record_proposal_outcome
+    from services.tasks import apply_plan_entries, create_task
+
+    clean_inbox = [
+        it for it in (inbox_items or []) if isinstance(it, dict) and it.get("title")
+    ]
+    split = _split_trusted_direct(
+        db, list(draft_plan or []), clean_inbox, list(evidence or [])
+    )
+    draft_rest = split["draft_rest"]
+    inbox_rest = split["inbox_rest"]
+    evidence_rest = split["evidence_rest"]
+    applied_tasks: list[Any] = []
+    applied_proposal_id: str | None = None
+    direct_parts: list[str] = []
+    direct_calendar = direct_inbox = 0
+
+    if split["draft_direct"]:
+        try:
+            created = apply_plan_entries(db, split["draft_direct_entries"])
+        except ValueError:
+            # 原子降级：直落整批并回建卡组走确认流程（无部分应用）
+            logger.warning("高可信直通草案落库失败，整批转建卡")
+            draft_rest = split["draft_fallback"]
+            evidence_rest = split["evidence_fallback"]
+        else:
+            payload = {
+                "draft_plan": split["draft_direct"],
+                "from_ingest": True,
+                "evidence": split["evidence_direct"],
+                "auto": True,
+            }
+            prop = create_proposal(db, kind="schedule", payload=payload)
+            record_proposal_outcome(db, prop.id, "accepted")
+            mark_items_proposed(db, payload_refs("schedule", payload))
+            applied_tasks = list(created)
+            applied_proposal_id = prop.id
+            direct_calendar = len(created)
+            direct_parts.append(f"{direct_calendar} 条日程直落日历")
+
+    if split["inbox_direct"]:
+        clean: list[dict] = []
+        for it in split["inbox_direct"]:
+            try:
+                ref = it.get("source_ref")
+                ref = ref if isinstance(ref, dict) else {}
+                fp = ref.get("fingerprint")
+                create_task(db, TaskCreate(
+                    title=str(it["title"])[:30],
+                    duration_mins=it.get("duration"),
+                    notes=it.get("notes") or None,
+                    priority=it.get("priority"),
+                    source_key=ref.get("source_key"),
+                    source_fingerprint=fp if isinstance(fp, str) and fp else None,
+                ))
+                clean.append(it)
+            except Exception:
+                # 单条失败仅回退该条至待确认收件箱草案，不阻断同批其他待办
+                logger.warning("高可信直通单条失败，转建卡：%r", it.get("title"))
+                inbox_rest = inbox_rest + [it]
+        if clean:
+            prop = create_proposal(
+                db, kind="inbox", payload={"items": clean, "from_ingest": True}
+            )
+            record_proposal_outcome(db, prop.id, "accepted")
+            mark_items_proposed(db, payload_refs("inbox", {"items": clean}))
+            direct_inbox = len(clean)
+            direct_parts.append(f"{direct_inbox} 条待办直落收件箱")
+
+    if draft_rest:
+        draft_rest, evidence_rest = dedupe_draft_task_ids(draft_rest, evidence_rest)
+
+    summary_note = (
+        f"高可信源直通：{'、'.join(direct_parts)}。" if direct_parts else ""
+    )
+    return TrustedDirectResult(
+        draft_rest=draft_rest,
+        inbox_rest=inbox_rest,
+        evidence_rest=evidence_rest,
+        applied_tasks=applied_tasks,
+        applied_proposal_id=applied_proposal_id,
+        direct_calendar=direct_calendar,
+        direct_inbox=direct_inbox,
+        summary_note=summary_note,
+    )
 
 
 def payload_refs(kind: str, payload: dict) -> set[tuple[str, str]]:

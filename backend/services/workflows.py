@@ -933,69 +933,19 @@ async def _perform_ingest(manual: bool) -> dict:
         if not reply:
             reply = "数据采集完成（无新建议）。"
         with SessionLocal() as db:
-            # 局部导入防循环（ai_data/tasks 均已 import settings 链上的模块）
-            from schemas import TaskCreate  # 直通 inbox 段 create_task 用
-            from services.ai_data import record_proposal_outcome
+            # 局部导入防循环（ai_data/data_ingest 已 import settings 链上的模块）
             from services.data_ingest import (
-                mark_items_proposed, payload_refs, split_trusted_direct)
-            from services.tasks import apply_plan_entries, create_task
+                apply_trusted_direct, mark_items_proposed, payload_refs)
 
-            # —— 高可信直通拆分（2026-10-24）——trusted 源 todo/calendar 域条目
-            # 免确认直落（用户定案：结构性数据可信、笔记提炼须人工确认）。
-            # inbox 逐条 create_task（auto_apply 同款形态）；draft 走 apply_plan_
-            # entries 附 source_ref（溯源三列落地 + 原子性），失败整批并回建卡
-            # （fallback 形态已预计算 idx 重排）。直落条目按 accepted 建卡结算——
-            # 数据源页不显示（outcome 已决）、台账/采纳率闭环。
-            split = split_trusted_direct(db, draft_plan, inbox_items, evidence)
-            draft_plan, inbox_items = split["draft_rest"], split["inbox_rest"]
-            evidence = split["evidence_rest"]
-            direct_parts: list[str] = []
-            direct_calendar = direct_inbox = 0
-            if split["draft_direct"]:
-                try:
-                    apply_plan_entries(db, split["draft_direct_entries"])
-                except ValueError:
-                    # 原子降级：直落整批并回建卡组走确认流程（无部分应用）
-                    logger.warning("高可信直通草案落库失败，整批转建卡")
-                    draft_plan = split["draft_fallback"]
-                    evidence = split["evidence_fallback"]
-                else:
-                    payload = {"draft_plan": split["draft_direct"], "from_ingest": True,
-                               "evidence": split["evidence_direct"]}
-                    prop = create_proposal(db, kind="schedule", payload=payload)
-                    record_proposal_outcome(db, prop.id, "accepted")
-                    mark_items_proposed(db, payload_refs("schedule", payload))
-                    direct_parts.append(f"{len(split['draft_direct'])} 条日程直落日历")
-                    direct_calendar = len(split["draft_direct"])
-            if split["inbox_direct"]:
-                clean: list[dict] = []
-                for it in split["inbox_direct"]:
-                    try:
-                        ref = it.get("source_ref")
-                        ref = ref if isinstance(ref, dict) else {}
-                        fp = ref.get("fingerprint")
-                        create_task(db, TaskCreate(
-                            title=str(it["title"])[:30],
-                            duration_mins=it.get("duration"),
-                            notes=it.get("notes") or None,
-                            priority=it.get("priority"),
-                            source_key=ref.get("source_key"),
-                            source_fingerprint=fp if isinstance(fp, str) and fp else None,
-                        ))
-                        clean.append(it)
-                    except Exception:
-                        # 单条失败丢直落转建卡（口径同下方 auto_apply 的丢条不弃批反向形态）
-                        logger.warning("高可信直通单条失败，转建卡：%r", it.get("title"))
-                        inbox_items = inbox_items + [it]
-                if clean:
-                    prop = create_proposal(db, kind="inbox",
-                                           payload={"items": clean, "from_ingest": True})
-                    record_proposal_outcome(db, prop.id, "accepted")
-                    mark_items_proposed(db, payload_refs("inbox", {"items": clean}))
-                    direct_parts.append(f"{len(clean)} 条待办直落收件箱")
-                    direct_inbox = len(clean)
-            if direct_parts:
-                reply += f" 高可信源直通：{'、'.join(direct_parts)}。"
+            # —— 高可信直通单一落库命令（2026-12-21 收口，与 chat_turn.finalize_turn 同源）——
+            direct = apply_trusted_direct(db, draft_plan, inbox_items, evidence)
+            draft_plan = direct.draft_rest
+            inbox_items = direct.inbox_rest
+            evidence = direct.evidence_rest
+            direct_calendar = direct.direct_calendar
+            direct_inbox = direct.direct_inbox
+            if direct.summary_note:
+                reply += f" {direct.summary_note}"
 
             proposal_id = None
             if draft_plan:

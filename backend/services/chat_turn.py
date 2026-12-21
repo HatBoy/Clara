@@ -49,34 +49,6 @@ def build_initial_state(db: Session, user_input: str) -> dict:
     }
 
 
-def _dedupe_draft_task_ids(
-    entries: list[dict], evidence: list[dict] | None = None,
-) -> tuple[list[dict], list[dict]]:
-    """普通排期批次内同一非空 task_id 仅保留首条，防止采纳时串行覆盖写回。"""
-    seen: set[str] = set()
-    kept: list[dict] = []
-    idx_map: dict[int, int] = {}
-    for i, entry in enumerate(entries):
-        tid = entry.get("task_id") if isinstance(entry, dict) else None
-        if tid:
-            key = str(tid)
-            if key in seen:
-                logger.warning("[chat] 普通排期草案存在重复 task_id=%s，已去重跳过：%r",
-                               key, entry.get("title"))
-                continue
-            seen.add(key)
-        idx_map[i] = len(kept)
-        kept.append(entry)
-    if not evidence:
-        return kept, []
-    remapped = [
-        {**ev, "idx": idx_map[ev["idx"]]}
-        for ev in evidence
-        if isinstance(ev, dict) and ev.get("idx") in idx_map
-    ]
-    return kept, remapped
-
-
 def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> list[dict]:
     """graph 最终 state → 持久化 + SSE 事件序列（同步纯函数，测试直测）。
 
@@ -171,71 +143,31 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
         q_row = ai_data.create_proposal(db, kind="question", payload=payload)
         question_id = q_row.id
 
-    # —— 高可信直通拆分（2026-10-24，workflows.run_ingest_now 同款）——trusted 源
-    # todo/calendar 域条目免确认直落（结构性数据可信；笔记/文档提炼的域为 doc
-    # 恒建卡进数据源页，用户定案）。draft 直落独立落库（apply_plan_entries + 原子
-    # 降级 fallback 形态）+ applied 事件刷新画布；inbox 直落逐条 create_task +
-    # accepted 结算（无卡片事件，reply 注记可见）。非 ingest 轮（draft/inbox 均无
-    # source_ref/evidence）split 自然全量回传零分支。
-    split = data_ingest.split_trusted_direct(
-        db, final.get("draft_plan") or [], final.get("inbox_items") or [],
-        final.get("evidence") or [])
-    direct_parts: list[str] = []
-    if split["draft_direct"] or split["draft_rest"]:
-        final["draft_plan"] = split["draft_rest"]
-        final["evidence"] = split["evidence_rest"]
-    if split["draft_direct"]:
-        try:
-            from schemas import TaskOut
-            from services import tasks as tasks_svc
-            created = tasks_svc.apply_plan_entries(db, split["draft_direct_entries"])
-        except ValueError:
-            # 原子降级：直落整批并回建卡组走确认卡（无部分应用）
-            final["draft_plan"] = split["draft_fallback"]
-            final["evidence"] = split["evidence_fallback"]
-        else:
-            payload = {"draft_plan": split["draft_direct"], "from_ingest": True,
-                       "evidence": split["evidence_direct"], "auto": True}
-            prop = ai_data.create_proposal(db, kind="schedule", payload=payload)
-            ai_data.record_proposal_outcome(db, prop.id, "accepted")
-            secondary_anchor_id = secondary_anchor_id or prop.id
-            data_ingest.mark_items_proposed(
-                db, data_ingest.payload_refs("schedule", payload))
-            events.append({"type": "applied", "proposal_id": prop.id,
-                           "tasks": [TaskOut.model_validate(t).model_dump(mode="json")
-                                     for t in created]})
-            direct_parts.append(f"{len(created)} 条日程直落日历")
-    if split["inbox_direct"]:
-        final["inbox_items"] = split["inbox_rest"]
-        from schemas import TaskCreate
-        from services import tasks as tasks_svc
-        clean: list[dict] = []
-        for it in split["inbox_direct"]:
-            try:
-                ref = it.get("source_ref")
-                ref = ref if isinstance(ref, dict) else {}
-                fp = ref.get("fingerprint")
-                tasks_svc.create_task(db, TaskCreate(
-                    title=str(it["title"])[:30],
-                    duration_mins=it.get("duration"),
-                    notes=it.get("notes") or None,
-                    priority=it.get("priority"),
-                    source_key=ref.get("source_key"),
-                    source_fingerprint=fp if isinstance(fp, str) and fp else None,
-                ))
-                clean.append(it)
-            except Exception:
-                logger.warning("高可信直通单条失败，转建卡：%r", it.get("title"))
-                final["inbox_items"] = (final.get("inbox_items") or []) + [it]
-        if clean:
-            prop = ai_data.create_proposal(db, kind="inbox",
-                                           payload={"items": clean, "from_ingest": True})
-            ai_data.record_proposal_outcome(db, prop.id, "accepted")
-            data_ingest.mark_items_proposed(
-                db, data_ingest.payload_refs("inbox", {"items": clean}))
-            direct_parts.append(f"{len(clean)} 条待办直落收件箱")
-    if direct_parts:
-        reply += f" 高可信源直通：{'、'.join(direct_parts)}。"
+    # —— 高可信直通单一落库命令（2026-12-21 收口，与 workflows.run_ingest_now 同源）——
+    # 桌面轮次编排仅保留合法传输差异：将已落库任务转换为 SSE applied 事件帧。
+    direct = data_ingest.apply_trusted_direct(
+        db,
+        final.get("draft_plan") or [],
+        final.get("inbox_items") or [],
+        final.get("evidence") or [],
+    )
+    final["draft_plan"] = direct.draft_rest
+    final["evidence"] = direct.evidence_rest
+    final["inbox_items"] = direct.inbox_rest
+    if direct.applied_proposal_id:
+        from schemas import TaskOut
+
+        secondary_anchor_id = secondary_anchor_id or direct.applied_proposal_id
+        events.append({
+            "type": "applied",
+            "proposal_id": direct.applied_proposal_id,
+            "tasks": [
+                TaskOut.model_validate(t).model_dump(mode="json")
+                for t in direct.applied_tasks
+            ],
+        })
+    if direct.summary_note:
+        reply += f" {direct.summary_note}"
 
     applied = [e for e in (final.get("applied_plan") or [])
                if isinstance(e, dict) and e.get("title")]
@@ -286,7 +218,9 @@ def finalize_turn(db: Session, final: dict, *, source: str | None = None) -> lis
     draft_plan = final.get("draft_plan")
     ingest_card_count = 0
     if draft_plan:
-        draft_plan, evidence = _dedupe_draft_task_ids(draft_plan, final.get("evidence") or [])
+        draft_plan, evidence = data_ingest.dedupe_draft_task_ids(
+            draft_plan, final.get("evidence") or []
+        )
         payload = {"draft_plan": draft_plan}
         if evidence:
             payload["evidence"] = evidence

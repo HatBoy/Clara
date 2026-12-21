@@ -566,6 +566,55 @@ def _postvalidate_drafts(result: dict, *, busy: list[tuple[datetime, datetime]],
         result["final_reply"] = (result.get("final_reply") or "").rstrip() + f"\n（{note}）"
 
 
+def _reduce_and_postvalidate(
+    db: Session,
+    *,
+    candidates: list[dict],
+    existing: list[str],
+    rules: list[str],
+    source_notes: list[str],
+    day: date,
+    settings_row,
+    load_summary: str,
+    chat_summary: str | None,
+) -> dict:
+    """采集归约与全闸后验单源管线（run_ingest 与 chat refine 唯一共享）。
+
+    收口归约上下文组装（load_summary / settings_payload / 天气预报 / 聊天摘要）、
+    避让窗解析与后验校验（撞期 / 作息 / 午休 / 过去时间 / 日负荷预算），
+    消除双入口的语义漂移。"""
+    from services.preference_slots import parse_avoid_windows
+    from services.tasks import busy_intervals, day_busy_minutes
+    from services.weather import forecast_for_city
+
+    result = _reduce_phase(
+        candidates, existing, rules, source_notes, day,
+        load_summary=load_summary,
+        settings=nodes.settings_payload(settings_row),
+        weather=forecast_for_city(settings_row.weather_city),
+        chat_summary=chat_summary,
+        db=db,
+    )
+    _busy = busy_intervals(db)
+    _postvalidate_drafts(
+        result,
+        busy=_busy,
+        day_start_min=settings_row.calendar_start_min,
+        day_end_min=settings_row.calendar_end_min,
+        lunch=(
+            (settings_row.lunch_start_min, settings_row.lunch_end_min)
+            if settings_row.lunch_enabled else None
+        ),
+        avoid_windows=parse_avoid_windows(rules),
+        # 过去时间闸只对"当天及以后"的采集轮生效：生产恒 day=today；
+        # 历史日期回补（测试/补账）不按此刻拒。
+        now=(datetime.now() if day >= date.today() else None),
+        day_load=day_busy_minutes(_busy),
+        day_budget=settings_row.work_minutes_per_day,
+    )
+    return result
+
+
 # —— 入口 A：工作流独立入口（签名冻结，docs/ai-agents.md §6.3） ——————————————
 
 
@@ -581,10 +630,8 @@ def run_ingest(db: Session, day: date) -> dict:
     additive）：零候选零异常时跳过 Reduce 保底调用，由壳静默收场——提频后
     多数轮次无事发生，不该每轮都耗一次 LLM 并刷一条综述消息。"""
     from services import data_ingest
-    from services.ai_data import dedup_context, list_memory_rules
-    from services.settings import get_settings
-    from services.tasks import busy_intervals, calendar_load_summary, day_busy_minutes
-    from services.weather import forecast_for_city
+    from services.ai_data import dedup_context
+    from services.tasks import calendar_load_summary
 
     raw = data_ingest.fetch_recent(db, hours=72)  # ① 原始数据（直调 service，不经 @tool）
     # 无依赖段与 Map 并行（2026-11-01 优化批 3）：dedup/rules/settings/load 均不
@@ -635,28 +682,17 @@ def run_ingest(db: Session, day: date) -> dict:
             and all(n.endswith("无新条目") for n in source_notes)):
         return {"silent": True, "draft_plan": [], "inbox_items": [],
                 "evidence": [], "final_reply": ""}
-    result = _reduce_phase(candidates, existing, rules, source_notes, day,
-                           load_summary=_load,
-                           settings=nodes.settings_payload(s),
-                           weather=forecast_for_city(s.weather_city),
-                           chat_summary=_chat_sum, db=db)
-    # 后验（2026-11-01 批 1 升级）：busy 撞期 → 全闸（busy/时段窗/午休），
-    # 见 _postvalidate_drafts——批量推荐不给撞车时间也不违反作息；
-    # avoid_windows（批 4）：rules 即注入同款文本，解析与硬闸单源共享缓存
-    from services.preference_slots import parse_avoid_windows
-
-    _busy = busy_intervals(db)
-    _postvalidate_drafts(result, busy=_busy,
-                         day_start_min=s.calendar_start_min,
-                         day_end_min=s.calendar_end_min,
-                         lunch=(s.lunch_start_min, s.lunch_end_min) if s.lunch_enabled else None,
-                         avoid_windows=parse_avoid_windows(rules),
-                         # 过去时间闸只对"当天及以后"的采集轮生效：生产恒
-                         # day=today；历史日期回补（测试/补账）不按此刻拒。
-                         now=(datetime.now() if day >= date.today() else None),
-                         day_load=day_busy_minutes(_busy),
-                         day_budget=s.work_minutes_per_day)
-    return result
+    return _reduce_and_postvalidate(
+        db,
+        candidates=candidates,
+        existing=existing,
+        rules=rules,
+        source_notes=source_notes,
+        day=day,
+        settings_row=s,
+        load_summary=_load,
+        chat_summary=_chat_sum,
+    )
 
 
 # 生日/纪念日前瞻（2026-10-22 批 5 场景用例）：晨间扫描标题命中 → 零 LLM 模板
@@ -1028,10 +1064,8 @@ def refine(state: AgentState) -> dict:
     草案可撞真实日历或违反作息，run_ingest 有防御而本节点没有是同体管道的
     防御缺口）；四键出口由壳 _finalize_turn 消费（reply / draft / proposal
     事件，零壳改动）。"""
-    from services.preference_slots import parse_avoid_windows
     from services.settings import get_settings
-    from services.tasks import busy_intervals, calendar_load_summary, day_busy_minutes
-    from services.weather import forecast_for_city
+    from services.tasks import calendar_load_summary
 
     nodes._status_emitter()("正在汇总提炼建议…")  # 过程反馈（提速批 2）
     with SessionLocal() as db:  # claim_llm_budget 预算代理 + 负荷摘要用
@@ -1039,23 +1073,17 @@ def refine(state: AgentState) -> dict:
 
         candidates, source_notes = _map_phase(db, state.get("schedule_context") or {})
         s = get_settings(db)
-        result = _reduce_phase(candidates, state.get("dedup_titles") or [],
-                               state.get("memory_rules") or [], source_notes, date.today(),
-                               load_summary=calendar_load_summary(db),
-                               settings=nodes.settings_payload(s),
-                               weather=forecast_for_city(s.weather_city),
-                               chat_summary=get_chat_state(db).summary or None,
-                               db=db)
-        _busy = busy_intervals(db)
-        _postvalidate_drafts(result, busy=_busy,
-                             day_start_min=s.calendar_start_min,
-                             day_end_min=s.calendar_end_min,
-                             lunch=(s.lunch_start_min, s.lunch_end_min) if s.lunch_enabled else None,
-                             avoid_windows=parse_avoid_windows(
-                                 state.get("memory_rules") or []),
-                             now=datetime.now(), day_load=day_busy_minutes(_busy),
-                             day_budget=s.work_minutes_per_day)
-        return result
+        return _reduce_and_postvalidate(
+            db,
+            candidates=candidates,
+            existing=state.get("dedup_titles") or [],
+            rules=state.get("memory_rules") or [],
+            source_notes=source_notes,
+            day=date.today(),
+            settings_row=s,
+            load_summary=calendar_load_summary(db),
+            chat_summary=get_chat_state(db).summary or None,
+        )
 
 
 # —— chat 主图：七分支意图路由（入口 B） —————————————————————————————————————

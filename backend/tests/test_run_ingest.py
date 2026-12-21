@@ -693,8 +693,12 @@ def test_run_ingest_workflow_trusted_direct(monkeypatch):
         pending = [p for p in props if p.outcome is None]
         assert set(settled) == {"inbox", "schedule"}               # 两组直落各一张结算卡
         assert settled["schedule"].payload["draft_plan"][0]["title"] == "周五评审会"
+        assert settled["schedule"].payload.get("auto") is True      # 与 chat 入口元数据统一
         assert len(pending) == 1 and pending[0].kind == "inbox"     # doc 待办建卡待确认
         assert pending[0].payload["items"][0]["title"] == "笔记提炼的待办"
+        from models import IngestionItem
+        ledger = {r.fingerprint: r.proposed_at for r in db.scalars(select(IngestionItem)).all()}
+        assert ledger[_FP_CAL] is not None and ledger[_FP_TODO] is not None
     # 综述不落聊天消息（2026-10-25 功能边界）：直通注记随 broadcast headline 可见
     assert not messages
     assert broadcasts[0]["type"] == "ingest"
@@ -722,7 +726,80 @@ def test_finalize_turn_trusted_direct_events(monkeypatch):
         reply = next(e for e in events if e["type"] == "reply")
         assert "高可信源直通：1 条日程直落日历、1 条待办直落收件箱" in reply["content"]
         props = db.scalars(select(Proposal)).all()
-        assert {p.kind for p in props if p.outcome == "accepted"} == {"inbox", "schedule"}
+        settled = {p.kind: p for p in props if p.outcome == "accepted"}
+        assert set(settled) == {"inbox", "schedule"}
+        assert settled["schedule"].payload.get("auto") is True
+        from models import IngestionItem
+        ledger = {r.fingerprint: r.proposed_at for r in db.scalars(select(IngestionItem)).all()}
+        assert ledger[_FP_CAL] is not None and ledger[_FP_TODO] is not None
+
+
+def test_run_ingest_and_refine_share_postvalidation_and_avoid_windows(monkeypatch):
+    # 双入口共享 _reduce_and_postvalidate：同一候选/同一避让规则下，
+    # run_ingest 与 refine 产出的草案、证据 idx 与后验丢弃语义完全一致。
+    from models import MemoryRule
+    from services import data_ingest
+
+    day0 = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    t0 = day0 + timedelta(days=1)
+    weekday_cn = ["一", "二", "三", "四", "五", "六", "日"][t0.weekday()]
+    rule_text = f"周{weekday_cn}上午不排会议"
+
+    def fake_map(_db, _raw):
+        return (
+            [
+                {"title": "撞避让窗", "item_id": "i1", "when_hint": "明天上午",
+                 "evidence": "原文", "confidence": 0.9, "source": "测试源",
+                 "source_key": "k1", "item_title": "撞避让窗", "time": None,
+                 "fingerprint": "a" * 40},
+                {"title": "合法下午", "item_id": "i2", "when_hint": "明天下午",
+                 "evidence": "原文", "confidence": 0.9, "source": "测试源",
+                 "source_key": "k1", "item_title": "合法下午", "time": None,
+                 "fingerprint": "b" * 40},
+            ],
+            ["测试源: 2 条候选"],
+        )
+
+    reduce_json = json.dumps({
+        "draft_plan": [
+            {"task_id": None, "title": "撞避让窗",
+             "start": t0.replace(hour=10).isoformat(), "duration": 60},
+            {"task_id": None, "title": "合法下午",
+             "start": t0.replace(hour=15).isoformat(), "duration": 60},
+        ],
+        "inbox_items": [],
+        "evidence": [
+            {"idx": 0, "source": "测试源", "source_key": "k1", "item_id": "i1",
+             "title": "撞避让窗", "time": None, "fingerprint": "a" * 40},
+            {"idx": 1, "source": "测试源", "source_key": "k1", "item_id": "i2",
+             "title": "合法下午", "time": None, "fingerprint": "b" * 40},
+        ],
+        "summary": "提炼完成",
+    }, ensure_ascii=False)
+
+    monkeypatch.setattr(graph_mod, "_map_phase", fake_map)
+    monkeypatch.setattr(data_ingest, "fetch_recent",
+                        lambda _db, hours=72: {"sources": [{"ok": True, "items": []}], "truncated": False})
+    monkeypatch.setattr(graph_mod, "SessionLocal", TestingSessionLocal)
+    monkeypatch.setattr(llm, "call_llm", _FakeLLM(reduce_reply=reduce_json))
+
+    with TestingSessionLocal() as db:
+        db.add(MemoryRule(category="preference", content=rule_text, source="manual"))
+        db.commit()
+        wf_out = graph_mod.run_ingest(db, date.today())
+
+    monkeypatch.setattr(llm, "call_llm", _FakeLLM(reduce_reply=reduce_json))
+    chat_out = graph_mod.refine({
+        "schedule_context": {},
+        "dedup_titles": [],
+        "memory_rules": [f"[preference] {rule_text}"],
+    })
+
+    assert [d["title"] for d in wf_out["draft_plan"]] == ["合法下午"]
+    assert [d["title"] for d in chat_out["draft_plan"]] == ["合法下午"]
+    assert [e["idx"] for e in wf_out["evidence"]] == [0]
+    assert [e["idx"] for e in chat_out["evidence"]] == [0]
+    assert "撞避让窗" in wf_out["final_reply"] and "撞避让窗" in chat_out["final_reply"]
 
 
 # —— Map 并发提炼（2026-10-26 提速批 3）————————————————————————————————
