@@ -42,6 +42,7 @@ import logging
 import re
 import threading
 from datetime import date, datetime, timedelta
+from typing import TYPE_CHECKING
 
 from langgraph.graph import END, START, StateGraph
 from langgraph.checkpoint.memory import MemorySaver
@@ -53,6 +54,9 @@ from agents.parsing import is_int as _is_int, loads_obj as _loads_obj
 from agents.prompts import MERGE_PROMPT, SOURCE_DIGEST_PROMPT
 from agents.state import AgentState
 from database import SessionLocal
+
+if TYPE_CHECKING:
+    from models import AppSettings
 
 logger = logging.getLogger(__name__)
 
@@ -574,7 +578,7 @@ def _reduce_and_postvalidate(
     rules: list[str],
     source_notes: list[str],
     day: date,
-    settings_row,
+    settings_row: "AppSettings",
     load_summary: str,
     chat_summary: str | None,
 ) -> dict:

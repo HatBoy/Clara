@@ -59,7 +59,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
@@ -67,6 +67,9 @@ from sqlalchemy.orm import Session
 from models import CliTool, IngestSource, IngestionItem
 from services import cli_tools, integrations, local_folder, mcp_servers, mcp_session
 from services.settings import get_settings
+
+if TYPE_CHECKING:
+    from models import Task
 
 logger = logging.getLogger(__name__)
 
@@ -957,7 +960,7 @@ class TrustedDirectResult:
     draft_rest: list[dict]
     inbox_rest: list[dict]
     evidence_rest: list[dict]
-    applied_tasks: list[Any]
+    applied_tasks: list["Task"]
     applied_proposal_id: str | None
     direct_calendar: int
     direct_inbox: int
@@ -1117,7 +1120,7 @@ def apply_trusted_direct(
     draft_rest = split["draft_rest"]
     inbox_rest = split["inbox_rest"]
     evidence_rest = split["evidence_rest"]
-    applied_tasks: list[Any] = []
+    applied_tasks: list["Task"] = []
     applied_proposal_id: str | None = None
     direct_parts: list[str] = []
     direct_calendar = direct_inbox = 0

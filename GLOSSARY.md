@@ -94,3 +94,14 @@
   过程；采纳后原任务退场，不再留在日历或收件箱中。_Avoid_: 追加子任务、父子任务组。
 - **拆解任务块（Split Task）**：经**任务拆解**生成的独立可排期任务，继承原任务
   的归属与优先级并保留替换溯源，本身是一等日程实体。_Avoid_: 子任务、清单子项。
+
+## 2026-12-21 第三轮深化增补
+
+- **高可信采集直通（apply_trusted_direct / TrustedDirectResult）**：
+  `services/data_ingest.apply_trusted_direct`——对话采集与定时工作流共用的单一
+  直通落库命令，内部私有 `_split_trusted_direct` 按「源 `trusted` ∧ 台账
+  `domain ∈ {todo, calendar}`」分桶。对外收口日程整批原子落库（`ValueError`
+  整批回退、成功统一写 `auto=True` 与 `from_ingest=True` 元数据）、待办逐条
+  落库（单条失败仅该条回退）、已采纳草案登记、采集台账标记与剩余草案
+  `task_id` 去重规范化，调用方仅保留各自的通知传输差异（SSE `applied` 帧 vs
+  工作流 `ingest` 广播）。
