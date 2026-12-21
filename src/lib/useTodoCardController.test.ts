@@ -6,6 +6,7 @@ import {
   computeTodoNotePatch,
   createCardActionLock,
   formatCompactDuration,
+  pickDurationPreset,
   resolveEstimateChipState,
   resolveListKeyAction,
   restoreEstimateHint,
@@ -278,7 +279,6 @@ describe("estimate hint pure helpers", () => {
       kind: "hint",
       mode: "fill",
       avgMin: 60,
-      count: 3,
       label: "历史约 1h",
       tooltip: "同类任务近 90 天均值约 1 小时（3 次），点击采纳",
     });
@@ -309,7 +309,6 @@ describe("estimate hint pure helpers", () => {
       kind: "hint",
       mode: "adjust",
       avgMin: 90,
-      count: 4,
       label: "→ 历史约 90m",
       tooltip: "同类任务近 90 天均值约 90 分钟（4 次），点击采纳",
     });
@@ -385,5 +384,23 @@ describe("estimate hint pure helpers", () => {
     expect(cleared.minutes).toBeUndefined();
     expect(cleared.duration).toBeUndefined();
     expect(computeTodoDraftPatch(taskEmpty, cleared)).toBeNull();
+  });
+
+  it("pickDurationPreset clears undo snapshot and toggles matching preset off", () => {
+    const picked = pickDurationPreset(unscheduledDraft, {
+      minutes: 60,
+      duration: "约 1 小时",
+    });
+    expect(picked.undo).toBeNull();
+    expect(picked.draft.minutes).toBe(60);
+    expect(picked.draft.duration).toBe("约 1 小时");
+
+    const toggledOff = pickDurationPreset(picked.draft, {
+      minutes: 60,
+      duration: "约 1 小时",
+    });
+    expect(toggledOff.undo).toBeNull();
+    expect(toggledOff.draft.minutes).toBeUndefined();
+    expect(toggledOff.draft.duration).toBeUndefined();
   });
 });

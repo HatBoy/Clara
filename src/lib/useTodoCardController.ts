@@ -26,7 +26,6 @@ export type EstimateChipState =
       kind: "hint";
       mode: "fill" | "adjust";
       avgMin: number;
-      count: number;
       label: string;
       tooltip: string;
     }
@@ -74,7 +73,6 @@ export function resolveEstimateChipState(params: {
         kind: "hint",
         mode: hasEstimate ? "adjust" : "fill",
         avgMin: hint.avg_min,
-        count: hint.count,
         label: hasEstimate ? `→ 历史约 ${compact}` : `历史约 ${compact}`,
         tooltip: `同类任务近 90 天均值${durationText(hint.avg_min)}（${hint.count} 次），点击采纳`,
       };
@@ -120,6 +118,31 @@ export function restoreEstimateHint(
     ...draft,
     minutes: undo.minutes,
     duration: undo.duration,
+  };
+}
+
+/** 手选预设耗时档位：同档再点清空估时，否则写入档位；恒清除还原快照。 */
+export function pickDurationPreset(
+  draft: TodoEditDraft,
+  preset: { minutes: number; duration: string },
+): { draft: TodoEditDraft; undo: null } {
+  if (draft.minutes === preset.minutes) {
+    return {
+      draft: {
+        ...draft,
+        minutes: undefined,
+        duration: undefined,
+      },
+      undo: null,
+    };
+  }
+  return {
+    draft: {
+      ...draft,
+      minutes: preset.minutes,
+      duration: preset.duration,
+    },
+    undo: null,
   };
 }
 

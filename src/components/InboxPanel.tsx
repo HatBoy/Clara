@@ -33,6 +33,7 @@ import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } fro
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
   applyEstimateHint,
+  pickDurationPreset,
   resolveEstimateChipState,
   restoreEstimateHint,
   useTodoCardController,
@@ -368,7 +369,7 @@ function InboxPanel({
     setEstUndo(null);
     if (expandedId === null) return;
     const todo = tasks.find((t) => t.id === expandedId);
-    if (!todo) return;
+    if (!todo || isScheduled(todo)) return;
     let alive = true;
     fetchEstimateHint(todo.title)
       .then((h) => alive && setEstHint(h))
@@ -993,20 +994,9 @@ function InboxPanel({
                               );
                               return;
                             }
-                            setEstUndo(null);
-                            if (draft.minutes === p.minutes) {
-                              setDraft({
-                                ...draft,
-                                minutes: undefined,
-                                duration: undefined,
-                              });
-                              return;
-                            }
-                            setDraft({
-                              ...draft,
-                              minutes: p.minutes,
-                              duration: p.duration,
-                            });
+                            const next = pickDurationPreset(draft, p);
+                            setEstUndo(next.undo);
+                            setDraft(next.draft);
                           }}
                           onPickPriority={(p) =>
                             setDraft({ ...draft, priority: p })
