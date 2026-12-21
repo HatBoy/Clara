@@ -54,7 +54,6 @@ import {
   toFrontendTask,
   toSettingsPatch,
   updateSettings,
-  updateTask,
   type ApiTask,
   type ReminderEvent,
   type SearchTaskRow,
@@ -479,16 +478,22 @@ function App() {
     void onReminderToastAction(
       ({ task_id: taskId, action, ref_start: refStart }) => {
         if (!taskId) return;
+        if (action === "done") {
+          void taskStore.updateTaskFields(
+            taskId,
+            { done: true },
+            { source: "main" },
+          );
+          return;
+        }
         const req =
-          action === "done"
-            ? updateTask(taskId, { done: true })
-            : action === "snooze10" || action === "snooze60"
-              ? snoozeReminder(
-                  taskId,
-                  action === "snooze10" ? 10 : 60,
-                  refStart,
-                )
-              : null;
+          action === "snooze10" || action === "snooze60"
+            ? snoozeReminder(
+                taskId,
+                action === "snooze10" ? 10 : 60,
+                refStart,
+              )
+            : null;
         if (!req) return;
         req
           .then(() => {
@@ -1532,14 +1537,21 @@ function App() {
           x.key === it.key ? { ...x, busyAction: action, error: undefined } : x,
         ),
       );
-      const req =
-        action === "done"
-          ? updateTask(it.taskId, { done: true })
-          : snoozeReminder(
-              it.taskId,
-              action === "snooze10" ? 10 : 60,
-              it.refStartIso,
-            );
+      if (action === "done") {
+        void taskStore
+          .updateTaskFields(
+            it.taskId,
+            { done: true },
+            { source: "main", onError: handleWriteError },
+          )
+          .then(() => beginToastExit(it.key, setReminderToasts));
+        return;
+      }
+      const req = snoozeReminder(
+        it.taskId,
+        action === "snooze10" ? 10 : 60,
+        it.refStartIso,
+      );
       req
         .then(() => {
           reloadTasks();
@@ -1556,7 +1568,7 @@ function App() {
           );
         });
     },
-    [reloadTasks],
+    [reloadTasks, handleWriteError],
   );
 
   // 面板样式与图标 JSX 的引用稳定化（原为每渲染新对象/新元素，memo 直接被打穿）

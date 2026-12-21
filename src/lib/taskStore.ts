@@ -373,9 +373,9 @@ function recoverFromWriteError(
 
 // —— 统一写命令（双窗与报告页单源）—————————————————————————————————————
 
-export type WriteHooks<T = void> = {
+export type WriteHooks = {
   source: WindowSource;
-  onSuccess?: (result: T) => void;
+  onSuccess?: () => void;
   onError?: (label: string, err: unknown) => void;
 };
 
@@ -432,7 +432,7 @@ export async function createSimpleTask(
   opts: { source: WindowSource },
 ): Promise<Task> {
   const created = await port.createTask(body);
-  const frontend = toFrontendTask(created, buildProjectNameById());
+  const frontend = mapApiTask(created);
   upsertTasks([frontend]);
   port.notifyPeer(opts.source, { kind: "upsert", tasks: [frontend] });
   return frontend;
@@ -446,7 +446,7 @@ export async function scheduleTask(
   end: number | undefined,
   opts: {
     source: WindowSource;
-    series?: { mode: "this" | "following"; date: string };
+    series?: Exclude<SeriesOpts, { mode: "all" }>;
     onSuccess?: (saved: Task, prevDurationMins: number | null) => void;
     onError?: (label: string, err: unknown) => void;
   },
@@ -462,7 +462,7 @@ export async function scheduleTask(
     mapTask(taskId, (t) => carveSeriesRow(t, opts.series));
     try {
       const created = await port.updateTask(taskId, body, opts.series);
-      const frontend = toFrontendTask(created, buildProjectNameById());
+      const frontend = mapApiTask(created);
       upsertTasks([frontend]);
       port.notifyPeer(opts.source, { kind: "reload" });
       opts.onSuccess?.(frontend, prevDurationMins);
@@ -484,14 +484,14 @@ export async function scheduleTask(
   }
   try {
     const saved = await port.updateTask(taskId, body);
-    const frontend = toFrontendTask(saved, buildProjectNameById());
-    opts.onSuccess?.(frontend, prevDurationMins);
+    opts.onSuccess?.(mapApiTask(saved), prevDurationMins);
   } catch (e) {
     recoverFromWriteError(opts.source, "排期写回后端失败", e, opts.onError);
   }
 }
 
 /** 统一字段编辑：使用 store 内部 projectIdByName 映射，杜绝漏传清空项目归属；
+ * 若按名称指定的项目缺少后端 id 则警告并跳过 project_id，避免误写 null 清空归属。
  * this/following 分支仅在后端写库成功后广播 reload。 */
 export async function updateTaskFields(
   taskId: string,
@@ -512,7 +512,12 @@ export async function updateTaskFields(
   const src = tasks.find((t) => t.id === taskId);
   const prevDurationMins = src ? taskDurationMins(src) : null;
   const doneOnly = Object.keys(patch).length === 1 && "done" in patch;
-  const patchBody = toTaskPatch(patch, buildProjectIdByName());
+  const idByName = buildProjectIdByName();
+  const patchBody = toTaskPatch(patch, idByName);
+  if ("project" in patch && patch.project && !idByName.has(patch.project)) {
+    console.warn("项目无后端 id，跳过归属持久化", patch.project);
+    delete patchBody.project_id;
+  }
 
   mapTask(taskId, (t) =>
     isSplit ? carveSeriesRow(t, opts.series) : mergeTaskPatch(t, patch),
@@ -521,7 +526,7 @@ export async function updateTaskFields(
   if (isSplit) {
     try {
       const created = await port.updateTask(taskId, patchBody, opts.series);
-      const frontend = toFrontendTask(created, buildProjectNameById());
+      const frontend = mapApiTask(created);
       upsertTasks([frontend]);
       port.notifyPeer(opts.source, { kind: "reload" });
       opts.onSuccess?.(frontend, prevDurationMins, doneOnly);
@@ -544,8 +549,7 @@ export async function updateTaskFields(
   }
   try {
     const saved = await port.updateTask(taskId, patchBody);
-    const frontend = toFrontendTask(saved, buildProjectNameById());
-    opts.onSuccess?.(frontend, prevDurationMins, doneOnly);
+    opts.onSuccess?.(mapApiTask(saved), prevDurationMins, doneOnly);
   } catch (e) {
     recoverFromWriteError(opts.source, "任务编辑写回后端失败", e, opts.onError);
   }
@@ -584,7 +588,7 @@ export async function autoScheduleTaskById(
   opts: { source: WindowSource; onSuccess?: () => void },
 ): Promise<Task> {
   const updated = await port.autoScheduleTask(taskId);
-  const frontend = toFrontendTask(updated, buildProjectNameById());
+  const frontend = mapApiTask(updated);
   upsertTasks([frontend]);
   port.notifyPeer(opts.source, { kind: "upsert", tasks: [frontend] });
   opts.onSuccess?.();

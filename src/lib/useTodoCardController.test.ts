@@ -6,7 +6,6 @@ import {
   createCardActionLock,
   resolveListKeyAction,
   shouldCloseExpandedOnKey,
-  shouldIgnoreTitleKey,
   type TodoEditDraft,
 } from "./useTodoCardController";
 
@@ -100,11 +99,6 @@ describe("useTodoCardController pure helpers", () => {
     expect(
       shouldCloseExpandedOnKey({ key: "Enter", isComposing: false, editingId: null }),
     ).toBe(false);
-  });
-
-  it("ignores title key events while IME is composing", () => {
-    expect(shouldIgnoreTitleKey(true)).toBe(true);
-    expect(shouldIgnoreTitleKey(false)).toBe(false);
   });
 
   it("resolveListKeyAction wraps focus and dispatches semantic actions", () => {

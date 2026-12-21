@@ -186,8 +186,11 @@ function WidgetWindow() {
   // —— 收件箱筛选与共享待办卡片编辑控制器 ——
   const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
   const [includeProject, setIncludeProject] = useState(false);
-  const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
-  const [splitIds, setSplitIds] = useState<Set<string>>(() => new Set());
+
+  const handleWriteError = (label: string, e: unknown) => {
+    console.error(label, e);
+    showNotice("保存失败，已恢复", true);
+  };
 
   const {
     expandedId,
@@ -206,22 +209,20 @@ function WidgetWindow() {
     setTitleDraft,
     kbFocusId,
     setKbFocusId,
-    closeExpanded,
     resetExpanded,
     toggleExpand,
     startTitleEdit,
     handleTitleKeyDown,
     handleTitleBlur,
     handleListKeyDown,
+    isCardBusy,
+    runCardLocked,
   } = useTodoCardController({
     tasks,
     onUpdateTask: (taskId, patch) => {
       void taskStore.updateTaskFields(taskId, patch, {
         source: "widget",
-        onError: (label, e) => {
-          console.error(label, e);
-          showNotice("保存失败，已恢复", true);
-        },
+        onError: handleWriteError,
       });
     },
   });
@@ -508,11 +509,6 @@ function WidgetWindow() {
   }
 
   // —— 写 handler（统一收归 taskStore 写命令）——
-  const handleWriteError = (label: string, e: unknown) => {
-    console.error(label, e);
-    showNotice("保存失败，已恢复", true);
-  };
-
   const handleCreateTask = (draftInput: ParsedInput) =>
     taskStore.createTaskFromInput(draftInput, { source: "widget" });
 
@@ -558,56 +554,43 @@ function WidgetWindow() {
     showNotice(`已完成「${todo.title}」`, false, { taskId: todo.id });
   };
 
-  const runAutoSchedule = async (todo: Task) => {
-    if (autoIds.has(todo.id)) return;
-    setAutoIds((prev) => new Set(prev).add(todo.id));
-    try {
-      const frontend = await taskStore.autoScheduleTaskById(todo.id, {
-        source: "widget",
-      });
-      if (isScheduled(frontend)) {
-        const day =
-          frontend.dateOffset === 0
-            ? "今天"
-            : frontend.dateOffset === 1
-              ? "明天"
-              : dateKeyOfOffset(frontend.dateOffset).slice(5);
-        showNotice(`已排入 ${day} ${fmtTime(frontend.start)}`);
-      } else {
-        showNotice("已安排");
+  const runAutoSchedule = (todo: Task) =>
+    runCardLocked("auto", todo.id, async () => {
+      try {
+        const frontend = await taskStore.autoScheduleTaskById(todo.id, {
+          source: "widget",
+        });
+        if (isScheduled(frontend)) {
+          const day =
+            frontend.dateOffset === 0
+              ? "今天"
+              : frontend.dateOffset === 1
+                ? "明天"
+                : dateKeyOfOffset(frontend.dateOffset).slice(5);
+          showNotice(`已排入 ${day} ${fmtTime(frontend.start)}`);
+        } else {
+          showNotice("已安排");
+        }
+      } catch (e) {
+        showNotice(errDetail(e, "安排失败，请重试"), true);
       }
-    } catch (e) {
-      showNotice(errDetail(e, "安排失败，请重试"), true);
-    } finally {
-      setAutoIds((prev) => {
-        const next = new Set(prev);
-        next.delete(todo.id);
-        return next;
-      });
-    }
-  };
+    });
 
   const runSplitTask = async (todo: Task) => {
-    if (splitIds.has(todo.id)) return;
     if (isTauri()) {
       notifyPeer("widget", { kind: "split", taskId: todo.id });
       await openMain();
       showNotice("已在主界面发起拆解");
       return;
     }
-    setSplitIds((prev) => new Set(prev).add(todo.id));
-    try {
-      await splitTask(todo.id);
-      showNotice("已生成拆解草案");
-    } catch (e) {
-      showNotice(errDetail(e, "拆解失败，请重试"), true);
-    } finally {
-      setSplitIds((prev) => {
-        const next = new Set(prev);
-        next.delete(todo.id);
-        return next;
-      });
-    }
+    await runCardLocked("split", todo.id, async () => {
+      try {
+        await splitTask(todo.id);
+        showNotice("已生成拆解草案");
+      } catch (e) {
+        showNotice(errDetail(e, "拆解失败，请重试"), true);
+      }
+    });
   };
 
   const applyManualWhen = (todo: Task) => {
@@ -1251,13 +1234,13 @@ function WidgetWindow() {
                       className="inbox-todo-icon"
                       aria-label="智能安排"
                       title="智能安排"
-                      disabled={autoIds.has(todo.id)}
+                      disabled={isCardBusy("auto", todo.id)}
                       onClick={() => void runAutoSchedule(todo)}
                     >
                       <CalendarClock
                         size={14}
                         strokeWidth={2}
-                        className={autoIds.has(todo.id) ? "inbox-spin" : undefined}
+                        className={isCardBusy("auto", todo.id) ? "inbox-spin" : undefined}
                         aria-hidden="true"
                       />
                     </button>
@@ -1267,13 +1250,13 @@ function WidgetWindow() {
                         className="inbox-todo-icon"
                         aria-label="拆解任务"
                         title="AI 拆解"
-                        disabled={splitIds.has(todo.id)}
+                        disabled={isCardBusy("split", todo.id)}
                         onClick={() => void runSplitTask(todo)}
                       >
                         <ListTree
                           size={14}
                           strokeWidth={2}
-                          className={splitIds.has(todo.id) ? "inbox-spin" : undefined}
+                          className={isCardBusy("split", todo.id) ? "inbox-spin" : undefined}
                           aria-hidden="true"
                         />
                       </button>
@@ -1282,7 +1265,7 @@ function WidgetWindow() {
                       message="确认删除？"
                       onConfirm={() => {
                         handleDeleteTask(todo.id);
-                        if (expanded) closeExpanded(undefined);
+                        if (expanded) resetExpanded();
                       }}
                       buttonClass="inbox-todo-icon del"
                       buttonTitle="删除"

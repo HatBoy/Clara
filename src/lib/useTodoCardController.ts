@@ -68,11 +68,6 @@ export function shouldCloseExpandedOnKey(ev: {
   return ev.key === "Escape" && !ev.isComposing && ev.editingId === null;
 }
 
-/** 标题输入框按键守卫：IME 合成期忽略 Enter/Esc。 */
-export function shouldIgnoreTitleKey(isComposing: boolean): boolean {
-  return isComposing;
-}
-
 /** 列表键盘导航解析（ArrowDown/j、ArrowUp/k、Enter、F2、x、s、Delete）。 */
 export function resolveListKeyAction(
   list: Task[],
@@ -153,6 +148,25 @@ export function useTodoCardController({
   const [titleDraft, setTitleDraft] = useState("");
   const [kbFocusId, setKbFocusId] = useState<string | null>(null);
   const skipTitleBlur = useRef(false);
+  const actionLockRef = useRef(createCardActionLock());
+  const [, bumpLockVersion] = useState(0);
+
+  const isCardBusy = (kind: string, id: string): boolean =>
+    actionLockRef.current.has(`${kind}:${id}`);
+
+  const runCardLocked = <T,>(
+    kind: string,
+    id: string,
+    fn: () => Promise<T>,
+  ): Promise<T | undefined> => {
+    const key = `${kind}:${id}`;
+    if (actionLockRef.current.has(key)) return Promise.resolve(undefined);
+    const promise = actionLockRef.current.run(key, fn).finally(() => {
+      bumpLockVersion((v) => v + 1);
+    });
+    bumpLockVersion((v) => v + 1);
+    return promise;
+  };
 
   const finishNote = (todo: Task | undefined) => {
     if (!todo) return;
@@ -228,7 +242,7 @@ export function useTodoCardController({
     todo: Task,
     e: ReactKeyboardEvent<HTMLInputElement>,
   ) => {
-    if (shouldIgnoreTitleKey(e.nativeEvent.isComposing)) return;
+    if (e.nativeEvent.isComposing) return;
     if (e.key === "Enter") finishTitle(todo, true);
     else if (e.key === "Escape") finishTitle(todo, false);
   };
@@ -267,6 +281,7 @@ export function useTodoCardController({
       editingId,
     });
     if (!action) return;
+    if (action.type === "delete" && !handlers.onDelete) return;
     e.preventDefault();
     switch (action.type) {
       case "focus":
@@ -351,5 +366,7 @@ export function useTodoCardController({
     handleTitleKeyDown,
     handleTitleBlur,
     handleListKeyDown,
+    isCardBusy,
+    runCardLocked,
   };
 }

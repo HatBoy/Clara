@@ -474,6 +474,20 @@ describe("taskStore", () => {
     });
   });
 
+  it("updateTaskFields omits project_id instead of clearing when named project lacks backend id", async () => {
+    const { port } = createMemoryPort();
+    setTaskStorePort(port);
+    setProjects([{ name: "未落库项目", color: "#3b82f6" }]);
+    upsertTasks([makeTask("t-1", "任务")]);
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    await updateTaskFields("t-1", { project: "未落库项目" }, { source: "main" });
+
+    expect(port.updateTask).toHaveBeenCalledWith("t-1", {});
+    expect(warnSpy).toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
   it("supports project add/rename/delete/star and autoScheduleTaskById", async () => {
     const { port, peerEvents } = createMemoryPort();
     setTaskStorePort(port);

@@ -189,6 +189,8 @@ function InboxPanel({
     handleTitleKeyDown,
     handleTitleBlur,
     handleListKeyDown,
+    isCardBusy,
+    runCardLocked,
   } = useTodoCardController({
     tasks,
     onUpdateTask,
@@ -197,10 +199,6 @@ function InboxPanel({
     getInitialTimeDraft: (todo) =>
       isScheduled(todo) && todo.recurrence ? fmtTime(todo.start) : "",
   });
-  // 智能安排在途态（按卡 id 集合独立锁定，不再锁死整页其他待办）
-  const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
-  const [iceIds, setIceIds] = useState<Set<string>>(() => new Set());
-  const [splitIds, setSplitIds] = useState<Set<string>>(() => new Set());
   // 底部单一反馈槽位（合并原 schedToast 与 notice）：支持完成撤销与排期定位
   const [notice, setNotice] = useState<{
     text: string;
@@ -237,45 +235,36 @@ function InboxPanel({
     setNotice({ text, jumpIso: iso, durationMs: 6000 });
   };
 
-  // 共用按卡在途锁封装（消除 runAutoSchedule / runIcebreak 重复锁与提示计时）
-  const runCardAction = async (
+  // 共用按卡在途锁封装（委托控制器同步防重入锁）
+  const runCardAction = (
+    kind: string,
     todo: Task,
-    busySet: Set<string>,
-    setBusy: React.Dispatch<React.SetStateAction<Set<string>>>,
     exec: () => Promise<Task | void>,
     formatScheduled: (t: Task) => string,
     fallbackDone: string,
     fallbackErr: string,
-  ) => {
-    if (busySet.has(todo.id)) return;
-    setBusy((prev) => new Set(prev).add(todo.id));
-    try {
-      const result = await exec();
-      if (result && isScheduled(result)) {
-        showSchedToast(
-          formatScheduled(result),
-          scheduleToISO(result.dateOffset, result.start),
-        );
-      } else {
-        showNotice(fallbackDone);
+  ) =>
+    runCardLocked(kind, todo.id, async () => {
+      try {
+        const result = await exec();
+        if (result && isScheduled(result)) {
+          showSchedToast(
+            formatScheduled(result),
+            scheduleToISO(result.dateOffset, result.start),
+          );
+        } else {
+          showNotice(fallbackDone);
+        }
+      } catch (e) {
+        showNotice(errDetail(e, fallbackErr), true);
       }
-    } catch (e) {
-      showNotice(errDetail(e, fallbackErr), true);
-    } finally {
-      setBusy((prev) => {
-        const next = new Set(prev);
-        next.delete(todo.id);
-        return next;
-      });
-    }
-  };
+    });
 
   // 单卡智能安排：按卡独立在途态，不锁全页
   const runAutoSchedule = (todo: Task) =>
     runCardAction(
+      "auto",
       todo,
-      autoIds,
-      setAutoIds,
       () => onAutoSchedule(todo.id),
       (res) => `已排入 ${scheduleText(res as ScheduledTask)}`,
       `已安排「${todo.title}」`,
@@ -285,9 +274,8 @@ function InboxPanel({
   const runIcebreak = (todo: Task) => {
     if (!onIcebreakTask) return;
     return runCardAction(
+      "ice",
       todo,
-      iceIds,
-      setIceIds,
       () => onIcebreakTask(todo.id),
       (res) => `已安排 15m 破冰块（${scheduleText(res as ScheduledTask)}）`,
       `已创建「${todo.title}」15m 破冰`,
@@ -692,14 +680,14 @@ function InboxPanel({
                       className="inbox-todo-icon"
                       aria-label="智能安排"
                       title="智能安排"
-                      disabled={autoIds.has(todo.id)}
+                      disabled={isCardBusy("auto", todo.id)}
                       onClick={() => void runAutoSchedule(todo)}
                     >
                       <CalendarClock
                         size={14}
                         strokeWidth={2}
                         className={
-                          autoIds.has(todo.id) ? "inbox-spin" : undefined
+                          isCardBusy("auto", todo.id) ? "inbox-spin" : undefined
                         }
                       />
                     </button>
@@ -712,31 +700,23 @@ function InboxPanel({
                       className="inbox-todo-icon"
                       aria-label="拆解任务"
                       title="AI 拆解"
-                      disabled={splitIds.has(todo.id)}
+                      disabled={isCardBusy("split", todo.id)}
                       onClick={() => {
-                        if (splitIds.has(todo.id)) return;
-                        setSplitIds((prev) => new Set(prev).add(todo.id));
-                        void onSplitTask(todo.id)
-                          .catch((e) =>
+                        void runCardLocked("split", todo.id, () =>
+                          onSplitTask(todo.id).catch((e) =>
                             showNotice(
                               errDetail(e, "拆解失败，请重试"),
                               true,
                             ),
-                          )
-                          .finally(() =>
-                            setSplitIds((prev) => {
-                              const next = new Set(prev);
-                              next.delete(todo.id);
-                              return next;
-                            }),
-                          );
+                          ),
+                        );
                       }}
                     >
                       <ListTree
                         size={14}
                         strokeWidth={2}
                         className={
-                          splitIds.has(todo.id) ? "inbox-spin" : undefined
+                          isCardBusy("split", todo.id) ? "inbox-spin" : undefined
                         }
                       />
                     </button>
@@ -886,7 +866,7 @@ function InboxPanel({
                           <button
                             type="button"
                             className="inbox-todo-stalled"
-                            disabled={!onIcebreakTask || iceIds.has(todo.id)}
+                            disabled={!onIcebreakTask || isCardBusy("ice", todo.id)}
                             title={`推迟 ${todo.rescheduleCount} 次 · 15m 破冰`}
                             onClick={(e) => {
                               e.stopPropagation();
@@ -894,7 +874,7 @@ function InboxPanel({
                             }}
                           >
                             <Zap size={10} strokeWidth={2} />
-                            {iceIds.has(todo.id) ? "破冰中…" : `×${todo.rescheduleCount} 破冰`}
+                            {isCardBusy("ice", todo.id) ? "破冰中…" : `×${todo.rescheduleCount} 破冰`}
                           </button>
                         )}
                         {scheduled || todo.duration ? (
