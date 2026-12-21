@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
-import { disable, enable } from "@tauri-apps/plugin-autostart";
+import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
@@ -34,8 +34,11 @@ export function setCloseBehavior(action: CloseAction): void {
 }
 
 /**
- * 把开机自启偏好同步到 OS（Windows 注册表 Run 键，autostart 插件落盘）。
- * App 启动拉到设置后对齐一次 + 设置页切换时再调；enable/disable 幂等。
+ * 把开机自启偏好对齐到 OS（Windows 注册表 Run 键，autostart 插件落盘）：先读
+ * isEnabled() 再按差异落笔——App 启动拉到设置后对齐一次 + 设置页切换时再调。
+ * 不能无条件 enable/disable：auto_start 默认关，而 auto-launch 的 disable() 对不存在
+ * 的 Run 值做无条件 delete_value（Windows 报 os error 2）→ 未启用的用户机每次启动恒打
+ * console.error（2026-12-21 修）；只在偏好与实际态不一致时才调插件，才是真幂等。
  */
 export async function syncAutostart(enabled: boolean): Promise<void> {
   if (!isTauri()) {
@@ -43,11 +46,9 @@ export async function syncAutostart(enabled: boolean): Promise<void> {
     return;
   }
   try {
-    if (enabled) {
-      await enable();
-    } else {
-      await disable();
-    }
+    const osEnabled = await isEnabled();
+    if (enabled && !osEnabled) await enable();
+    else if (!enabled && osEnabled) await disable();
   } catch (e) {
     console.error("同步开机自启失败", e);
   }
