@@ -744,8 +744,11 @@ async def _run_weekly_report(anchor: datetime | None = None) -> None:
             # LLM + 全量聚合在 stats_service.generate_report（同步秒级）——铁律 to_thread
             # 周期锚定认领时刻（2026-11-16 优化批 2）：周日 23:59 认领、LLM
             # 跨零点跑完时，旧实现 period_range 会锚到新的一周（空报告）。
+            # retry 显式 True：后台无客户端截止，保持瞬态错误重试——单次尝试只属于
+            # 前端 130s 截止的手动端点（2026-12-21 BUG-1）
             report = await asyncio.to_thread(
-                stats_service.generate_report, db, "week", now=anchor or datetime.now())
+                stats_service.generate_report, db, "week", now=anchor or datetime.now(),
+                retry=True)
             report_id, content = report.id, report.content
             headline = _report_headline(content)
             append_message(db, role="assistant", content=content)

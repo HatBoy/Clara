@@ -347,7 +347,7 @@ def init_llm(
     max_tokens: int | None = None,
     json_mode: bool = False,
     role: str = "main",  # main=激活模型 / aux=轻量助手槽（未配置回落 main，批 9）
-    retry: bool = True,  # False = 单次尝试（两层重试全关，见参数策略）
+    retry: bool = True,  # False = 关闭两层网络重试（见参数策略；空正文重试不受此控）
 ) -> ClaraChatModel:
     """读激活 ModelProvider 构造聊天模型实例（LangChain BaseChatModel）。
 
@@ -370,7 +370,9 @@ def init_llm(
       max_retries=1 两层重试都留给后台工作流（无客户端截止，瞬态错误多试划算）。
       有客户端截止的页面级同步调用传 False：单次 120s 与前端 130s 对齐，客户端
       放弃后服务端不再重试烧 token（统计洞察/报告先例，verify-bugs BUG-1）。
-      超时重试本就鲜有意义——同参数再打一次大概率同样超时
+      超时重试本就鲜有意义——同参数再打一次大概率同样超时。注意本开关只管
+      网络层重试：call_llm 的空正文二次尝试（更大预算重打）独立于此，json_mode /
+      小预算调用传 False 仍可能打第二次
     """
     global _init_cache
     key = (role, temperature, max_tokens, json_mode, retry)
@@ -515,7 +517,8 @@ def call_llm(
     messages 形如 [{"role": "system", "content": ...}, {"role": "user", ...}]；
     json_mode=True 时要求 JSON 输出（litellm response_format）；异常向上抛
     （NoActiveModelError / ContextOverflowError / litellm 原生异常）。
-    retry=False 为单次尝试（有客户端截止的页面级调用用，语义见 init_llm）。
+    retry=False 关闭网络层重试（有客户端截止的页面级调用用，语义见 init_llm；
+    下方空正文二次尝试独立于此开关——仅 json_mode / 小预算调用触发）。
     实现为 init_llm 薄壳：dict 消息经基类 coercion 转 LangChain 消息，行为与
     直接调 init_llm().invoke(...) 完全一致（单一调用路径，不漂移）。
     """

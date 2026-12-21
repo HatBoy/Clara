@@ -1230,13 +1230,14 @@ def test_claim_ingest_cross_midnight_slot_uses_previous_anchor(monkeypatch):
 
 
 def test_run_weekly_report_uses_claim_anchor(monkeypatch):
-    """周报周期锚定认领时刻，避免跨零点生成新周空报告（优化批 2）。"""
+    """周报周期锚定认领时刻，避免跨零点生成新周空报告（优化批 2）；后台入口
+    无客户端截止，显式保持 LLM 重试（手动端点才单次尝试，2026-12-21 BUG-1）。"""
     _use_test_db(monkeypatch)
     _activate_model()
     seen: dict = {}
 
     def fake(db, period, **kw):
-        seen.update({k: v for k, v in kw.items() if k == "now"})
+        seen.update({k: v for k, v in kw.items() if k in ("now", "retry")})
         return SimpleNamespace(id="r9", content="【总评】本周平稳。")
 
     monkeypatch.setattr(workflows.stats_service, "generate_report", fake)
@@ -1244,6 +1245,7 @@ def test_run_weekly_report_uses_claim_anchor(monkeypatch):
     anchor = datetime(2026, 11, 15, 23, 59)
     asyncio.run(workflows._run_weekly_report(anchor))
     assert seen["now"] == anchor
+    assert seen["retry"] is True
 
 
 def test_claim_nightly_maintenance_after_deadline(monkeypatch):

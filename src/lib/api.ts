@@ -39,6 +39,21 @@ async function withStartupRetry<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
+// 请求超时中止（2026-12-21 BUG-1）：带 reason 中止，fetch 以 signal.reason 拒绝——机制
+// 同 lib/sse.ts（abort 带 reason 传出），这里用具名 TimeoutError 让调用方按 name 分流
+// 「超时 → 报错可重试」与「用户取消 → 静默」（取消仍是无 reason 的 abort() = 裸
+// AbortError）。label 为 "GET /api/x" 形态的请求描述；timeoutMs ≤ 0 不设定时器
+const armTimeout = (controller: AbortController, label: string, timeoutMs: number) =>
+  timeoutMs > 0
+    ? setTimeout(
+        () =>
+          controller.abort(
+            new DOMException(`${label} 超时（${timeoutMs / 1000}s）`, "TimeoutError"),
+          ),
+        timeoutMs,
+      )
+    : undefined;
+
 // —— 后端出参形状（schemas.py TaskOut / ProjectOut，只声明消费的字段）——
 export type ApiTask = {
   id: string;
@@ -91,19 +106,7 @@ export async function getJson<T>(
     if (externalSignal.aborted) controller.abort();
     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
-  // 超时带 reason 中止（2026-12-21 BUG-1）：fetch 以 signal.reason 拒绝，调用方按
-  // name 区分「超时 → 报错可重试」与「用户取消 → 静默」（lib/sse.ts 同款先例）；
-  // 外部 signal 取消仍是无 reason 的 abort() = 裸 AbortError
-  const timer =
-    timeoutMs > 0
-      ? setTimeout(
-          () =>
-            controller.abort(
-              new DOMException(`GET ${path} 超时（${timeoutMs / 1000}s）`, "TimeoutError"),
-            ),
-          timeoutMs,
-        )
-      : undefined;
+  const timer = armTimeout(controller, `GET ${path}`, timeoutMs);
   let res: Response;
   try {
     res = await withStartupRetry(() =>
@@ -727,17 +730,7 @@ export async function request<T>(
     if (externalSignal.aborted) controller.abort();
     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
   }
-  // 超时 TimeoutError 与取消 AbortError 分流，同 getJson
-  const timer =
-    timeoutMs > 0
-      ? setTimeout(
-          () =>
-            controller.abort(
-              new DOMException(`${method} ${path} 超时（${timeoutMs / 1000}s）`, "TimeoutError"),
-            ),
-          timeoutMs,
-        )
-      : undefined;
+  const timer = armTimeout(controller, `${method} ${path}`, timeoutMs);
   let res: Response;
   try {
     res = await withStartupRetry(() =>

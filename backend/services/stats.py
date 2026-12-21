@@ -1203,9 +1203,9 @@ def generate_report(
     同周期 (period_type, period_start) 通过进程内互斥锁串行化并原地更新已有记录，
     防止并发请求或重复生成堆出多条同周期报告。
 
-    retry=False 为单次尝试：手动端点是前端 130s 截止的同步请求，服务端重试到
-    360s 只会客户端先放弃（2026-12-21 verify-bugs BUG-1）；周日晚自动生成无
-    客户端截止，保持默认重试。
+    retry=False 为单次尝试：手动端点是前端 130s 截止的同步请求，服务端两层
+    重试叠加最坏 6×120s 只会客户端先放弃（2026-12-21 verify-bugs BUG-1）；
+    周日晚自动生成无客户端截止，保持默认重试。
 
     月报注入成长指标（月度对比）；周报注入周际对比（growth 同构）。LLM 输出
     文末的结构化建议块被解析剥离，存 payload.advice_items 供下期对照追踪。"""
@@ -1352,8 +1352,8 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
 
     try:
         # 单次尝试：页面级同步请求，前端 130s 截止对齐服务端 120s 单次超时；
-        # 开重试时慢模型下服务端最坏 3×120s，客户端放弃后仍烧 token 且超时被
-        # 前端吞成「暂无小结」（2026-12-21 verify-bugs BUG-1）
+        # 开重试时慢模型下 SDK 与引擎两层叠加最坏 6×120s，客户端放弃后仍烧 token
+        # 且超时被前端吞成「暂无小结」（2026-12-21 verify-bugs BUG-1）
         raw = call_llm([{"role": "user", "content": _INSIGHT_INSTRUCTION.format(
             data=json.dumps({
                 "overview": summary["overview"],
