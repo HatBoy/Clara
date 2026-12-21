@@ -133,6 +133,8 @@ export default function WhenPicker({
   onConfirm,
   confirmLabel = "应用改期",
   confirmDisabled = false,
+  allowClear = true,
+  placeholder = "选择时间",
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -142,6 +144,10 @@ export default function WhenPicker({
   onConfirm?: (v: string) => void;
   confirmLabel?: string;
   confirmDisabled?: boolean;
+  // 是否显示面板内「清除」按钮（默认 true；schedule 排期草案必选时间，传 false 避误导）
+  allowClear?: boolean;
+  // 未选时间时的占位文案（默认「选择时间」；split 拆解草案传「暂入收件箱 · 选择时间」）
+  placeholder?: string;
 }) {
   // 浏览月（打开时按已选值定位其月，否则当前月）
   const [whenView, setWhenView] = useState(() => {
@@ -157,12 +163,13 @@ export default function WhenPicker({
       return { y: d.getFullYear(), m: d.getMonth() };
     });
   // 点外即收（内置，原收件箱行为）：面板开着时点组件外任意处收起；点药丸本身
-  // 走 onClick toggle、面板内交互（日格/时间列）豁免。消费侧其他药丸（如收件
-  // 箱重复药丸）不在豁免清单——点它收起本面板，互斥由消费侧 onClick 兜底
+  // 走 onClick toggle、面板内交互（日格/时间列）与重复药丸豁免——否则先在
+  // pointerdown 卸载本面板会导致下方行的重复药丸上移、吞掉 click（同
+  // RecurrencePanel 对 .inbox-todo-when 的对称豁免；互斥由消费侧 onToggle 完成）
   useEffect(() => {
     if (!open) return;
     const onDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when"))
+      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when, .inbox-todo-repeat-bar"))
         return;
       onOpenChange(false);
     };
@@ -196,7 +203,7 @@ export default function WhenPicker({
       >
         <Calendar size={14} strokeWidth={2} className="inbox-pill-icon" aria-hidden="true" />
         <span className={`inbox-todo-when-text${value ? "" : " muted"}`}>
-          {value ? formatWhenDraft(value) : "选择时间"}
+          {value ? formatWhenDraft(value) : placeholder}
         </span>
         <ChevronDown
           size={13}
@@ -247,9 +254,11 @@ export default function WhenPicker({
           <div className="inbox-todo-when-time">
             <span>时间</span>
             <span className="inbox-todo-when-time-val">{whenTime || "--:--"}</span>
-            <button type="button" disabled={!value} onClick={() => onChange("")}>
-              清除
-            </button>
+            {allowClear && (
+              <button type="button" disabled={!value} onClick={() => onChange("")}>
+                清除
+              </button>
+            )}
           </div>
           <WhenTimeColumns
             hour={whenTime ? whenTime.slice(0, 2) : ""}

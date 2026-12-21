@@ -547,14 +547,9 @@
   text-decoration: line-through;
 }
 
-/* 耗时 + 优先级药丸双列（同收件箱 attr-row 的 Grid 1fr 1fr 轨道模板）；药丸
-   组内控件全部复用 InboxPanel.css 的 inbox-pill-group / inbox-todo-duration /
-   inbox-todo-prio-item 类族（全局加载单源，勿在此重写） */
-.copilot-edit-attr {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+/* 拆解草案（split）无重复控件，时间药丸通栏占满两列以对齐上行边界 */
+.copilot-edit-when-full > .inbox-todo-when {
+  grid-column: 1 / -1;
 }
 
 .copilot-edit-actions {
@@ -731,12 +726,6 @@
   font-size: 11px;
   color: var(--text-muted);
   line-height: 1.4;
-}
-
-.copilot-edit-when-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
 }
 
 .copilot-split-fallback-hint {

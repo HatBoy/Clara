@@ -71,10 +71,10 @@ import { avoidLensesForDate, energyRailFromProfile } from "../lib/scheduleStrate
 import type { Settings } from "../lib/settings";
 import type { ParsedInput } from "../lib/syntax";
 import ConfirmPopover from "./ConfirmPopover";
-import { DURATION_PRESETS } from "./InboxPanel";
 import QuickAdd from "./QuickAdd";
 import SeriesScopeAsk from "./SeriesScopeAsk";
 import SubtaskList from "./SubtaskList";
+import { DURATION_PRESETS, RecurrenceTrigger } from "./TaskEditControls";
 import WhenPicker from "./WhenPicker";
 import "./ScheduleCanvas.css";
 
@@ -3912,7 +3912,7 @@ function ScheduleCanvas({
               attr-row / time-row 类族两列 grid——耗时｜优先级一行、重复｜日期一行
               （与收件箱编辑区同构）；改期确认钮在 footer 操作行（对应收件箱
               edit-actions 位）；重复面板/日期面板展开占满整行 */}
-          <div className="schedule-detail-attrs">
+          <div className={`schedule-detail-attrs${detailTask.allDay ? " all-day" : ""}`}>
             <div className="inbox-todo-attr-row">
               {!detailTask.allDay && (
                 <div className="inbox-pill-group">
@@ -3970,53 +3970,24 @@ function ScheduleCanvas({
               </div>
             </div>
             <div className="inbox-todo-time-row">
-              {/* 重复规则摘要条（原独立设置行挪入左列）：改的是系列字段——
-                  "不重复" = 写 undefined 抹字段；例外行（"仅修改此日程"实体化的
-                  单次实体）不支持设置重复规则（后端 422 安全闸），入口禁用只读 */}
-              <button
-                type="button"
-                className="schedule-detail-repeat-bar"
-                aria-expanded={recurrenceOpen}
-                onClick={() => {
+              {/* 重复规则药丸（复用 RecurrenceTrigger，与收件箱/数据源/小部件同源 30px 灰底药丸）：
+                  例外行（"仅修改此日程"实体化的单次实体）不支持设置重复规则（后端 422 安全闸），禁用只读 */}
+              <RecurrenceTrigger
+                recurrence={detailTask.recurrence}
+                anchorOffset={detailTask.dateOffset}
+                open={recurrenceOpen}
+                disabled={detailTask.isException}
+                disabledLabel="单次例外"
+                title={
+                  detailTask.isException
+                    ? "重复系列的单次例外，不支持修改重复规则"
+                    : undefined
+                }
+                onToggle={() => {
                   setRecurrenceOpen((v) => !v);
                   setWhenOpen(false); // 与日期药丸面板互斥
                 }}
-                disabled={detailTask.isException}
-              >
-                {/* 图标替文字 Label（口径同收件箱编辑区药丸图标，2026-10-26 微调批） */}
-                <span className="schedule-detail-repeat-bar-label">
-                  <Repeat size={14} strokeWidth={2} />
-                </span>
-                <span
-                  className={`schedule-detail-repeat-bar-value${detailTask.recurrence ? "" : " muted"}`}
-                  title={
-                    detailTask.isException
-                      ? "重复系列的单次例外，不支持修改重复规则"
-                      : undefined
-                  }
-                >
-                  {detailTask.isException
-                    ? "单次例外"
-                    : detailTask.recurrence
-                      ? // weekly 收起态只显「每周」不列周几（收件箱同口径——列了
-                        // 显示不下拉伸药丸，明细见面板圆钮）；daily/monthly 文本短照显
-                        detailTask.recurrence.freq === "weekly"
-                        ? "每周"
-                        : recurrenceText(
-                            detailTask.recurrence,
-                            detailTask.dateOffset,
-                            "、",
-                          )
-                      : "不重复"}
-                </span>
-                {!detailTask.isException && (
-                  <ChevronDown
-                    size={13}
-                    strokeWidth={2}
-                    className={`schedule-detail-repeat-chevron${recurrenceOpen ? " open" : ""}`}
-                  />
-                )}
-              </button>
+              />
               {!detailTask.allDay && (
                 <WhenPicker
                   value={whenDraft}

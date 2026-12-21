@@ -1791,7 +1791,7 @@ function WidgetWindow() {
                   }
                 />
               </div>
-              <div className="schedule-detail-attrs">
+              <div className={`schedule-detail-attrs${detailTask.allDay ? " all-day" : ""}`}>
                 <div className="inbox-todo-attr-row">
                   {!detailTask.allDay && (
                     <div className="inbox-pill-group" role="group" aria-label="耗时">

@@ -1,7 +1,7 @@
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
-import { ArrowDown, Calendar, Check, ChevronDown, Copy, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
+import { ArrowDown, Calendar, Check, ChevronDown, Copy, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
 import { ChatMarkdown } from "./chat/ChatMarkdown";
 import {
@@ -30,11 +30,11 @@ import {
   type ChatStreamBuffer,
 } from "../lib/chatStreamController";
 import { onShortcutCmd } from "../lib/shortcuts";
-import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
-// 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
-// 档位复用共享组件 / 常量，优先级圆点复用 inbox-todo-prio-item 类族（CSS 单源）
+import { TITLE_MAX_LEN, type Recurrence } from "../data/tasks";
+import { toRrule } from "../lib/rrule";
+// 草案编辑区与收件箱/数据源待办编辑区同形态：复用共享编辑控件与 InboxPanel.css 单源网格
 import WhenPicker from "./WhenPicker";
-import { DURATION_PRESETS } from "./InboxPanel";
+import { RecurrencePanel, RecurrenceTrigger, TaskAttrRow } from "./TaskEditControls";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { useStickToBottom } from "../lib/useStickToBottom";
 import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
@@ -110,6 +110,18 @@ const SPLIT_QUICK_PILLS: { mode: SplitMode; label: string }[] = [
   { mode: "finer", label: "再拆细一点" },
 ];
 
+const PRIO_NUM = { high: 1, medium: 2, low: 3 } as const;
+const prioLabel = (n: number): "high" | "medium" | "low" =>
+  n === 1 ? "high" : n === 3 ? "low" : "medium";
+const anchorOffsetOf = (start: string | undefined): number | undefined => {
+  if (!start) return undefined;
+  const d = new Date(`${start.slice(0, 10)}T00:00`);
+  if (Number.isNaN(d.getTime())) return undefined;
+  const t0 = new Date();
+  t0.setHours(0, 0, 0, 0);
+  return Math.round((d.getTime() - t0.getTime()) / 86400000);
+};
+
 function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, onRecomputeSplit, onConfigureModel, onInviteSubmit }: {
   proposal: AiProposal;
   onDecision: (items: ProposalDecision[], emptyOutcome?: "accepted" | "rejected", reason?: string) => Promise<boolean>;
@@ -131,12 +143,13 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
   // draftItems 按下标对位；duration 改档位数字（0 = 未选，回写回落原值）、
   // start 与 WhenPicker 值同格式（naive ISO 截 "YYYY-MM-DDTHH:mm"）
   const [editing, setEditing] = useState(false);
-  const [edits, setEdits] = useState<{ title: string; minutes: number; priority: number; start: string }[]>([]);
+  const [edits, setEdits] = useState<{ title: string; minutes: number; priority: number; start: string; recurrence: Recurrence | null }[]>([]);
   // 编辑态删除标记（2026-11-11）：标删行灰化划线可恢复（钮变 RotateCcw），确认
   // 时被删与保留条目按稳定标识合并为一组决定；取消编辑全弃
   const [removed, setRemoved] = useState<Set<number>>(new Set());
-  // 多条目时日期月历单开（同时至多一条的 WhenPicker 展开，互斥下标记录）
+  // 多条目时日期月历与重复面板互斥单开（同时至多一条展开）
   const [whenIdx, setWhenIdx] = useState<number | null>(null);
+  const [recurrenceIdx, setRecurrenceIdx] = useState<number | null>(null);
   // 邀请卡补记态（批 3）：收起 = 「补记纪要 / 本次不用」两钮；展开 = textarea
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteText, setInviteText] = useState("");
@@ -223,8 +236,8 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
     proposal.kind === "schedule" ? evidence.length > 0 : inboxItems.some((it) => it.source_ref);
 
   // 编辑条目源（五类条目卡统一装载形态：hardtask steps 是纯标题无耗时/优先级，
-  // 装载 0/2 不渲染对应控件；schedule / split 另带 start，split 的 start 可为空表示暂入收件箱）
-  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string | null }[] =
+  // 装载 0/2 不渲染对应控件；schedule 带 start + recurrence，split 带可空 start）
+  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string | null; recurrence?: Recurrence | null }[] =
     proposal.kind === "schedule" ? draftItems
       : proposal.kind === "split" ? splitItems
       : proposal.kind === "hardtask" ? hardtaskSteps.map((s) => ({ title: s }))
@@ -238,9 +251,11 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
       minutes: it.duration ?? 0,
       priority: it.priority ?? 2,
       start: (it.start ?? "").slice(0, 16),
+      recurrence: it.recurrence ?? null,
     })));
     setRemoved(new Set());
     setWhenIdx(openWhenIdx);
+    setRecurrenceIdx(null);
     setEditing(true);
   };
 
@@ -248,17 +263,23 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
     const items = proposal.item_ids.map((item_id, i): ProposalDecision => {
       if (removed.has(i)) return { item_id, action: "reject" };
       const it = editSource[i], d = edits[i];
+      const origRec = it.recurrence ?? null;
       return { item_id, action: "modify", entry: {
         title: (d.title.trim() || it.title).slice(0, TITLE_MAX_LEN),
         ...(proposal.kind === "hardtask" ? {} : { duration: d.minutes || it.duration, priority: d.priority }),
         ...(proposal.kind === "schedule"
-          ? { start: d.start ? `${d.start}:00` : it.start }
+          ? {
+              start: d.start ? `${d.start}:00` : it.start,
+              ...(toRrule(d.recurrence) !== toRrule(origRec)
+                ? { recurrence_rule: toRrule(d.recurrence) }
+                : {}),
+            }
           : proposal.kind === "split"
             ? { start: d.start ? `${d.start}:00` : null }
             : {}),
       } };
     });
-    if (await submit(items)) { setEditing(false); setWhenIdx(null); }
+    if (await submit(items)) { setEditing(false); setWhenIdx(null); setRecurrenceIdx(null); }
   };
 
   // 「转收件箱」条件（2026-10-26 删除批）：条目全带 task_id = 本就来自收件箱
@@ -458,16 +479,14 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
         </div>
       )}
 
-      {/* 条目逐条编辑区（2026-10-25「修改」真编辑入口；2026-10-26 收件箱编辑区
-          UI 对齐；2026-11-11 三件套统一批扩到四类条目卡——schedule 全字段
-          （标题/WhenPicker/耗时/优先级）、inbox 与 minutes 无时间（标题/耗时/
-          优先级）、hardtask 纯标题（标题）；统一条目删除：标删行灰化划线可恢复，
-          确认时整组在后端同时提交 */}
+      {/* 条目逐条编辑区（复用收件箱/数据源同源参数网格：上行耗时|优先级，
+          下行 schedule 为重复|时间 2×2、split 为通栏时间；inbox/minutes 单行属性，
+          hardtask 纯标题；标删行灰化划线可恢复，确认时整组原子提交） */}
       {pending && editing && (
         <div
           className="copilot-edit"
           onKeyDown={(e) => {
-            if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null) {
+            if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null && recurrenceIdx === null) {
               e.preventDefault();
               setEditing(false);
             }
@@ -502,72 +521,74 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                   {off ? <RotateCcw size={13} strokeWidth={2} /> : <Trash2 size={13} strokeWidth={2} />}
                 </button>
               </div>
-              {(proposal.kind === "schedule" || proposal.kind === "split") && (
-                <div className="copilot-edit-when-row">
+              {proposal.kind !== "hardtask" && (
+                <TaskAttrRow
+                  activeMinutes={d.minutes || undefined}
+                  priority={prioLabel(d.priority)}
+                  onPickDuration={(p) =>
+                    setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, minutes: p.minutes } : q)))
+                  }
+                  onPickPriority={(pl) =>
+                    setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, priority: PRIO_NUM[pl] } : q)))
+                  }
+                />
+              )}
+              {proposal.kind === "schedule" && (
+                <div className="inbox-todo-time-row">
+                  <RecurrenceTrigger
+                    recurrence={d.recurrence ?? undefined}
+                    anchorOffset={anchorOffsetOf(d.start)}
+                    open={recurrenceIdx === i}
+                    onToggle={() => {
+                      setRecurrenceIdx((prev) => (prev === i ? null : i));
+                      setWhenIdx(null);
+                    }}
+                  />
+                  <WhenPicker
+                    value={d.start}
+                    onChange={(v) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: v } : p)))}
+                    open={whenIdx === i}
+                    onOpenChange={(o) => {
+                      setWhenIdx(o ? i : null);
+                      if (o) setRecurrenceIdx(null);
+                    }}
+                    allowClear={false}
+                  />
+                  <RecurrencePanel
+                    recurrence={d.recurrence ?? undefined}
+                    anchorOffset={anchorOffsetOf(d.start)}
+                    open={recurrenceIdx === i}
+                    onClose={() => setRecurrenceIdx(null)}
+                    onChange={(next) =>
+                      setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, recurrence: next ?? null } : p)))
+                    }
+                  />
+                </div>
+              )}
+              {proposal.kind === "split" && (
+                <div className="inbox-todo-time-row copilot-edit-when-full">
                   <WhenPicker
                     value={d.start}
                     onChange={(v) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: v } : p)))}
                     open={whenIdx === i}
                     onOpenChange={(o) => setWhenIdx(o ? i : null)}
+                    placeholder="暂入收件箱 · 选择时间"
                   />
-                  {proposal.kind === "split" && d.start && (
-                    <button
-                      type="button"
-                      className="copilot-prop-btn ghost copilot-split-micro-btn"
-                      title="清空排期时间，采纳后暂入收件箱"
-                      onClick={() =>
-                        setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: "" } : p)))
-                      }
-                    >
-                      入收件箱
-                    </button>
-                  )}
                 </div>
-              )}
-              {proposal.kind !== "hardtask" && (
-              <div className="copilot-edit-attr">
-                <div className="inbox-pill-group">
-                  <Timer size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="耗时" />
-                  {DURATION_PRESETS.map((p) => (
-                    <button
-                      key={p.minutes}
-                      type="button"
-                      aria-pressed={d.minutes === p.minutes}
-                      className={`inbox-todo-duration${d.minutes === p.minutes ? " on" : ""}`}
-                      onClick={() =>
-                        setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, minutes: p.minutes } : q)))
-                      }
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="inbox-pill-group">
-                  <Flag size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="优先级" />
-                  {(["high", "medium", "low"] as const).map((pl, pi) => (
-                    <button
-                      key={pl}
-                      type="button"
-                      style={{ color: PRIORITY_COLORS[pl] }}
-                      className={`inbox-todo-prio-item${d.priority === pi + 1 ? " on" : ""}`}
-                      aria-label={{ high: "高", medium: "中", low: "低" }[pl]}
-                      aria-pressed={d.priority === pi + 1}
-                      title={`设为${{ high: "高", medium: "中", low: "低" }[pl]}优先级`}
-                      onClick={() =>
-                        setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, priority: pi + 1 } : q)))
-                      }
-                    >
-                      <i />
-                    </button>
-                  ))}
-                </div>
-              </div>
               )}
             </div>
             );
           })}
           <div className="copilot-edit-actions">
-            <button type="button" className="copilot-prop-btn ghost" onClick={() => setEditing(false)}>
+            <button
+              type="button"
+              className="copilot-prop-btn ghost"
+              onClick={() => {
+                setEditing(false);
+                setWhenIdx(null);
+                setRecurrenceIdx(null);
+              }}
+            >
               取消
             </button>
             <button type="button" className="copilot-prop-btn primary" disabled={busy} onClick={() => void confirmEdit()}>

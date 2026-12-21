@@ -1680,6 +1680,12 @@
   gap: 6px;
 }
 
+/* 全天日程不渲染耗时与时间药丸，单列铺满避免半栏悬空 */
+.schedule-detail-attrs.all-day .inbox-todo-attr-row,
+.schedule-detail-attrs.all-day .inbox-todo-time-row {
+  grid-template-columns: 1fr;
+}
+
 /* 字数计数（当前/上限，如 100/500）：输入框内右下角，surface 底防与末行文字交叠突兀；
    pointer-events 穿透，不挡框内点击与选区 */
 .schedule-detail-note-count {
@@ -1924,69 +1930,8 @@
   color: var(--danger);
 }
 
-/* 重复规则：摘要行 + 内嵌展开面板（radio 频率档 + weekly 的星期几圆钮多选） */
-/* 摘要行：整行按钮（label + 规则文本 + 展开箭头），点击切换面板
-   （2026-11-11 布局对齐批：由独立设置行挪入 time-row 左列，原容器
-   .schedule-detail-repeat-setting 退役） */
-.schedule-detail-repeat-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  height: 28px; /* 与右侧 WhenPicker 药丸等高对齐 */
-  padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-  transition: background 0.15s;
-}
-
-.schedule-detail-repeat-bar:hover {
-  background: var(--grid-line);
-}
-
-/* 例外行（"仅修改此日程"实体化的单次实体）不支持设置重复规则（后端 422 安全闸），
-   入口只读禁用——Chromium 中 disabled 元素的 :hover 仍会匹配，须显式压回 */
-.schedule-detail-repeat-bar:disabled,
-.schedule-detail-repeat-bar:disabled:hover {
-  cursor: default;
-  background: transparent;
-  opacity: 0.75;
-}
-
-.schedule-detail-repeat-bar-label {
-  display: inline-flex;
-  align-items: center;
-  color: var(--text-muted);
-}
-
-.schedule-detail-repeat-bar-value {
-  flex: 1;
-  min-width: 0;
-  text-align: left;
-  color: var(--accent);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.schedule-detail-repeat-bar-value.muted {
-  color: var(--text-muted);
-}
-
-/* 展开箭头旋转（同 .inbox-todo-chevron 先例） */
-.schedule-detail-repeat-chevron {
-  flex-shrink: 0;
-  color: var(--text-muted);
-  transition: transform 0.15s;
-}
-
-.schedule-detail-repeat-chevron.open {
-  transform: rotate(180deg);
-}
+/* 重复规则内嵌展开面板（radio 频率档 + weekly 的星期几圆钮多选；
+   触发按钮已复用 RecurrenceTrigger / .inbox-todo-repeat-bar 单源药丸） */
 
 /* 频率档面板：细边容器，内含 radio 行（weekly 时后跟星期几圆钮行） */
 .schedule-detail-repeat-panel {
@@ -2565,7 +2510,6 @@
 .schedule-expand-btn:focus-visible,
 .week-head-col:focus-visible,
 .schedule-detail-topbar button:focus-visible,
-.schedule-detail-repeat-bar:focus-visible,
 .schedule-detail-repeat-option:focus-visible,
 .schedule-detail-repeat-weekday:focus-visible,
 .schedule-detail-minutes-done:focus-visible,
