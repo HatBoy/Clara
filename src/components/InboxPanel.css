@@ -169,7 +169,7 @@
 .inbox-todo-when-day:focus-visible,
 .inbox-todo-when-time-item:focus-visible,
 .inbox-todo-when-time button:focus-visible,
-.inbox-est-hint button:focus-visible,
+.inbox-est-chip:focus-visible,
 .inbox-notice-undo:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
@@ -1288,30 +1288,43 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 预估校准提示行（批 E1）：估时行下方轻提示 + 采纳小钮 */
-.inbox-est-hint {
-  display: flex;
+/* 历史耗时参考胶囊（Estimate Hint）：融入顶部元信息行，虚线浅靛可点采纳，
+   采纳后原地切换为极淡还原微胶囊，不打断下方双行药丸 Grid */
+.inbox-est-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 3px 0 1px;
-  font-size: 11.5px;
-  color: var(--text-muted);
-}
-
-.inbox-est-hint button {
-  border: 1px solid var(--accent-border);
-  border-radius: 6px;
+  gap: 3px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px dashed var(--accent-border);
+  border-radius: 999px;
   background: transparent;
   font-family: inherit;
   font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
   color: var(--accent-deep);
-  padding: 1px 8px;
   cursor: pointer;
-  transition: background 0.15s;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 
-.inbox-est-hint button:hover {
+.inbox-est-chip:hover {
   background: var(--accent-softer);
+  border-style: solid;
+}
+
+.inbox-est-chip.undo {
+  padding: 0 6px;
+  border: 1px solid transparent;
+  color: var(--text-muted);
+}
+
+.inbox-est-chip.undo:hover {
+  background: var(--grid-line);
+  border-color: transparent;
+  color: var(--text-secondary);
 }
 
 /* —— Batch 3 UI/UX 精修（WhenPicker 整刻钟快捷栏 + 收件箱快筛胶囊） —— */

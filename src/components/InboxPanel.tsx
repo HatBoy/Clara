@@ -14,6 +14,7 @@ import {
   Inbox,
   ListTree,
   PanelRightClose,
+  RotateCcw,
   Trash2,
   Zap,
 } from "lucide-react";
@@ -26,12 +27,18 @@ import {
   type Project,
   type ScheduledTask,
   type Task,
-  durationText,
 } from "../data/tasks";
 import { TODO_MIME } from "../lib/dnd";
 import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
 import { dispatchCanvasJump } from "../lib/shortcuts";
-import { useTodoCardController } from "../lib/useTodoCardController";
+import {
+  applyEstimateHint,
+  resolveEstimateChipState,
+  restoreEstimateHint,
+  useTodoCardController,
+  type EstimateHintData,
+  type EstimateUndoSnapshot,
+} from "../lib/useTodoCardController";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
 import {
@@ -351,15 +358,14 @@ function InboxPanel({
   // state，首渲染即含目标卡，effect 时 DOM 已提交）；目标不可见（如收件箱页开关
   // 过滤）时静默无操作，用户再点一次同结果——可接受的小缝隙
   const [focusFlash, setFocusFlash] = useState<string | null>(null);
-  // 预估校准提示（2026-11-06 批 E1）：展开时按任务标题拉同类历史时长；已填估时
-  // 与均值偏差 >25% 且样本 ≥2 才展示「同类均值 X · 采纳」——采纳写入属性草稿
-  // （收起时 flushDraft 统一提交，与估时药丸同一条链路）
-  const [estHint, setEstHint] = useState<{
-    avg_min: number | null;
-    count: number;
-  } | null>(null);
+  // 历史耗时参考（Estimate Hint）：展开时按任务标题拉近 90 天同类已完成任务
+  // 实际耗时均值；未填估时或已填估时与均值偏差 >25% 且样本 ≥2 时，在顶部元信息行
+  // 以虚线浅靛胶囊展示，点击采纳写入草稿并可原地一键还原
+  const [estHint, setEstHint] = useState<EstimateHintData | null>(null);
+  const [estUndo, setEstUndo] = useState<EstimateUndoSnapshot | null>(null);
   useEffect(() => {
     setEstHint(null);
+    setEstUndo(null);
     if (expandedId === null) return;
     const todo = tasks.find((t) => t.id === expandedId);
     if (!todo) return;
@@ -603,8 +609,22 @@ function InboxPanel({
                   : undefined;
               const stalled = !todo.done && (todo.rescheduleCount ?? 0) >= 3;
               const hasChecklist = Boolean(todo.checklist && todo.checklist.length > 0);
+              const displayDuration =
+                expanded && draft && !scheduled ? draft.duration : todo.duration;
+              const estChip = resolveEstimateChipState({
+                scheduled,
+                expanded,
+                draft,
+                hint: estHint,
+                undo: estUndo,
+              });
               const hasMeta = Boolean(
-                todo.duration || scheduled || proj || stalled || hasChecklist,
+                displayDuration ||
+                  scheduled ||
+                  proj ||
+                  stalled ||
+                  hasChecklist ||
+                  estChip.kind !== "none",
               );
               // 操作按钮组双形态（2026-10-26 三次修订）：非展开卡 = 卡右下角悬浮
               //（hover/focus 显隐）；展开卡 = 编辑区底部静态行——原悬浮态四钮
@@ -877,14 +897,47 @@ function InboxPanel({
                             {isCardBusy("ice", todo.id) ? "破冰中…" : `×${todo.rescheduleCount} 破冰`}
                           </button>
                         )}
-                        {scheduled || todo.duration ? (
+                        {scheduled || displayDuration ? (
                           <>
                             <Clock size={13} strokeWidth={2} />
                             <span>
-                              {scheduled ? scheduleText(todo) : todo.duration}
+                              {scheduled ? scheduleText(todo) : displayDuration}
                             </span>
                           </>
                         ) : null}
+                        {estChip.kind === "hint" && draft && (
+                          <button
+                            type="button"
+                            className="inbox-est-chip"
+                            title={estChip.tooltip}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              const next = applyEstimateHint(draft, estChip.avgMin);
+                              setEstUndo(next.undo);
+                              setDraft(next.draft);
+                            }}
+                          >
+                            {estChip.mode === "fill" && (
+                              <Clock size={11} strokeWidth={2} aria-hidden="true" />
+                            )}
+                            <span>{estChip.label}</span>
+                          </button>
+                        )}
+                        {estChip.kind === "undo" && draft && estUndo && (
+                          <button
+                            type="button"
+                            className="inbox-est-chip undo"
+                            title={estChip.tooltip}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDraft(restoreEstimateHint(draft, estUndo));
+                              setEstUndo(null);
+                            }}
+                          >
+                            <RotateCcw size={10} strokeWidth={2} aria-hidden="true" />
+                            <span>还原</span>
+                          </button>
+                        )}
                         {todo.checklist && todo.checklist.length > 0 ? (
                           <span className="inbox-todo-checklist-badge">
                             子任务 {todo.checklist.filter((c) => c.done).length}
@@ -940,6 +993,7 @@ function InboxPanel({
                               );
                               return;
                             }
+                            setEstUndo(null);
                             if (draft.minutes === p.minutes) {
                               setDraft({
                                 ...draft,
@@ -958,34 +1012,6 @@ function InboxPanel({
                             setDraft({ ...draft, priority: p })
                           }
                         />
-                        {/* 预估校准提示（批 E1）：已填估时与同类历史均值偏差 >25% 且
-                            样本 ≥2 时显示；采纳写入属性草稿（flushDraft 统一提交） */}
-                        {!scheduled &&
-                          draft.minutes !== undefined &&
-                          estHint !== null &&
-                          estHint.count >= 2 &&
-                          estHint.avg_min !== null &&
-                          Math.abs(draft.minutes - estHint.avg_min) /
-                            estHint.avg_min >
-                            0.25 && (
-                            <div className="inbox-est-hint">
-                              <span>
-                                历史均值 {durationText(estHint.avg_min)}（{estHint.count} 次）
-                              </span>
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setDraft({
-                                    ...draft,
-                                    minutes: estHint.avg_min!,
-                                    duration: durationText(estHint.avg_min!),
-                                  })
-                                }
-                              >
-                                采纳
-                              </button>
-                            </div>
-                          )}
                         {/* 时间行（2026-10-26 五次修订）：重复在前、日期在后，CSS Grid
                             1fr 1fr 双列与属性行同一轨道模板——列边界数学强制对齐
                             （flex 平分受内容/wrap 干扰，无结构保证）；两药丸各自整钮

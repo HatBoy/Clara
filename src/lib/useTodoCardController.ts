@@ -6,12 +6,122 @@
  */
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
-import { isScheduled, type Task } from "../data/tasks";
+import { durationText, isScheduled, type Task } from "../data/tasks";
 
 export type TodoEditDraft = Pick<
   Task,
   "minutes" | "duration" | "priority" | "recurrence"
 >;
+
+export type EstimateHintData = {
+  avg_min: number | null;
+  count: number;
+};
+
+export type EstimateUndoSnapshot = Pick<TodoEditDraft, "minutes" | "duration">;
+
+export type EstimateChipState =
+  | { kind: "none" }
+  | {
+      kind: "hint";
+      mode: "fill" | "adjust";
+      avgMin: number;
+      count: number;
+      label: string;
+      tooltip: string;
+    }
+  | {
+      kind: "undo";
+      tooltip: string;
+    };
+
+/** 历史耗时参考紧凑时长格式：整小时显 1h/2h，其余显 Xm。 */
+export function formatCompactDuration(minutes: number): string {
+  return minutes >= 60 && minutes % 60 === 0
+    ? `${minutes / 60}h`
+    : `${minutes}m`;
+}
+
+/**
+ * 历史耗时参考胶囊状态判定（Estimate Hint）：
+ * - 仅未排期任务展开态进入判定
+ * - 样本 >= 2 且 avg_min > 0 时，未填估时（fill）或相对偏差 > 25%（adjust）显示建议胶囊
+ * - 建议胶囊不显示且存在还原快照时，原地切换为还原微胶囊
+ */
+export function resolveEstimateChipState(params: {
+  scheduled: boolean;
+  expanded: boolean;
+  draft: TodoEditDraft | null;
+  hint: EstimateHintData | null;
+  undo: EstimateUndoSnapshot | null;
+}): EstimateChipState {
+  const { scheduled, expanded, draft, hint, undo } = params;
+  if (!expanded || !draft || scheduled) return { kind: "none" };
+
+  if (
+    hint !== null &&
+    hint.count >= 2 &&
+    hint.avg_min !== null &&
+    hint.avg_min > 0
+  ) {
+    const hasEstimate = draft.minutes !== undefined;
+    const deviated =
+      hasEstimate &&
+      Math.abs(draft.minutes! - hint.avg_min) / hint.avg_min > 0.25;
+    if (!hasEstimate || deviated) {
+      const compact = formatCompactDuration(hint.avg_min);
+      return {
+        kind: "hint",
+        mode: hasEstimate ? "adjust" : "fill",
+        avgMin: hint.avg_min,
+        count: hint.count,
+        label: hasEstimate ? `→ 历史约 ${compact}` : `历史约 ${compact}`,
+        tooltip: `同类任务近 90 天均值${durationText(hint.avg_min)}（${hint.count} 次），点击采纳`,
+      };
+    }
+  }
+
+  if (undo !== null) {
+    return {
+      kind: "undo",
+      tooltip: undo.duration
+        ? `还原为原估时（${undo.duration}）`
+        : "清除已采纳的估时",
+    };
+  }
+
+  return { kind: "none" };
+}
+
+/** 采纳历史耗时参考：返回更新后的草稿与采纳前快照（用于原地还原）。 */
+export function applyEstimateHint(
+  draft: TodoEditDraft,
+  avgMin: number,
+): { draft: TodoEditDraft; undo: EstimateUndoSnapshot } {
+  return {
+    draft: {
+      ...draft,
+      minutes: avgMin,
+      duration: durationText(avgMin),
+    },
+    undo: {
+      minutes: draft.minutes,
+      duration: draft.duration,
+    },
+  };
+}
+
+/** 还原历史耗时参考：将快照写回草稿（含 undefined 无估时态）。 */
+export function restoreEstimateHint(
+  draft: TodoEditDraft,
+  undo: EstimateUndoSnapshot,
+): TodoEditDraft {
+  return {
+    ...draft,
+    minutes: undo.minutes,
+    duration: undo.duration,
+  };
+}
 
 export type ListKeyAction =
   | { type: "focus"; task: Task }

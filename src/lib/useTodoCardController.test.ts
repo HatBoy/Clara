@@ -1,10 +1,14 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Task } from "../data/tasks";
 import {
+  applyEstimateHint,
   computeTodoDraftPatch,
   computeTodoNotePatch,
   createCardActionLock,
+  formatCompactDuration,
+  resolveEstimateChipState,
   resolveListKeyAction,
+  restoreEstimateHint,
   shouldCloseExpandedOnKey,
   type TodoEditDraft,
 } from "./useTodoCardController";
@@ -185,5 +189,201 @@ describe("useTodoCardController pure helpers", () => {
     const fn = vi.fn(async () => {});
     await lock.run("t-1", fn);
     expect(fn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("estimate hint pure helpers", () => {
+  const unscheduledDraft: TodoEditDraft = {
+    minutes: 45,
+    duration: "约 45 分钟",
+    priority: "medium",
+    recurrence: undefined,
+  };
+
+  it("formatCompactDuration renders whole hours as Nh and others as Nm", () => {
+    expect(formatCompactDuration(30)).toBe("30m");
+    expect(formatCompactDuration(45)).toBe("45m");
+    expect(formatCompactDuration(60)).toBe("1h");
+    expect(formatCompactDuration(90)).toBe("90m");
+    expect(formatCompactDuration(120)).toBe("2h");
+  });
+
+  it("resolveEstimateChipState stays hidden for collapsed, scheduled, missing or low-sample hints", () => {
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: false,
+        draft: unscheduledDraft,
+        hint: { avg_min: 90, count: 4 },
+        undo: null,
+      }),
+    ).toEqual({ kind: "none" });
+
+    expect(
+      resolveEstimateChipState({
+        scheduled: true,
+        expanded: true,
+        draft: unscheduledDraft,
+        hint: { avg_min: 90, count: 4 },
+        undo: { minutes: 45, duration: "约 45 分钟" },
+      }),
+    ).toEqual({ kind: "none" });
+
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: unscheduledDraft,
+        hint: { avg_min: 90, count: 1 },
+        undo: null,
+      }),
+    ).toEqual({ kind: "none" });
+
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: unscheduledDraft,
+        hint: { avg_min: null, count: 5 },
+        undo: null,
+      }),
+    ).toEqual({ kind: "none" });
+
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: unscheduledDraft,
+        hint: { avg_min: 0, count: 5 },
+        undo: null,
+      }),
+    ).toEqual({ kind: "none" });
+  });
+
+  it("resolveEstimateChipState shows fill mode when draft has no estimate", () => {
+    const emptyDraft: TodoEditDraft = {
+      ...unscheduledDraft,
+      minutes: undefined,
+      duration: undefined,
+    };
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: emptyDraft,
+        hint: { avg_min: 60, count: 3 },
+        undo: null,
+      }),
+    ).toEqual({
+      kind: "hint",
+      mode: "fill",
+      avgMin: 60,
+      count: 3,
+      label: "历史约 1h",
+      tooltip: "同类任务近 90 天均值约 1 小时（3 次），点击采纳",
+    });
+  });
+
+  it("resolveEstimateChipState hides when deviation <= 25% and shows adjust mode when > 25%", () => {
+    // 精确 25% 边界：|75 - 60| / 60 === 0.25，静默
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: { ...unscheduledDraft, minutes: 75, duration: "约 75 分钟" },
+        hint: { avg_min: 60, count: 2 },
+        undo: null,
+      }),
+    ).toEqual({ kind: "none" });
+
+    // > 25%：|45 - 90| / 90 === 0.50，展示纠偏
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: unscheduledDraft,
+        hint: { avg_min: 90, count: 4 },
+        undo: null,
+      }),
+    ).toEqual({
+      kind: "hint",
+      mode: "adjust",
+      avgMin: 90,
+      count: 4,
+      label: "→ 历史约 90m",
+      tooltip: "同类任务近 90 天均值约 90 分钟（4 次），点击采纳",
+    });
+  });
+
+  it("applyEstimateHint and restoreEstimateHint round-trip non-preset and empty estimates with computeTodoDraftPatch", () => {
+    // 非预设档位 45 分钟 → 采纳 90 分钟 → 还原回 45 分钟
+    const task45: Task = {
+      id: "t-45",
+      title: "整理会议纪要",
+      priority: "medium",
+      minutes: 45,
+      duration: "约 45 分钟",
+    };
+    const adopted = applyEstimateHint(unscheduledDraft, 90);
+    expect(adopted.draft.minutes).toBe(90);
+    expect(adopted.draft.duration).toBe("约 90 分钟");
+    expect(adopted.undo).toEqual({ minutes: 45, duration: "约 45 分钟" });
+    expect(computeTodoDraftPatch(task45, adopted.draft)).toEqual({
+      minutes: 90,
+      duration: "约 90 分钟",
+    });
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: adopted.draft,
+        hint: { avg_min: 90, count: 4 },
+        undo: adopted.undo,
+      }),
+    ).toEqual({
+      kind: "undo",
+      tooltip: "还原为原估时（约 45 分钟）",
+    });
+
+    const restored = restoreEstimateHint(adopted.draft, adopted.undo);
+    expect(restored.minutes).toBe(45);
+    expect(restored.duration).toBe("约 45 分钟");
+    expect(computeTodoDraftPatch(task45, restored)).toBeNull();
+
+    // 未填估时 → 采纳 60 分钟 → 还原回 undefined
+    const taskEmpty: Task = {
+      id: "t-empty",
+      title: "梳理需求",
+      priority: "low",
+    };
+    const emptyDraft: TodoEditDraft = {
+      minutes: undefined,
+      duration: undefined,
+      priority: "low",
+      recurrence: undefined,
+    };
+    const filled = applyEstimateHint(emptyDraft, 60);
+    expect(filled.undo).toEqual({ minutes: undefined, duration: undefined });
+    expect(computeTodoDraftPatch(taskEmpty, filled.draft)).toEqual({
+      minutes: 60,
+      duration: "约 1 小时",
+    });
+    expect(
+      resolveEstimateChipState({
+        scheduled: false,
+        expanded: true,
+        draft: filled.draft,
+        hint: { avg_min: 60, count: 2 },
+        undo: filled.undo,
+      }),
+    ).toEqual({
+      kind: "undo",
+      tooltip: "清除已采纳的估时",
+    });
+
+    const cleared = restoreEstimateHint(filled.draft, filled.undo);
+    expect(cleared.minutes).toBeUndefined();
+    expect(cleared.duration).toBeUndefined();
+    expect(computeTodoDraftPatch(taskEmpty, cleared)).toBeNull();
   });
 });
