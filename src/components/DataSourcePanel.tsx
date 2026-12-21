@@ -266,9 +266,9 @@ function DataSourcePanel({
       setWhenOpen(false);
       setNotice({text: action === "reject" ? "已拒绝" : result.receipts[0].scheduled ? "已写入日历" :
         action === "smart" ? "已收录为待办，未排期" : "已加入收件箱"});
-    } catch {
+    } catch (e) {
       setNotice({text: "结算未确认，正在刷新", bad: true});
-      refetch();
+      if ((e as { status?: number })?.status !== 409) refetch();
     } finally {
       setBusyKeys((prev) => {
         const next = new Set(prev);

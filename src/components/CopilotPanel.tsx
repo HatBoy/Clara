@@ -24,6 +24,7 @@ import { epochDayOf, formatRelativeDay, type ApiTask } from "../lib/api";
 import * as proposalStore from "../lib/proposalStore";
 import {
   annotateDayDividers,
+  computeDayKeys,
   createChatStreamBuffer,
   findRetryUserContent,
   type ChatStreamBuffer,
@@ -1116,7 +1117,8 @@ function CopilotPanel({
   // assistant 未落即丢弃，这轮作废）
   const stopStream = () => {
     const active = activeStreamRef.current;
-    if (!sending || !active) {
+    if (!active) {
+      if (sending) return;
       setMessages((prev) => [
         ...prev,
         {
@@ -1341,12 +1343,17 @@ function CopilotPanel({
       if (err.status === 409) {
         showStreamNotice("正在同步最新状态…");
         void refreshMessages();
-        const fresh = proposalStore.getSnapshot().proposals.find((row) => row.id === p.id);
-        if (!fresh || fresh.outcome !== null) {
-          showStreamNotice("建议已更新为最新状态", 3500);
+        const snap = proposalStore.getSnapshot();
+        if (snap.loadError) {
+          showStreamNotice("刷新失败，请稍后重试");
         } else {
-          const cleanDetail = err.detail?.replace(/，请刷新$/, "").trim();
-          showStreamNotice(cleanDetail || "操作未生效，请核对建议内容");
+          const fresh = snap.proposals.find((row) => row.id === p.id);
+          if (!fresh || fresh.outcome !== null) {
+            showStreamNotice("建议已更新为最新状态", 3500);
+          } else {
+            const cleanDetail = err.detail?.replace(/，请刷新$/, "").trim();
+            showStreamNotice(cleanDetail || "操作未生效，请核对建议内容");
+          }
         }
       } else {
         showStreamNotice(err.detail?.trim() || "操作超时或连接中断，请核对结果");
@@ -1487,8 +1494,7 @@ function CopilotPanel({
 
         {(() => {
           const nowDate = new Date();
-          const pad2 = (n: number) => String(n).padStart(2, "0");
-          const todayKey = `${nowDate.getFullYear()}-${pad2(nowDate.getMonth() + 1)}-${pad2(nowDate.getDate())}`;
+          const { todayKey } = computeDayKeys(nowDate);
           const dayDividers = annotateDayDividers(messages, nowDate);
           return messages.map((m, idx) => {
             const linked = m.proposalId ? proposals.find((p) => p.id === m.proposalId) : undefined;

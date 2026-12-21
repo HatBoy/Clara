@@ -65,6 +65,7 @@ function StatsChatPanel({
   days,
   aiEnabled = true,
   modelReady = true,
+  onModelNotReady,
   onOpenSettings,
   style,
 }: {
@@ -75,6 +76,8 @@ function StatsChatPanel({
   aiEnabled?: boolean;
   /** 模型就绪态（由 App 顶层单源拉取并下传） */
   modelReady?: boolean;
+  /** 问答返回 no_model 错误帧时回告顶层 */
+  onModelNotReady?: () => void;
   /** 跳转设置页（模型接入 / 智能体） */
   onOpenSettings?: (menu: "model" | "agent") => void;
   style?: React.CSSProperties;
@@ -158,7 +161,8 @@ function StatsChatPanel({
 
   const stopStream = () => {
     const buf = streamBufRef.current;
-    if (!isStreaming || !buf) return;
+    if (!isStreaming || !buf || buf.isStopped()) return;
+    streamBufRef.current = null;
     const partial = buf.stop();
     if (partial) {
       patchLast({ content: partial, stopped: true });
@@ -222,6 +226,7 @@ function StatsChatPanel({
         question,
         history,
         (ev) => {
+          if (buf.isStopped()) return;
           if (ev.type === "delta" && ev.text) {
             buf.append(ev.text);
           } else if (ev.type === "reply" && ev.content) {
@@ -234,6 +239,7 @@ function StatsChatPanel({
             buf.replace(ev.message);
             hadError = true;
             patchLast({ content: ev.message, error: true });
+            if (ev.code === "no_model") onModelNotReady?.();
           }
         },
         buf.signal,
@@ -244,8 +250,9 @@ function StatsChatPanel({
         hadError = true;
         patchLast({ content: "未收到回复，请重试", error: true });
       }
-      // 仅正常完成的回复才落库（错误帧与中止半截均不写入持久表、不污染多端）
+      // 仅正常完成的回复才刷出末尾 pending 增量并落库（错误帧与中止半截均不写入持久表）
       if (finalAcc && !hadError && !buf.isStopped()) {
+        patchLast({ content: finalAcc });
         try {
           await appendStatsMessage("user", question);
           await appendStatsMessage("assistant", finalAcc);

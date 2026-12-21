@@ -13,7 +13,7 @@ export type DayDividerMeta = {
   label: string;
 };
 
-export function msgDayKey(iso?: string): string {
+function msgDayKey(iso?: string): string {
   if (!iso) return "";
   const m = iso.match(/^(\d{4}-\d{2}-\d{2})/);
   return m ? m[1] : "";
@@ -33,7 +33,7 @@ export function computeDayKeys(now: Date = new Date()): {
   return { todayKey, yesterdayKey };
 }
 
-export function formatDayDivider(
+function formatDayDivider(
   dayKey: string,
   todayKey: string,
   yesterdayKey: string,

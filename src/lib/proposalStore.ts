@@ -265,15 +265,46 @@ export function recordIncomingDraft(
   commit();
 }
 
+function splitSourceTaskId(proposal: AiProposal): string | null {
+  return proposal.kind === "split" &&
+    typeof proposal.payload?.source_task_id === "string"
+    ? proposal.payload.source_task_id
+    : null;
+}
+
+function mergeSettledProposal(updated: AiProposal): void {
+  ++readGeneration; // 更旧的列表请求不能覆盖已确认的结果
+  let found = false;
+  proposals = proposals.map((row) => {
+    if (row.id !== updated.id) return row;
+    found = true;
+    // 部分结算防回退：已推进更多的本地行数不被更旧响应覆盖
+    return row.settled_count > updated.settled_count ? row : updated;
+  });
+  if (!found) {
+    proposals = [updated, ...proposals];
+  }
+  if (activeDraft?.proposalId === updated.id && updated.outcome !== null) {
+    activeDraft = null;
+  }
+}
+
+async function rethrowWith409Sync<T>(fn: () => Promise<T>): Promise<T> {
+  try {
+    return await fn();
+  } catch (e) {
+    if ((e as { status?: number })?.status === 409) {
+      await refreshProposals();
+    }
+    throw e;
+  }
+}
+
 export function recordIncomingProposal(proposal: AiProposal): void {
   if (proposal.kind === "split") {
     activeDraft = splitProposalToDraft(proposal);
   }
-  const srcTaskId =
-    proposal.kind === "split" &&
-    typeof proposal.payload?.source_task_id === "string"
-      ? proposal.payload.source_task_id
-      : null;
+  const srcTaskId = splitSourceTaskId(proposal);
   proposals = [
     proposal,
     ...proposals
@@ -290,24 +321,6 @@ export function recordIncomingProposal(proposal: AiProposal): void {
   commit();
 }
 
-function applySettledProposal(updated: AiProposal): void {
-  ++readGeneration; // 更旧的列表请求不能覆盖已确认的结果
-  let found = false;
-  proposals = proposals.map((row) => {
-    if (row.id !== updated.id) return row;
-    found = true;
-    // 部分结算防回退：已推进更多的本地行数不被更旧响应覆盖
-    return row.settled_count > updated.settled_count ? row : updated;
-  });
-  if (!found) {
-    proposals = [updated, ...proposals];
-  }
-  if (activeDraft?.proposalId === updated.id && updated.outcome !== null) {
-    activeDraft = null;
-  }
-  commit();
-}
-
 function reconcileActiveDraft(rows: readonly AiProposal[]): void {
   const latestSplit = rows.find((r) => r.kind === "split" && r.outcome === null);
   if (activeDraft) {
@@ -315,11 +328,7 @@ function reconcileActiveDraft(rows: readonly AiProposal[]): void {
     if (matched && matched.outcome !== null) {
       // 仅当同原任务的 split 草案被重算/微调置为 ignored 时自动接管新版幽灵块；
       // 已采纳或已拒绝（含远程渠道结算）一律清除幽灵，绝不误挂其他任务的未决草案
-      const matchedSourceId =
-        matched.kind === "split" &&
-        typeof matched.payload?.source_task_id === "string"
-          ? matched.payload.source_task_id
-          : null;
+      const matchedSourceId = splitSourceTaskId(matched);
       const replacement =
         matched.outcome === "ignored" && matchedSourceId
           ? rows.find(
@@ -370,22 +379,17 @@ export async function decide(
     err.detail = "建议已变更，请刷新";
     throw err;
   }
-  try {
+  return rethrowWith409Sync(async () => {
     const result = await port.decideProposal(id, items);
-    applySettledProposal(result.proposal);
+    mergeSettledProposal(result.proposal);
     let splitReceipt: SplitAdoptReceipt | null = null;
     if (result.proposal.kind === "split" && result.replaced_task_id) {
       activeDraft = null;
       splitReceipt = computeSplitAdoptReceiptFromDecision(result);
-      commit();
     }
+    commit();
     return { result, splitReceipt };
-  } catch (e) {
-    if ((e as { status?: number })?.status === 409) {
-      await refreshProposals();
-    }
-    throw e;
-  }
+  });
 }
 
 /** 无条目草案整卡结算（如邀请卡补记/拒绝）：同样纳入代数守卫与 409 冲突对齐。 */
@@ -394,14 +398,10 @@ export async function resolve(
   outcome: "accepted" | "rejected",
   reason?: string,
 ): Promise<AiProposal> {
-  try {
+  return rethrowWith409Sync(async () => {
     const updated = await port.resolveProposal(id, outcome, reason);
-    applySettledProposal(updated);
+    mergeSettledProposal(updated);
+    commit();
     return updated;
-  } catch (e) {
-    if ((e as { status?: number })?.status === 409) {
-      await refreshProposals();
-    }
-    throw e;
-  }
+  });
 }

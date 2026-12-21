@@ -1789,6 +1789,7 @@ function App() {
           days={statsDays}
           aiEnabled={settings.aiEnabled}
           modelReady={modelReady}
+          onModelNotReady={handleModelNotReady}
           onOpenSettings={handleOpenSettings}
         />
       </ErrorBoundary>
