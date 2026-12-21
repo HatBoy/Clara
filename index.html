@@ -2,6 +2,9 @@
 <html lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
+    <!-- 位图 favicon 优先：Chromium/WebView2 不接受 SVG favicon，候选失败会回落探测隐式 /favicon.ico
+         （dev 下 404 → 启动期 console.error）；SVG 行留给支持 SVG favicon 的引擎 -->
+    <link rel="icon" href="/favicon.ico" />
     <link rel="icon" type="image/svg+xml" href="/clara.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Clara</title>
