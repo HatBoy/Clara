@@ -557,7 +557,7 @@ def upsert_channel(
     if adapter is None or adapter.meta.get("placeholder"):
         raise ValueError(f"未知渠道：{provider}")
     if adapter.meta.get("qr_only"):
-        raise ValueError("微信为扫码接入，无需粘贴凭据（点击卡片上的扫码按钮）")
+        raise ValueError(f"{adapter.meta['name']}为扫码接入，无需粘贴凭据（点击卡片上的扫码按钮）")
     row = get_channel(db, provider)
     secret = app_secret.strip()
     if row is None:
@@ -626,18 +626,25 @@ def delete_channel(db: Session, provider: str) -> None:
     _coordinator.notify_config_changed()
 
 
+def _wechat_adapter():
+    from services.channel_adapters.wechat import WechatAdapter
+
+    adapter = _coordinator.adapter("wechat")
+    if not isinstance(adapter, WechatAdapter):
+        raise ValueError("微信渠道未注册")
+    return adapter
+
+
 def start_wechat_login() -> dict:
     """发起微信扫码登录（委托 WechatAdapter）。"""
-    adapter = _coordinator.adapter("wechat")
-    return adapter.start_login()
+    return _wechat_adapter().start_login()
 
 
 def poll_wechat_login(
     db: Session, ticket: str, verify_code: str | None = None
 ) -> dict:
     """轮询微信扫码状态；confirmed 时落库凭据并触发重启。"""
-    adapter = _coordinator.adapter("wechat")
-    result = adapter.poll_login(ticket, verify_code)
+    result = _wechat_adapter().poll_login(ticket, verify_code)
     if result.get("status") != "confirmed":
         return result
     token, baseurl = result["token"], result["baseurl"]
@@ -686,3 +693,8 @@ def invalidate() -> None:
 def _reset_for_tests() -> None:
     """测试间清协调器与四平台 adapter 内存态（conftest autouse 调用）。"""
     _coordinator.reset()
+    from services.channel_adapters.wechat import WechatAdapter
+
+    wechat = _coordinator.adapter("wechat")
+    if isinstance(wechat, WechatAdapter):
+        wechat._persist_state = False

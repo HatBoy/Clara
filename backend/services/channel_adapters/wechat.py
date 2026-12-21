@@ -405,6 +405,5 @@ class WechatAdapter:
         send_wechat_message(app_id, app_secret, user_id, ct, text)
 
     def reset_state(self) -> None:
-        self._persist_state = False
         self._logins.clear()
         self._ctx_tokens.clear()
