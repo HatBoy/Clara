@@ -49,10 +49,12 @@
   登记式删除 + 退出逆拓扑（子先父后）统一执行 + commit/rollback 单源。消费方：
   run_sync 阶段 2 / apply_merge；`_write_local` 内保留直调兜底 PRAGMA。
 - **任务数据 store（taskStore）**：`src/lib/taskStore.ts`——tasks/projects/
-  loadedFromDay 的两窗单源（每 WebView 窗口一个模块实例，跨窗一致性靠
-  notifyPeer）。变更原语 + reloadPruned/reloadToday（in-flight 守卫）+
-  applyPeer（peer 分派数据半边）。写 handler 的 notifyPeer 时机与撤销编排
-  留在窗口层。
+  loadedFromDay 的两窗单源与统一写命令入口（每 WebView 窗口一个模块实例，
+  跨窗一致性靠内嵌 notifyPeer）。对外暴露高语义写命令（创建、排期、字段编辑、
+  按作用域删除、智能排期、项目增删改星标），内部收口项目名↔ID 映射派生、
+  完整创建负载组装、重复系列 `this`/`following` 写库成功后广播 `reload` 的
+  严格时序、失败回滚重载恢复，并经 `TaskStorePort`（HTTP + 跨窗通知 / 内存
+  替身）支持无 React 直测；原浅层 `taskWrites.ts` 纯变换已吸收进 store。
 - **找槽单源（candidate_slots）**：`services/tasks.py`——suggest_slot 是
   candidate_slots(k=1) 薄包装（无 anchor/allowed 维度严格等价，对拍用例锁定）；
   finder 的十约束组装在 `agents/scheduler/finder.pick_candidate`（原内嵌闭包

@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   ArrowUpDown,
@@ -31,6 +31,7 @@ import {
 import { TODO_MIME } from "../lib/dnd";
 import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
 import { dispatchCanvasJump } from "../lib/shortcuts";
+import { useTodoCardController } from "../lib/useTodoCardController";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
 import {
@@ -42,9 +43,6 @@ import {
 } from "./TaskEditControls";
 import WhenPicker, { WhenTimePicker } from "./WhenPicker";
 import "./InboxPanel.css";
-
-// 展开卡属性草稿类型（draft state）：四键全量装载，收起时与原任务对比提交
-type EditDraft = Pick<Task, "minutes" | "duration" | "priority" | "recurrence">;
 
 // 透传给 CopilotPanel 等既有调用方（单源在 TaskEditControls.tsx）
 export { DURATION_PRESETS };
@@ -162,31 +160,43 @@ function InboxPanel({
       : toggleOn;
   // 列表排序（默认按优先级高→低，仅作用于未排期组；再点头部按钮切回原序）
   const [byPriority, setByPriority] = useState(true);
-  // 编辑区单开（同时只展开一张卡）；noteDraft 为展开卡的备注草稿（onBlur 提交，展开时装载）
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [noteDraft, setNoteDraft] = useState("");
-  // 重复规则面板展开态（换目标/收起/删除即收起）
-  const [recurrenceOpen, setRecurrenceOpen] = useState(false);
-  // 「安排时间」手选草稿（datetime-local 格式串 "YYYY-MM-DDTHH:mm"；换目标/收起即
-  // 清空——手选是即时动作不落任务，无需像 noteDraft 那样显式落盘）
-  const [whenDraft, setWhenDraft] = useState("");
-  // 重复系列执行时刻手选草稿（"HH:mm"；展开时装载当前执行时刻——改期钮确认提交，
-  // 同 whenDraft 草稿生命周期）。2026-11-11 统一批：时刻面板点时/分写草稿不提交
-  const [timeDraft, setTimeDraft] = useState("");
-  // 日期面板开合态（2026-10-26 抽 WhenPicker 共享组件：月历/时间列/滚动定位/
-  // 点外即收全部内置，开合受控留在消费侧——管与重复面板的互斥）
-  const [whenOpen, setWhenOpen] = useState(false);
-  // 重复系列执行时刻面板开合态（2026-11-10 问题 2：WhenTimePicker 时刻版，同互斥管理）
-  const [timeOpen, setTimeOpen] = useState(false);
-  // 标题内联编辑单开（双击进入）；titleDraft 为草稿
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [titleDraft, setTitleDraft] = useState("");
-  // 展开卡属性草稿（2026-10-26 四点完善第 4 点）：耗时/优先级/重复编辑中不实时
-  // PATCH——优先级直发会立即触发列表重排、卡片跳位打断编辑；收起编辑区时统一
-  // 对比提交（备注 noteDraft 与手选 whenDraft 本就是草稿态，各走各的提交点）
-  const [draft, setDraft] = useState<EditDraft | null>(null);
-  // Enter/Esc 主动退出标题编辑后，吞掉 input 卸载可能触发的 blur，防二次提交
-  const skipTitleBlur = useRef(false);
+  // 共享待办卡片编辑与列表键盘导航控制器（与 WidgetWindow 共用单源）
+  const {
+    expandedId,
+    noteDraft,
+    setNoteDraft,
+    draft,
+    setDraft,
+    recurrenceOpen,
+    setRecurrenceOpen,
+    whenOpen,
+    setWhenOpen,
+    whenDraft,
+    setWhenDraft,
+    timeOpen,
+    setTimeOpen,
+    timeDraft,
+    setTimeDraft,
+    editingId,
+    titleDraft,
+    setTitleDraft,
+    kbFocusId,
+    setKbFocusId,
+    openCard,
+    resetExpanded,
+    toggleExpand,
+    startTitleEdit,
+    handleTitleKeyDown,
+    handleTitleBlur,
+    handleListKeyDown,
+  } = useTodoCardController({
+    tasks,
+    onUpdateTask,
+    getInitialWhenDraft: (todo) =>
+      isScheduled(todo) && !todo.recurrence ? scheduledPickValue(todo) : "",
+    getInitialTimeDraft: (todo) =>
+      isScheduled(todo) && todo.recurrence ? fmtTime(todo.start) : "",
+  });
   // 智能安排在途态（按卡 id 集合独立锁定，不再锁死整页其他待办）
   const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
   const [iceIds, setIceIds] = useState<Set<string>>(() => new Set());
@@ -223,8 +233,6 @@ function InboxPanel({
     });
   };
 
-  // 键盘流焦点行 id（非编辑态 ↑/↓/j/k 游走、Enter 展开、F2 改标题、x 完成、s 智能安排、Delete 触发确认删除）
-  const [kbFocusId, setKbFocusId] = useState<string | null>(null);
   const showSchedToast = (text: string, iso: string) => {
     setNotice({ text, jumpIso: iso, durationMs: 6000 });
   };
@@ -305,40 +313,6 @@ function InboxPanel({
     showNotice(`已安排「${todo.title}」到 ${whenDraft.replace("T", " ")}`);
   };
 
-  // 备注提交：trim 空归 undefined 抹字段，仅变更才写回（幂等）。收起路径必须显式调用——
-  // 收起即卸载 textarea，聚焦元素被移除时 Chromium 不触发 blur，onBlur 提交永不执行
-  //（此前假设"blur 先于收起"是错的，收起即丢稿的根因）
-  const finishNote = (todo: Task | undefined) => {
-    if (!todo) return;
-    const note = noteDraft.trim() || undefined;
-    if (note !== todo.note) onUpdateTask(todo.id, { note });
-  };
-
-  // 属性草稿统一提交：与原任务逐键对比，变更键组装单次 patch 合并 PATCH（含
-  // 「不重复」→ recurrence: undefined——toTaskPatch 按 in 判键翻译 null 清空）；
-  // recurrence 深比较（setRecurrenceFreq 每次产新对象，浅比较必误判）。
-  // 已排期任务跳过 minutes/duration 键——后端不变式 duration_mins ≡ end-start
-  // 强制重算，此通道发了也会被覆盖（陈旧草稿回写反致前后端漂移）；改时长走
-  // 耗时档位直发 onScheduleChange（见 attr-row），与卡片拉伸同链路
-  const flushDraft = (todo: Task | undefined) => {
-    if (!todo || !draft) return;
-    const patch: Partial<Task> = {};
-    if (
-      !isScheduled(todo) &&
-      (draft.minutes !== todo.minutes || draft.duration !== todo.duration)
-    ) {
-      patch.minutes = draft.minutes;
-      patch.duration = draft.duration;
-    }
-    if (draft.priority !== todo.priority) patch.priority = draft.priority;
-    if (
-      JSON.stringify(draft.recurrence ?? null) !==
-      JSON.stringify(todo.recurrence ?? null)
-    )
-      patch.recurrence = draft.recurrence;
-    if (Object.keys(patch).length) onUpdateTask(todo.id, patch);
-  };
-
   // 已排期日程改期（2026-11-10 编辑区补齐）：日期药丸改选后经操作行「改期」提交，
   // 平移语义——保时长（end-start 原样平移，与日历拖拽同式）走 onScheduleChange
   // 同一条写回链路（乐观更新 + PATCH + widget 同步全继承）；改时长走耗时档位另路
@@ -384,79 +358,6 @@ function InboxPanel({
     showNotice(`已将「${todo.title}」执行时间改到 ${hhmm}`);
   };
 
-  // 统一展开单点（列表点击与搜索定位共用）：先落盘旧卡备注/属性草稿，再原子装载新卡
-  // 全部编辑态；不静默提交 whenDraft（日期排期/改期必须显式点击确认按钮）
-  const openCard = (todo: Task) => {
-    if (expandedId !== null && expandedId !== todo.id) {
-      const prev = tasks.find((t) => t.id === expandedId);
-      finishNote(prev);
-      flushDraft(prev);
-    }
-    setNoteDraft(todo.note ?? "");
-    setDraft({
-      minutes: todo.minutes,
-      duration: todo.duration,
-      priority: todo.priority,
-      recurrence: todo.recurrence,
-    });
-    setExpandedId(todo.id);
-    setRecurrenceOpen(false);
-    setWhenOpen(false);
-    setTimeOpen(false);
-    // 已排期非重复卡（含例外实体行，recurrence_rule=NULL 天然单次）：日期药丸装载
-    // 当前排期时刻作改期基准；重复系列时刻药丸装载当前执行时刻作改时间基准
-    setWhenDraft(
-      isScheduled(todo) && !todo.recurrence ? scheduledPickValue(todo) : "",
-    );
-    setTimeDraft(
-      isScheduled(todo) && todo.recurrence ? fmtTime(todo.start) : "",
-    );
-  };
-
-  // 统一收起单点：显式落盘备注与属性草稿（不静默排期/改期），清空全部编辑态
-  const closeExpanded = (todo: Task | undefined) => {
-    finishNote(todo);
-    flushDraft(todo);
-    setDraft(null);
-    setExpandedId(null);
-    setRecurrenceOpen(false);
-    setWhenOpen(false);
-    setTimeOpen(false);
-    setWhenDraft("");
-    setTimeDraft("");
-  };
-
-  // 编辑区开关：点已展开卡收起，点新卡换目标并装载该卡草稿
-  const toggleExpand = (todo: Task) => {
-    if (expandedId === todo.id) {
-      closeExpanded(todo);
-      return;
-    }
-    openCard(todo);
-  };
-
-  // 展开态点卡片外任意处或按 Esc 自动收起（子面板/确认气泡在 capture 阶段先处理 Esc）
-  useEffect(() => {
-    if (expandedId === null) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest(".inbox-todo.expanded")) return;
-      const todo = tasks.find((t) => t.id === expandedId);
-      closeExpanded(todo);
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || editingId !== null) return;
-      const todo = tasks.find((t) => t.id === expandedId);
-      closeExpanded(todo);
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集：草稿/展开/标题编辑态驱动重建；closeExpanded/tasks 用收起时刻闭包快照
-  }, [expandedId, noteDraft, draft, editingId]);
-
   // 搜索定位（2026-11-06 搜索批）：App 递增 seq 触发——展开目标卡、滚入视口、
   // 短暂高亮。scrollIntoView 走 data-task-id 直查（切页刚挂载时任务已在 App 内存
   // state，首渲染即含目标卡，effect 时 DOM 已提交）；目标不可见（如收件箱页开关
@@ -497,16 +398,6 @@ function InboxPanel({
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTask?.seq]);
-
-  // 标题编辑收尾：commit 时 trim 非空且有变更才写回，否则保留原标题
-  const finishTitle = (todo: Task, commit: boolean) => {
-    if (commit) {
-      const title = titleDraft.trim();
-      if (title && title !== todo.title) onUpdateTask(todo.id, { title });
-    }
-    skipTitleBlur.current = true;
-    setEditingId(null);
-  };
 
   let list: Task[];
   if (mode === "project") {
@@ -648,56 +539,23 @@ function InboxPanel({
           aria-label={mode === "project" ? "项目任务列表" : "收件箱待办列表"}
           aria-activedescendant={kbFocusId ? `inbox-item-${kbFocusId}` : undefined}
           tabIndex={0}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || editingId !== null) return;
-            const target = e.target as HTMLElement | null;
-            if (
-              target &&
-              target !== e.currentTarget &&
-              target.closest(
-                'input, textarea, select, button, a, [role="button"], [role="alertdialog"]',
-              )
-            )
-              return;
-            if (list.length === 0) return;
-            const idx = kbFocusId ? list.findIndex((t) => t.id === kbFocusId) : -1;
-            const current = idx >= 0 ? list[idx] : list[0];
-            if (e.key === "ArrowDown" || e.key === "j") {
-              e.preventDefault();
-              const next = list[(idx + 1 + list.length) % list.length];
-              setKbFocusId(next.id);
-              document
-                .querySelector(`.inbox-todo[data-task-id="${next.id}"]`)
-                ?.scrollIntoView({ block: "nearest" });
-            } else if (e.key === "ArrowUp" || e.key === "k") {
-              e.preventDefault();
-              const prev = list[(idx <= 0 ? list.length : idx) - 1];
-              setKbFocusId(prev.id);
-              document
-                .querySelector(`.inbox-todo[data-task-id="${prev.id}"]`)
-                ?.scrollIntoView({ block: "nearest" });
-            } else if (e.key === "Enter" && current) {
-              e.preventDefault();
-              toggleExpand(current);
-            } else if (e.key === "F2" && current) {
-              e.preventDefault();
-              skipTitleBlur.current = false;
-              setTitleDraft(current.title);
-              setEditingId(current.id);
-            } else if (e.key === "x" && current && !current.recurrence && !current.done) {
-              e.preventDefault();
-              completeTodo(current);
-            } else if (e.key === "s" && current && !isScheduled(current)) {
-              e.preventDefault();
-              void runAutoSchedule(current);
-            } else if (e.key === "Delete" && current) {
-              e.preventDefault();
-              const delBtn = document.querySelector<HTMLButtonElement>(
-                `.inbox-todo[data-task-id="${current.id}"] .inbox-todo-icon.del`,
-              );
-              delBtn?.click();
-            }
-          }}
+          onKeyDown={(e) =>
+            handleListKeyDown(list, e, {
+              onFocus: (next) => {
+                document
+                  .querySelector(`.inbox-todo[data-task-id="${next.id}"]`)
+                  ?.scrollIntoView({ block: "nearest" });
+              },
+              onComplete: completeTodo,
+              onAutoSchedule: (cur) => void runAutoSchedule(cur),
+              onDelete: (cur) => {
+                const delBtn = document.querySelector<HTMLButtonElement>(
+                  `.inbox-todo[data-task-id="${cur.id}"] .inbox-todo-icon.del`,
+                );
+                delBtn?.click();
+              },
+            })
+          }
         >
           {loadError ? (
             <EmptyState
@@ -894,16 +752,7 @@ function InboxPanel({
                     }
                     onConfirm={() => {
                       onDeleteTask(todo.id);
-                      if (expanded) {
-                        setExpandedId(null);
-                        setNoteDraft("");
-                        setDraft(null);
-                        setRecurrenceOpen(false);
-                        setWhenOpen(false);
-                        setTimeOpen(false);
-                        setWhenDraft("");
-                        setTimeDraft("");
-                      }
+                      if (expanded) resetExpanded();
                     }}
                     buttonClass="inbox-todo-icon del"
                     buttonTitle="删除"
@@ -1019,30 +868,14 @@ function InboxPanel({
                         maxLength={TITLE_MAX_LEN}
                         autoFocus
                         onChange={(e) => setTitleDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
-                          if (e.key === "Enter") finishTitle(todo, true);
-                          else if (e.key === "Escape") finishTitle(todo, false);
-                        }}
-                        onBlur={() => {
-                          // Enter/Esc 已主动退出的卸载 blur 被吞掉，仅失焦路径走到这里（保存）
-                          if (skipTitleBlur.current) {
-                            skipTitleBlur.current = false;
-                            return;
-                          }
-                          finishTitle(todo, true);
-                        }}
+                        onKeyDown={(e) => handleTitleKeyDown(todo, e)}
+                        onBlur={() => handleTitleBlur(todo)}
                       />
                     ) : (
                       <p
                         className="inbox-todo-title"
                         title="双击编辑标题"
-                        onDoubleClick={() => {
-                          // 重置守卫，防上次残留误吞本次编辑的失焦保存
-                          skipTitleBlur.current = false;
-                          setTitleDraft(todo.title);
-                          setEditingId(todo.id);
-                        }}
+                        onDoubleClick={() => startTitleEdit(todo)}
                       >
                         {todo.title}
                       </p>

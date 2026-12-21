@@ -29,7 +29,6 @@ import ReactMarkdown from "react-markdown";
 import EmptyState from "./EmptyState";
 import remarkGfm from "remark-gfm";
 import {
-  createTask,
   exportStatsImage,
   exportStatsReport,
   fetchStatsInsight,
@@ -37,13 +36,11 @@ import {
   fetchStatsSummary,
   generateStatsReport,
   setStatsAdvice,
-  toFrontendTask,
   type StatsAdviceItem,
   type StatsReportRow,
   type StatsSummary,
 } from "../lib/api";
-import { notifyPeer } from "../lib/sync";
-import { upsertTasks } from "../lib/taskStore";
+import { createSimpleTask } from "../lib/taskStore";
 import { saveStatsImagePath, saveStatsReportPath } from "../lib/tauri";
 import WeeklyCalibration from "./WeeklyCalibration";
 import EnergyCurve from "./EnergyCurve";
@@ -217,10 +214,10 @@ function AdviceChecklist({
     setTodoBusy(index);
     setErrorText(null);
     try {
-      const created = await createTask({ title: text.slice(0, 30) });
-      const feTask = toFrontendTask(created, new Map());
-      upsertTasks([feTask]);
-      notifyPeer("main", { kind: "upsert", tasks: [feTask] });
+      const created = await createSimpleTask(
+        { title: text.slice(0, 30) },
+        { source: "main" },
+      );
       onUpdate(await setStatsAdvice(report.id, index, "inboxed", created.id));
     } catch (e) {
       setErrorText(e instanceof Error ? `转待办失败：${e.message}` : "转待办失败，请重试");

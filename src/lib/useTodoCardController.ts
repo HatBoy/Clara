@@ -1,0 +1,355 @@
+/**
+ * 待办卡片编辑交互控制器（2026-12-21 R3 深化）：
+ * 收件箱右栏（InboxPanel）与桌面小部件待办页（WidgetWindow）共用同一套
+ * 纯草稿差异计算、切卡自动落盘、点外/IME-Esc 守卫、标题失焦守卫、单卡异步
+ * 防重入锁与列表键盘导航。
+ */
+import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import { isScheduled, type Task } from "../data/tasks";
+
+export type TodoEditDraft = Pick<
+  Task,
+  "minutes" | "duration" | "priority" | "recurrence"
+>;
+
+export type ListKeyAction =
+  | { type: "focus"; task: Task }
+  | { type: "toggleExpand"; task: Task }
+  | { type: "editTitle"; task: Task }
+  | { type: "complete"; task: Task }
+  | { type: "autoSchedule"; task: Task }
+  | { type: "delete"; task: Task };
+
+/**
+ * 纯草稿差异计算：
+ * - 已排期任务忽略 minutes/duration（后端不变式 duration_mins ≡ end - start）
+ * - recurrence 使用深比较（每次修改规则均产新对象）
+ * - 显式清空规则保留 recurrence: undefined 键（供 toTaskPatch 译为 null）
+ */
+export function computeTodoDraftPatch(
+  todo: Task,
+  draft: TodoEditDraft | null,
+): Partial<Task> | null {
+  if (!draft) return null;
+  const patch: Partial<Task> = {};
+  if (
+    !isScheduled(todo) &&
+    (draft.minutes !== todo.minutes || draft.duration !== todo.duration)
+  ) {
+    patch.minutes = draft.minutes;
+    patch.duration = draft.duration;
+  }
+  if (draft.priority !== todo.priority) patch.priority = draft.priority;
+  if (
+    JSON.stringify(draft.recurrence ?? null) !==
+    JSON.stringify(todo.recurrence ?? null)
+  ) {
+    patch.recurrence = draft.recurrence;
+  }
+  return Object.keys(patch).length > 0 ? patch : null;
+}
+
+/** 备注提交差异计算：trim 空归 undefined，幂等不重复写回。 */
+export function computeTodoNotePatch(
+  todo: Task,
+  noteDraft: string,
+): { note: string | undefined } | null {
+  const note = noteDraft.trim() || undefined;
+  return note !== todo.note ? { note } : null;
+}
+
+/** 展开卡全局 Esc 守卫：IME 合成期与标题内联编辑中不关闭卡片。 */
+export function shouldCloseExpandedOnKey(ev: {
+  key: string;
+  isComposing: boolean;
+  editingId: string | null;
+}): boolean {
+  return ev.key === "Escape" && !ev.isComposing && ev.editingId === null;
+}
+
+/** 标题输入框按键守卫：IME 合成期忽略 Enter/Esc。 */
+export function shouldIgnoreTitleKey(isComposing: boolean): boolean {
+  return isComposing;
+}
+
+/** 列表键盘导航解析（ArrowDown/j、ArrowUp/k、Enter、F2、x、s、Delete）。 */
+export function resolveListKeyAction(
+  list: Task[],
+  kbFocusId: string | null,
+  ev: { key: string; isComposing: boolean; editingId: string | null },
+): ListKeyAction | null {
+  if (ev.isComposing || ev.editingId !== null || list.length === 0) return null;
+  const idx = kbFocusId ? list.findIndex((t) => t.id === kbFocusId) : -1;
+  const current = idx >= 0 ? list[idx] : list[0];
+
+  if (ev.key === "ArrowDown" || ev.key === "j") {
+    return { type: "focus", task: list[(idx + 1 + list.length) % list.length] };
+  }
+  if (ev.key === "ArrowUp" || ev.key === "k") {
+    return {
+      type: "focus",
+      task: list[(idx <= 0 ? list.length : idx) - 1],
+    };
+  }
+  if (ev.key === "Enter" && current) {
+    return { type: "toggleExpand", task: current };
+  }
+  if (ev.key === "F2" && current) {
+    return { type: "editTitle", task: current };
+  }
+  if (ev.key === "x" && current && !current.recurrence && !current.done) {
+    return { type: "complete", task: current };
+  }
+  if (ev.key === "s" && current && !isScheduled(current)) {
+    return { type: "autoSchedule", task: current };
+  }
+  if (ev.key === "Delete" && current) {
+    return { type: "delete", task: current };
+  }
+  return null;
+}
+
+/** 进程内单卡异步防重入锁（供纯逻辑测试与组件外部复用）。 */
+export function createCardActionLock() {
+  const active = new Set<string>();
+  return {
+    has: (id: string) => active.has(id),
+    async run<T>(id: string, fn: () => Promise<T>): Promise<T | undefined> {
+      if (active.has(id)) return undefined;
+      active.add(id);
+      try {
+        return await fn();
+      } finally {
+        active.delete(id);
+      }
+    },
+  };
+}
+
+export type TodoCardControllerOptions = {
+  tasks: Task[];
+  onUpdateTask: (taskId: string, patch: Partial<Task>) => void;
+  getInitialWhenDraft?: (todo: Task) => string;
+  getInitialTimeDraft?: (todo: Task) => string;
+};
+
+/** 共享待办卡片编辑与列表键盘导航 Hook。 */
+export function useTodoCardController({
+  tasks,
+  onUpdateTask,
+  getInitialWhenDraft,
+  getInitialTimeDraft,
+}: TodoCardControllerOptions) {
+  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [noteDraft, setNoteDraft] = useState("");
+  const [draft, setDraft] = useState<TodoEditDraft | null>(null);
+  const [recurrenceOpen, setRecurrenceOpen] = useState(false);
+  const [whenOpen, setWhenOpen] = useState(false);
+  const [whenDraft, setWhenDraft] = useState("");
+  const [timeOpen, setTimeOpen] = useState(false);
+  const [timeDraft, setTimeDraft] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [titleDraft, setTitleDraft] = useState("");
+  const [kbFocusId, setKbFocusId] = useState<string | null>(null);
+  const skipTitleBlur = useRef(false);
+
+  const finishNote = (todo: Task | undefined) => {
+    if (!todo) return;
+    const patch = computeTodoNotePatch(todo, noteDraft);
+    if (patch) onUpdateTask(todo.id, patch);
+  };
+
+  const flushDraft = (todo: Task | undefined) => {
+    if (!todo) return;
+    const patch = computeTodoDraftPatch(todo, draft);
+    if (patch) onUpdateTask(todo.id, patch);
+  };
+
+  const openCard = (todo: Task) => {
+    if (expandedId !== null && expandedId !== todo.id) {
+      const prev = tasks.find((t) => t.id === expandedId);
+      finishNote(prev);
+      flushDraft(prev);
+    }
+    setNoteDraft(todo.note ?? "");
+    setDraft({
+      minutes: todo.minutes,
+      duration: todo.duration,
+      priority: todo.priority,
+      recurrence: todo.recurrence,
+    });
+    setExpandedId(todo.id);
+    setRecurrenceOpen(false);
+    setWhenOpen(false);
+    setTimeOpen(false);
+    setWhenDraft(getInitialWhenDraft ? getInitialWhenDraft(todo) : "");
+    setTimeDraft(getInitialTimeDraft ? getInitialTimeDraft(todo) : "");
+  };
+
+  const resetExpanded = () => {
+    setDraft(null);
+    setNoteDraft("");
+    setExpandedId(null);
+    setRecurrenceOpen(false);
+    setWhenOpen(false);
+    setTimeOpen(false);
+    setWhenDraft("");
+    setTimeDraft("");
+  };
+
+  const closeExpanded = (todo: Task | undefined) => {
+    finishNote(todo);
+    flushDraft(todo);
+    resetExpanded();
+  };
+
+  const toggleExpand = (todo: Task) => {
+    if (expandedId === todo.id) closeExpanded(todo);
+    else openCard(todo);
+  };
+
+  const startTitleEdit = (todo: Task) => {
+    skipTitleBlur.current = false;
+    setTitleDraft(todo.title);
+    setEditingId(todo.id);
+  };
+
+  const finishTitle = (todo: Task, commit: boolean) => {
+    if (commit) {
+      const title = titleDraft.trim();
+      if (title && title !== todo.title) onUpdateTask(todo.id, { title });
+    }
+    skipTitleBlur.current = true;
+    setEditingId(null);
+  };
+
+  const handleTitleKeyDown = (
+    todo: Task,
+    e: ReactKeyboardEvent<HTMLInputElement>,
+  ) => {
+    if (shouldIgnoreTitleKey(e.nativeEvent.isComposing)) return;
+    if (e.key === "Enter") finishTitle(todo, true);
+    else if (e.key === "Escape") finishTitle(todo, false);
+  };
+
+  const handleTitleBlur = (todo: Task) => {
+    if (skipTitleBlur.current) {
+      skipTitleBlur.current = false;
+      return;
+    }
+    finishTitle(todo, true);
+  };
+
+  const handleListKeyDown = (
+    list: Task[],
+    e: ReactKeyboardEvent<HTMLElement>,
+    handlers: {
+      onComplete: (todo: Task) => void;
+      onAutoSchedule: (todo: Task) => void;
+      onDelete?: (todo: Task) => void;
+      onFocus?: (todo: Task) => void;
+    },
+  ) => {
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      target !== e.currentTarget &&
+      target.closest(
+        'input, textarea, select, button, a, [role="button"], [role="alertdialog"]',
+      )
+    ) {
+      return;
+    }
+    const action = resolveListKeyAction(list, kbFocusId, {
+      key: e.key,
+      isComposing: e.nativeEvent.isComposing,
+      editingId,
+    });
+    if (!action) return;
+    e.preventDefault();
+    switch (action.type) {
+      case "focus":
+        setKbFocusId(action.task.id);
+        handlers.onFocus?.(action.task);
+        break;
+      case "toggleExpand":
+        toggleExpand(action.task);
+        break;
+      case "editTitle":
+        startTitleEdit(action.task);
+        break;
+      case "complete":
+        handlers.onComplete(action.task);
+        break;
+      case "autoSchedule":
+        handlers.onAutoSchedule(action.task);
+        break;
+      case "delete":
+        handlers.onDelete?.(action.task);
+        break;
+    }
+  };
+
+  // 展开态点卡片外任意处或按 Esc 自动收起并落盘（IME 合成期与标题编辑中守卫）
+  useEffect(() => {
+    if (expandedId === null) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if ((e.target as HTMLElement).closest(".inbox-todo.expanded")) return;
+      closeExpanded(tasks.find((t) => t.id === expandedId));
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (
+        !shouldCloseExpandedOnKey({
+          key: e.key,
+          isComposing: e.isComposing,
+          editingId,
+        })
+      ) {
+        return;
+      }
+      closeExpanded(tasks.find((t) => t.id === expandedId));
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集：草稿/展开/标题编辑态驱动重建
+  }, [expandedId, noteDraft, draft, editingId]);
+
+  return {
+    expandedId,
+    noteDraft,
+    setNoteDraft,
+    draft,
+    setDraft,
+    recurrenceOpen,
+    setRecurrenceOpen,
+    whenOpen,
+    setWhenOpen,
+    whenDraft,
+    setWhenDraft,
+    timeOpen,
+    setTimeOpen,
+    timeDraft,
+    setTimeDraft,
+    editingId,
+    titleDraft,
+    setTitleDraft,
+    kbFocusId,
+    setKbFocusId,
+    finishNote,
+    flushDraft,
+    openCard,
+    closeExpanded,
+    resetExpanded,
+    toggleExpand,
+    startTitleEdit,
+    finishTitle,
+    handleTitleKeyDown,
+    handleTitleBlur,
+    handleListKeyDown,
+  };
+}

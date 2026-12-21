@@ -35,41 +35,24 @@ import {
   NOTE_MAX_LEN,
   occursOn,
   PRIORITY_COLORS,
-  PROJECT_COLORS,
   recurrenceText,
   TITLE_MAX_LEN,
   type ScheduledTask,
   type Task,
 } from "../data/tasks";
 import {
-  autoScheduleTask,
-  createProject,
-  createTask,
-  deleteTask,
   errDetail,
   fetchSettings,
   manualPickToRelative,
-  scheduleToISO,
-  toFrontendProject,
   toFrontendSettings,
-  toFrontendTask,
-  toTaskPatch,
-  updateTask,
-  type TaskCreateBody,
 } from "../lib/api";
-import { toRrule } from "../lib/rrule";
 import { splitTask } from "../lib/ai";
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "../lib/settings";
 import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
-import {
-  applyScheduleTime,
-  carveSeriesRow,
-  dropOrCarveTask,
-  mergeTaskPatch,
-} from "../lib/taskWrites";
+import { useTodoCardController } from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
 import QuickAdd from "../components/QuickAdd";
 import {
@@ -104,7 +87,6 @@ const PIN_KEY = "clara:widget-pinned";
 const DETAIL_W = 300;
 const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 
-type EditDraft = Pick<Task, "minutes" | "duration" | "priority" | "recurrence">;
 type WidgetTab = "inbox" | "today";
 type ResizeDir =
   | "North"
@@ -201,19 +183,48 @@ function WidgetWindow() {
   const showNotice = (text: string, bad = false, undo?: { taskId: string }) =>
     setNotice({ text, bad, undo });
 
-  // —— 收件箱筛选与键盘焦点 ——
+  // —— 收件箱筛选与共享待办卡片编辑控制器 ——
   const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
   const [includeProject, setIncludeProject] = useState(false);
-  const [kbFocusId, setKbFocusId] = useState<string | null>(null);
   const [autoIds, setAutoIds] = useState<Set<string>>(() => new Set());
   const [splitIds, setSplitIds] = useState<Set<string>>(() => new Set());
 
-  // —— 收件箱编辑态（复用主窗草稿模型）——
-  const [expandedId, setExpandedId] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [draft, setDraft] = useState<EditDraft | null>(null);
-  const [whenDraft, setWhenDraft] = useState("");
-  const [whenOpen, setWhenOpen] = useState(false);
+  const {
+    expandedId,
+    noteDraft,
+    setNoteDraft,
+    draft,
+    setDraft,
+    recurrenceOpen,
+    setRecurrenceOpen,
+    whenOpen,
+    setWhenOpen,
+    whenDraft,
+    setWhenDraft,
+    editingId,
+    titleDraft,
+    setTitleDraft,
+    kbFocusId,
+    setKbFocusId,
+    closeExpanded,
+    resetExpanded,
+    toggleExpand,
+    startTitleEdit,
+    handleTitleKeyDown,
+    handleTitleBlur,
+    handleListKeyDown,
+  } = useTodoCardController({
+    tasks,
+    onUpdateTask: (taskId, patch) => {
+      void taskStore.updateTaskFields(taskId, patch, {
+        source: "widget",
+        onError: (label, e) => {
+          console.error(label, e);
+          showNotice("保存失败，已恢复", true);
+        },
+      });
+    },
+  });
 
   // —— 今日日程详情浮层 ——
   const [detail, setDetail] = useState<{
@@ -242,21 +253,11 @@ function WidgetWindow() {
     };
   } | null>(null);
 
-  // —— 编辑草稿（收件箱与详情浮层互斥活跃）——
-  const [noteDraft, setNoteDraft] = useState("");
-  const [titleDraft, setTitleDraft] = useState("");
-  const [recurrenceOpen, setRecurrenceOpen] = useState(false);
+  // —— 详情浮层编辑草稿 ——
   const [pendingEdit, setPendingEdit] = useState<Partial<Task> | null>(null);
   const skipTitleBlur = useRef(false);
   const detailRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-
-  const upsertTasks = taskStore.upsertTasks;
-  const projectNameById = useMemo(
-    () =>
-      new Map(projects.flatMap((p) => (p.id ? [[p.id, p.name] as const] : []))),
-    [projects],
-  );
 
   // —— 数据拉取 ——
   useEffect(() => {
@@ -506,58 +507,14 @@ function WidgetWindow() {
     );
   }
 
-  // —— 写 handler ——
-  const recoverFromWriteError = (label: string, e: unknown) => {
+  // —— 写 handler（统一收归 taskStore 写命令）——
+  const handleWriteError = (label: string, e: unknown) => {
     console.error(label, e);
-    setReloadTick((t) => t + 1);
-    taskStore.reloadToday();
-    notifyPeer("widget", { kind: "reload" });
     showNotice("保存失败，已恢复", true);
   };
 
-  const handleCreateTask = async (draftInput: ParsedInput) => {
-    let projectId: string | undefined;
-    let nameById = projectNameById;
-    if (draftInput.newProject) {
-      const color =
-        PROJECT_COLORS[Math.floor(Math.random() * PROJECT_COLORS.length)];
-      const created = await createProject(draftInput.newProject, color);
-      const frontendProject = toFrontendProject(created);
-      taskStore.updateProjects((prev) =>
-        prev.some((p) => p.name === frontendProject.name)
-          ? prev
-          : [...prev, frontendProject],
-      );
-      notifyPeer("widget", { kind: "upsert", projects: [frontendProject] });
-      projectId = created.id;
-      nameById = new Map(projectNameById);
-      nameById.set(created.id, created.name);
-    } else if (draftInput.project) {
-      projectId = projects.find((p) => p.name === draftInput.project)?.id;
-    }
-    const body: TaskCreateBody = {
-      title: draftInput.title,
-      ...(draftInput.minutes !== undefined
-        ? { duration_mins: draftInput.minutes }
-        : {}),
-      ...(draftInput.dateOffset !== undefined && draftInput.startHour !== undefined
-        ? {
-            start_time: scheduleToISO(draftInput.dateOffset, draftInput.startHour),
-            ...(draftInput.endHour !== undefined
-              ? { end_time: scheduleToISO(draftInput.dateOffset, draftInput.endHour) }
-              : {}),
-          }
-        : {}),
-      ...(draftInput.recurrence
-        ? { recurrence_rule: toRrule(draftInput.recurrence) ?? undefined }
-        : {}),
-      ...(projectId ? { project_id: projectId } : {}),
-    };
-    const created = await createTask(body);
-    const frontend = toFrontendTask(created, nameById);
-    upsertTasks([frontend]);
-    notifyPeer("widget", { kind: "upsert", tasks: [frontend] });
-  };
+  const handleCreateTask = (draftInput: ParsedInput) =>
+    taskStore.createTaskFromInput(draftInput, { source: "widget" });
 
   const handleScheduleChange = (
     taskId: string,
@@ -566,34 +523,11 @@ function WidgetWindow() {
     end: number | undefined,
     opts?: { mode: "this" | "following"; date: string },
   ) => {
-    const src = tasks.find((t) => t.id === taskId);
-    if (!src) return;
-    if (opts && isScheduled(src)) {
-      const body = {
-        start_time: scheduleToISO(dateOffset, start),
-        ...(end !== undefined ? { end_time: scheduleToISO(dateOffset, end) } : {}),
-      };
-      taskStore.mapTask(taskId, (t) => carveSeriesRow(t, opts));
-      notifyPeer("widget", { kind: "reload" });
-      updateTask(taskId, body, opts)
-        .then((created) => {
-          upsertTasks([toFrontendTask(created, projectNameById)]);
-          notifyPeer("widget", { kind: "reload" });
-        })
-        .catch((e) => recoverFromWriteError("排期保存失败", e));
-      return;
-    }
-    const updated: Task = {
-      ...applyScheduleTime(src, start, end),
-      dateOffset,
-    };
-    taskStore.mapTask(taskId, () => updated);
-    notifyPeer("widget", { kind: "upsert", tasks: [updated] });
-    const body = {
-      start_time: scheduleToISO(dateOffset, start),
-      ...(end !== undefined ? { end_time: scheduleToISO(dateOffset, end) } : {}),
-    };
-    updateTask(taskId, body).catch((e) => recoverFromWriteError("排期保存失败", e));
+    void taskStore.scheduleTask(taskId, dateOffset, start, end, {
+      source: "widget",
+      series: opts,
+      onError: handleWriteError,
+    });
   };
 
   const handleUpdateTask = (
@@ -601,46 +535,22 @@ function WidgetWindow() {
     patch: Partial<Task>,
     opts?: { mode: "this" | "following" | "all"; date: string },
   ) => {
-    taskStore.mapTask(taskId, (t) =>
-      opts?.mode === "this" || opts?.mode === "following"
-        ? carveSeriesRow(t, opts)
-        : mergeTaskPatch(t, patch),
-    );
-    if (opts?.mode === "this" || opts?.mode === "following") {
-      notifyPeer("widget", { kind: "reload" });
-      updateTask(taskId, toTaskPatch(patch), opts)
-        .then((created) => {
-          upsertTasks([toFrontendTask(created, projectNameById)]);
-          notifyPeer("widget", { kind: "reload" });
-        })
-        .catch((e) => recoverFromWriteError("任务保存失败", e));
-      return;
-    }
-    const src = tasks.find((t) => t.id === taskId);
-    if (src) {
-      notifyPeer("widget", {
-        kind: "upsert",
-        tasks: [mergeTaskPatch(src, patch)],
-      });
-    }
-    updateTask(taskId, toTaskPatch(patch)).catch((e) =>
-      recoverFromWriteError("任务保存失败", e),
-    );
+    void taskStore.updateTaskFields(taskId, patch, {
+      source: "widget",
+      series: opts,
+      onError: handleWriteError,
+    });
   };
 
   const handleDeleteTask = (
     taskId: string,
     opts?: { mode: "this" | "following" | "all"; date: string },
   ) => {
-    const keepRow = opts?.mode === "this" || opts?.mode === "following";
-    taskStore.mapTasks((list) => dropOrCarveTask(list, taskId, opts));
-    notifyPeer(
-      "widget",
-      keepRow ? { kind: "reload" } : { kind: "delete", taskIds: [taskId] },
-    );
-    deleteTask(taskId, opts).catch((e) =>
-      recoverFromWriteError("任务删除失败", e),
-    );
+    void taskStore.deleteTaskById(taskId, {
+      source: "widget",
+      series: opts,
+      onError: handleWriteError,
+    });
   };
 
   const completeTodo = (todo: Task) => {
@@ -652,10 +562,9 @@ function WidgetWindow() {
     if (autoIds.has(todo.id)) return;
     setAutoIds((prev) => new Set(prev).add(todo.id));
     try {
-      const apiTask = await autoScheduleTask(todo.id);
-      const frontend = toFrontendTask(apiTask, projectNameById);
-      upsertTasks([frontend]);
-      notifyPeer("widget", { kind: "upsert", tasks: [frontend] });
+      const frontend = await taskStore.autoScheduleTaskById(todo.id, {
+        source: "widget",
+      });
       if (isScheduled(frontend)) {
         const day =
           frontend.dateOffset === 0
@@ -701,67 +610,6 @@ function WidgetWindow() {
     }
   };
 
-  // —— 收件箱草稿提交与开合（对齐 InboxPanel）——
-  const finishNote = (todo: Task | undefined) => {
-    if (!todo) return;
-    const note = noteDraft.trim() || undefined;
-    if (note !== todo.note) handleUpdateTask(todo.id, { note });
-  };
-
-  const flushDraft = (todo: Task | undefined) => {
-    if (!todo || !draft) return;
-    const patch: Partial<Task> = {};
-    if (
-      !isScheduled(todo) &&
-      (draft.minutes !== todo.minutes || draft.duration !== todo.duration)
-    ) {
-      patch.minutes = draft.minutes;
-      patch.duration = draft.duration;
-    }
-    if (draft.priority !== todo.priority) patch.priority = draft.priority;
-    if (
-      JSON.stringify(draft.recurrence ?? null) !==
-      JSON.stringify(todo.recurrence ?? null)
-    ) {
-      patch.recurrence = draft.recurrence;
-    }
-    if (Object.keys(patch).length) handleUpdateTask(todo.id, patch);
-  };
-
-  const openCard = (todo: Task) => {
-    if (expandedId !== null && expandedId !== todo.id) {
-      const prev = tasks.find((t) => t.id === expandedId);
-      finishNote(prev);
-      flushDraft(prev);
-    }
-    setNoteDraft(todo.note ?? "");
-    setDraft({
-      minutes: todo.minutes,
-      duration: todo.duration,
-      priority: todo.priority,
-      recurrence: todo.recurrence,
-    });
-    setExpandedId(todo.id);
-    setRecurrenceOpen(false);
-    setWhenOpen(false);
-    setWhenDraft("");
-  };
-
-  const closeExpanded = (todo: Task | undefined) => {
-    finishNote(todo);
-    flushDraft(todo);
-    setDraft(null);
-    setExpandedId(null);
-    setRecurrenceOpen(false);
-    setWhenOpen(false);
-    setWhenDraft("");
-  };
-
-  const toggleExpand = (todo: Task) => {
-    if (expandedId === todo.id) closeExpanded(todo);
-    else openCard(todo);
-  };
-
   const applyManualWhen = (todo: Task) => {
     const rel = manualPickToRelative(whenDraft);
     if (!rel) {
@@ -777,35 +625,6 @@ function WidgetWindow() {
     showNotice(`已排入 ${whenDraft.replace("T", " ")}`);
     setWhenOpen(false);
     setWhenDraft("");
-  };
-
-  // 展开态点外或 Esc 自动收起
-  useEffect(() => {
-    if (expandedId === null) return;
-    const onPointerDown = (e: PointerEvent) => {
-      if ((e.target as HTMLElement).closest(".inbox-todo.expanded")) return;
-      closeExpanded(tasks.find((t) => t.id === expandedId));
-    };
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.isComposing || editingId !== null) return;
-      closeExpanded(tasks.find((t) => t.id === expandedId));
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown);
-    return () => {
-      document.removeEventListener("pointerdown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [expandedId, noteDraft, draft, editingId]);
-
-  const finishTodoTitle = (todo: Task, commit: boolean) => {
-    if (commit) {
-      const title = titleDraft.trim();
-      if (title && title !== todo.title) handleUpdateTask(todo.id, { title });
-    }
-    skipTitleBlur.current = true;
-    setEditingId(null);
   };
 
   // —— 今日详情浮层 ——
@@ -1184,8 +1003,7 @@ function WidgetWindow() {
 
   useEffect(() => {
     closeDetail(true, true);
-    setExpandedId(null);
-    setDraft(null);
+    resetExpanded();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
@@ -1366,48 +1184,12 @@ function WidgetWindow() {
             role="listbox"
             aria-label="待办列表"
             tabIndex={0}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing || editingId !== null) return;
-              const target = e.target as HTMLElement | null;
-              if (
-                target &&
-                target !== e.currentTarget &&
-                target.closest(
-                  'input, textarea, select, button, a, [role="button"], [role="alertdialog"]',
-                )
-              ) {
-                return;
-              }
-              if (inboxList.length === 0) return;
-              const idx = kbFocusId
-                ? inboxList.findIndex((t) => t.id === kbFocusId)
-                : -1;
-              const cur = idx >= 0 ? inboxList[idx] : inboxList[0];
-              if (e.key === "ArrowDown" || e.key === "j") {
-                e.preventDefault();
-                const next = inboxList[(idx + 1 + inboxList.length) % inboxList.length];
-                setKbFocusId(next.id);
-              } else if (e.key === "ArrowUp" || e.key === "k") {
-                e.preventDefault();
-                const prev =
-                  inboxList[(idx <= 0 ? inboxList.length : idx) - 1];
-                setKbFocusId(prev.id);
-              } else if (e.key === "Enter" && cur) {
-                e.preventDefault();
-                toggleExpand(cur);
-              } else if (e.key === "F2" && cur) {
-                e.preventDefault();
-                skipTitleBlur.current = false;
-                setTitleDraft(cur.title);
-                setEditingId(cur.id);
-              } else if (e.key === "x" && cur && !cur.recurrence) {
-                e.preventDefault();
-                completeTodo(cur);
-              } else if (e.key === "s" && cur) {
-                e.preventDefault();
-                void runAutoSchedule(cur);
-              }
-            }}
+            onKeyDown={(e) =>
+              handleListKeyDown(inboxList, e, {
+                onComplete: completeTodo,
+                onAutoSchedule: (cur) => void runAutoSchedule(cur),
+              })
+            }
           >
             {loading ? (
               <p className="widget-empty-hint">加载中…</p>
@@ -1559,29 +1341,14 @@ function WidgetWindow() {
                           maxLength={TITLE_MAX_LEN}
                           autoFocus
                           onChange={(e) => setTitleDraft(e.target.value)}
-                          onKeyDown={(e) => {
-                            if (e.nativeEvent.isComposing) return;
-                            if (e.key === "Enter") finishTodoTitle(todo, true);
-                            else if (e.key === "Escape")
-                              finishTodoTitle(todo, false);
-                          }}
-                          onBlur={() => {
-                            if (skipTitleBlur.current) {
-                              skipTitleBlur.current = false;
-                              return;
-                            }
-                            finishTodoTitle(todo, true);
-                          }}
+                          onKeyDown={(e) => handleTitleKeyDown(todo, e)}
+                          onBlur={() => handleTitleBlur(todo)}
                         />
                       ) : (
                         <p
                           className="inbox-todo-title"
                           title="双击编辑标题"
-                          onDoubleClick={() => {
-                            skipTitleBlur.current = false;
-                            setTitleDraft(todo.title);
-                            setEditingId(todo.id);
-                          }}
+                          onDoubleClick={() => startTitleEdit(todo)}
                         >
                           {todo.title}
                         </p>
