@@ -280,12 +280,14 @@ export async function attach(state) {
     appendJsonl(consoleLog, entry);
   };
   const wire = (page) => {
+    // 来源页随记录落盘：三个 webview（主窗 / reminder / widget）共享 origin，"Failed to load resource"
+    // 只带资源 URL，没有 page 字段就无法归属是哪一页发的（2026-12-21 favicon.ico 404 排障实证）
     page.on("console", (m) => {
       if (m.type() === "error" || m.type() === "warning") {
-        record(`console.${m.type()}`, m.text(), m.location()?.url ? { url: m.location().url } : {});
+        record(`console.${m.type()}`, m.text(), { page: page.url(), ...(m.location()?.url ? { url: m.location().url } : {}) });
       }
     });
-    page.on("pageerror", (e) => record("pageerror", e.message, e.stack ? { stack: e.stack } : {}));
+    page.on("pageerror", (e) => record("pageerror", e.message, { page: page.url(), ...(e.stack ? { stack: e.stack } : {}) }));
   };
   browser.contexts().forEach((c) => {
     c.pages().forEach(wire);

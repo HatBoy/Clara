@@ -1,4 +1,4 @@
-<!-- Clara 页面侧品牌图标（favicon + 侧栏 28px 迷你 logo）· 与 brand/clara-icon.svg 同源（C 时钟），改设计后两处同步 -->
+<!-- Clara 页面侧品牌图标（favicon 候选 + 侧栏 28px 迷你 logo）· 与 brand/clara-icon.svg 同源（C 时钟），改设计后同步；页面侧位图 favicon public/favicon.ico 是 src-tauri/icons/icon.ico 的拷贝，一并重拷 -->
 <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
   <defs>
     <!-- 底 tile：青 → 靛 → 紫 三段 135° 对角渐变（白字形落在中段靛色，对比最强） -->

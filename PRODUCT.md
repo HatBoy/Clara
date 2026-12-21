@@ -86,7 +86,7 @@ Clara 是本地优先的 AI 日程助手桌面应用。它存在的理由：市�
 ## Brand Commitments
 
 - **名称**：Clara（包标识 `com.hat.clara`）；MIT 开源，© 2026 HatBoy；仓库 HatBoy/Clara
-- **图标**：`brand/clara-icon.svg` 是矢量源文件与"唯一事实"——白色粗笔画「C」即断口时间环 + 指针 + 中心轴点，落在青 → 靛 → 紫 135° 渐变的圆角 tile 上（`#38BDF8` / `#6366F1` / `#8B5CF6`）；全套平台图标由 `npx tauri icon brand/clara-icon.svg` 重生成，不手改位图
+- **图标**：`brand/clara-icon.svg` 是矢量源文件与"唯一事实"——白色粗笔画「C」即断口时间环 + 指针 + 中心轴点，落在青 → 靛 → 紫 135° 渐变的圆角 tile 上（`#38BDF8` / `#6366F1` / `#8B5CF6`）；全套平台图标由 `npx tauri icon brand/clara-icon.svg` 重生成，不手改位图；页面侧两个派生副本不在重生成集合内——`public/clara.svg`（矢量副本）与 `public/favicon.ico`（`src-tauri/icons/icon.ico` 的逐字节拷贝，2026-12-21 起三个入口页的位图 favicon），改设计后手动同步
 - **口号**：「做时间的策略师，不做任务的监工」；README 收尾语「时间策略师，已在岗。」
 - **核心隐喻**：「时间幕僚 / 幕僚长」——Clara 是幕僚，用户是做决定的人；不使用监工、KPI、催命类口吻
 - **口吻分层（用户确认）**：系统层文案（按钮、标签、提醒、窗口标题、设置）保持平实功能化；幕僚口吻只用于 AI 默认人格与 README / 营销。AI 人格语气用户可自定义，默认人格是幕僚长
