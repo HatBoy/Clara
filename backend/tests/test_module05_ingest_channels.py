@@ -226,8 +226,10 @@ def test_ingest_run_ledger_reject_isolation_and_second_round(client, tmp_path, m
 
 def test_chat_channel_upsert_test_and_secret_masking(client, monkeypatch):
     secret = "super-secret-feishu-value-999"
+    from services.channel_adapters import feishu as feishu_adapter
+
     monkeypatch.setattr(
-        chat_channels,
+        feishu_adapter,
         "_post_json",
         lambda url, payload: _fake_http_response(200, {"code": 0, "tenant_access_token": "tok"}),
     )
@@ -256,7 +258,7 @@ def test_chat_channel_upsert_test_and_secret_masking(client, monkeypatch):
 
     # 重测：远端失败返回结构化中文错误，不泄露 secret
     monkeypatch.setattr(
-        chat_channels,
+        feishu_adapter,
         "_post_json",
         lambda url, payload: _fake_http_response(200, {"code": 10003, "msg": "invalid param"}),
     )
@@ -526,8 +528,10 @@ def test_ics_import_malformed_and_oversized(client, tmp_path, monkeypatch):
 
 
 def test_chat_channel_rapid_toggle_epoch_guard_and_thread_cleanup(client, monkeypatch):
+    from services.channel_adapters import feishu as feishu_adapter
+
     monkeypatch.setattr(
-        chat_channels,
+        feishu_adapter,
         "_post_json",
         lambda url, payload: _fake_http_response(200, {"code": 0, "tenant_access_token": "tok"}),
     )
@@ -535,18 +539,19 @@ def test_chat_channel_rapid_toggle_epoch_guard_and_thread_cleanup(client, monkey
     loop = asyncio.new_event_loop()
     restarts: list[int] = []
     handled: list[tuple[str, str]] = []
+    coord = chat_channels._coordinator
 
     def _fake_restart():
-        chat_channels._epoch += 1
-        restarts.append(chat_channels._epoch)
+        coord._epoch += 1
+        restarts.append(coord.epoch)
 
-    monkeypatch.setattr(chat_channels, "_MAIN_LOOP", loop)
-    monkeypatch.setattr(chat_channels, "_restart_workers", _fake_restart)
+    monkeypatch.setattr(coord, "_main_loop", loop)
+    monkeypatch.setattr(coord, "restart_workers", _fake_restart)
 
     async def _fake_handle(provider, text, reply, epoch=None, message_id=None):
         handled.append((provider, text))
 
-    monkeypatch.setattr(chat_channels, "handle_incoming", _fake_handle)
+    monkeypatch.setattr(coord, "handle_incoming", _fake_handle)
 
     try:
         assert (
@@ -563,16 +568,16 @@ def test_chat_channel_rapid_toggle_epoch_guard_and_thread_cleanup(client, monkey
 
         assert len(restarts) >= 5
         stale_epoch = restarts[0]
-        current_epoch = chat_channels._epoch
+        current_epoch = coord.epoch
         assert stale_epoch < current_epoch
 
         # 旧 epoch 回调必须被丢弃，不投递至主循环
-        chat_channels._deliver("feishu", "过期消息", lambda t: None, stale_epoch, "msg-stale")
+        coord.deliver("feishu", "过期消息", lambda t: None, stale_epoch, "msg-stale")
         loop.run_until_complete(asyncio.sleep(0.02))
         assert handled == []
 
         # 当前 epoch 回调正常投递
-        chat_channels._deliver("feishu", "最新消息", lambda t: None, current_epoch, "msg-fresh")
+        coord.deliver("feishu", "最新消息", lambda t: None, current_epoch, "msg-fresh")
         loop.run_until_complete(asyncio.sleep(0.02))
         assert handled == [("feishu", "最新消息")]
 

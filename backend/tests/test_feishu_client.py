@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from services import chat_channels
+from services.channel_adapters.feishu import extract_feishu_event, send_feishu_message
 from services import feishu_client as fc
 
 
@@ -150,8 +150,8 @@ def test_ws_handle_event_and_ack_frame():
     asyncio.run(client._handle_raw_message(_FakeWs(), fc.encode_frame(frame)))
 
     assert len(received) == 1
-    # 确认可直接被现有 chat_channels._feishu_extract 消费
-    assert chat_channels._feishu_extract(received[0]) == ("ok", "明天上午9点开会", "ou_test")
+    # 确认可直接被 FeishuAdapter 解析器消费
+    assert extract_feishu_event(received[0]) == ("ok", "明天上午9点开会", "ou_test", "om_123")
 
     assert len(sent_frames) == 1
     ack = fc.decode_frame(sent_frames[0])
@@ -252,6 +252,6 @@ def test_feishu_send_fallback_to_plain_text(monkeypatch):
         return (False, "card error") if msg_type == "interactive" else (True, "")
 
     monkeypatch.setattr(fc, "send_message", _fake_send)
-    chat_channels._feishu_send("id", "sec", "ou_1", "你好")
+    send_feishu_message("id", "sec", "ou_1", "你好")
     assert [c[0] for c in calls] == ["interactive", "text"]
     assert calls[1][1] == {"text": "你好"}

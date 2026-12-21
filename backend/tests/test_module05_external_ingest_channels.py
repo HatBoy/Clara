@@ -317,8 +317,10 @@ def test_ingest_run_ledger_item_rejection_isolates_rerun(client, tmp_path, monke
 def test_chat_channel_feishu_upsert_test_and_secret_redaction(client, monkeypatch):
     """PUT 保存飞书凭据 → POST /test 验证结构化连通结果 → GET 不回显明文密钥。"""
     secret_value = "SUPER_SECRET_FEISHU_KEY_987654"
+    from services.channel_adapters import feishu as feishu_adapter
+
     monkeypatch.setattr(
-        chat_channels,
+        feishu_adapter,
         "_post_json",
         lambda url, payload: _FakeResp(200, {"code": 0, "tenant_access_token": "t-ok"}),
     )
@@ -371,8 +373,10 @@ def test_chat_channel_feishu_upsert_test_and_secret_redaction(client, monkeypatc
 def test_wechat_bot_token_redacted_in_channel_list(client, monkeypatch):
     """微信 app_id 列存 bot_token，GET /api/chat-channels 必须将其脱敏置空。"""
     token = "wechat_bot_secret_token_xyz"
+    from services.channel_adapters import wechat as wechat_adapter
+
     monkeypatch.setattr(
-        chat_channels,
+        wechat_adapter,
         "_ilink_get",
         lambda base, path, timeout=10.0: {
             "qrcode": "ticket-1",
@@ -694,8 +698,10 @@ def test_ics_malformed_empty_encoding_missing_dtstart_and_oversized(client, tmp_
 
 def test_chat_channel_rapid_toggle_and_epoch_guard(client, monkeypatch):
     """快速启停切换时 epoch 递增，旧代回调被丢弃，不泄漏常驻后台线程。"""
+    from services.channel_adapters import feishu as feishu_adapter
+
     monkeypatch.setattr(
-        chat_channels,
+        feishu_adapter,
         "_post_json",
         lambda url, payload: _FakeResp(200, {"code": 0, "tenant_access_token": "t-ok"}),
     )
@@ -703,24 +709,25 @@ def test_chat_channel_rapid_toggle_and_epoch_guard(client, monkeypatch):
     started_epochs: list[int] = []
     started_event = threading.Event()
 
-    def _fake_worker(app_id: str, app_secret: str, epoch: int) -> None:
+    def _fake_worker(app_id, app_secret, epoch, on_event, *, is_stale, on_conn_error) -> None:
         started_epochs.append(epoch)
         started_event.set()
         # 立即退出，不留残活线程
 
-    monkeypatch.setitem(chat_channels._WORKER_FACTORIES, "feishu", _fake_worker)
+    monkeypatch.setattr(chat_channels._coordinator.adapter("feishu"), "start_worker", _fake_worker)
 
     # 保存凭据
     res = client.put("/api/chat-channels/feishu", json={"app_id": "cli_e", "app_secret": "sec_e"})
     assert res.status_code == 200
 
-    # 激活一个运行中事件循环以便 _notify_config_changed 真正触发 worker 重启与 epoch 守卫
+    # 激活一个运行中事件循环以便 notify_config_changed 真正触发 worker 重启与 epoch 守卫
     loop = asyncio.new_event_loop()
     loop_thread = threading.Thread(target=loop.run_forever, daemon=True)
     loop_thread.start()
     try:
-        chat_channels._MAIN_LOOP = loop
-        base_epoch = chat_channels._epoch
+        coord = chat_channels._coordinator
+        coord._main_loop = loop
+        base_epoch = coord.epoch
 
         # 快速连续切换：开 → 关 → 开
         for flag in (True, False, True):
@@ -729,8 +736,8 @@ def test_chat_channel_rapid_toggle_and_epoch_guard(client, monkeypatch):
             assert r.json()["enabled"] is flag
 
         assert started_event.wait(timeout=2.0)
-        assert chat_channels._epoch >= base_epoch + 3
-        latest_epoch = chat_channels._epoch
+        assert coord.epoch >= base_epoch + 3
+        latest_epoch = coord.epoch
 
         # 旧 epoch 投递必须被守卫静默丢弃（不调用 run_coroutine_threadsafe）
         dispatched: list[str] = []
@@ -739,11 +746,11 @@ def test_chat_channel_rapid_toggle_and_epoch_guard(client, monkeypatch):
             "run_coroutine_threadsafe",
             lambda coro, lp: (dispatched.append("called"), coro.close())[0],
         )
-        chat_channels._deliver("feishu", "stale message", lambda _t: None, epoch=base_epoch)
+        coord.deliver("feishu", "stale message", lambda _t: None, epoch=base_epoch)
         assert dispatched == []
 
         # 当前 epoch 投递应正常进入调度
-        chat_channels._deliver("feishu", "fresh message", lambda _t: None, epoch=latest_epoch)
+        coord.deliver("feishu", "fresh message", lambda _t: None, epoch=latest_epoch)
         assert dispatched == ["called"]
     finally:
         chat_channels.shutdown()

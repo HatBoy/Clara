@@ -105,3 +105,12 @@
   落库（单条失败仅该条回退）、已采纳草案登记、采集台账标记与剩余草案
   `task_id` 去重规范化，调用方仅保留各自的通知传输差异（SSE `applied` 帧 vs
   工作流 `ingest` 广播）。
+- **渠道适配器（ChannelAdapter / InboundEvent）**：
+  `services/channel_adapters/base.py` 定义的聊天通讯渠道 **seam**——将飞书、
+  钉钉、企微、微信四个生产平台的连接探测（`probe`）、长连接/长轮询工作线程
+  （`start_worker`）、主动推送（`push`）与运行态重置（`reset_state`）封装进
+  独立 adapter。平台专有状态（停止事件、前次连接、扫码票据、会话令牌）全部
+  收归 adapter 内部；协调器 `services/chat_channels.ChannelCoordinator` 仅负责
+  目录与配置持久化、epoch 守卫、入站公共握手（`dispatch_inbound`：epoch 拦截
+  → 幂等去重 → 非文本提示 → 目标缓存 → 投递轮次）与推送分发，支持通过内存
+  `FakeChannelAdapter` 零全局 monkeypatch 直测。
