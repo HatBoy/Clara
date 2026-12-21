@@ -77,6 +77,7 @@ dev 数据库在 `backend/data/clara.db`。**2026-11-15 起任何模式启动一
 - Rust 编译检查：`cd src-tauri && cargo check`
 - 后端测试：`conda activate clara && cd backend && python -m pytest`
 - 拆解端到端冒烟：`npm run smoke:split`（需 `conda clara` 环境）
+- 真机壳验证技能 `verify-clara`（`.claude/skills/verify-clara/`，helper `scripts/verify/verify-clara.mjs`）：`up / doctor / drive <recipe> / down`，机制与边界见 SKILL.md
 - 禁止主动运行：`npm run build` / `npm run build:all`（除非用户明确要求，默认由人工触发）
 
 ### 打包发布（conda activate clara 后，项目根目录，人工或显式要求时执行）

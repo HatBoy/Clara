@@ -1,0 +1,535 @@
+/**
+ * verify-clara 特性旅程（每条 = 用户路径 + 可观察结果 + 取证）。
+ * 与 .claude/skills/verify-clara/features/*.md 一一对应：改旅程须同步改特性文件。
+ * ctx 由 verify-clara.mjs 注入：{ page, capture, measure, step, assert, api, sleep }。
+ */
+/* global document, window, MutationObserver, performance */
+
+const INBOX_BADGE = ".sidebar-nav .sidebar-nav-item:nth-child(2) .sidebar-badge";
+const badgeIs = (page, want) =>
+  page.waitForFunction(
+    ([sel, n]) => Number(document.querySelector(sel)?.textContent) === n,
+    [INBOX_BADGE, want],
+    { timeout: 10_000 },
+  );
+const activeNavIs = (page, label) =>
+  page.waitForFunction(
+    (l) => (document.querySelector('.sidebar-nav-item[aria-current="page"]')?.textContent || "").trim().startsWith(l),
+    label,
+    { timeout: 10_000 },
+  );
+const navItem = (page, label) => page.locator(".sidebar-nav-item").filter({ hasText: label }).first();
+
+/** 主外壳导航：四页切换（每页以该页独有面板出现为证）+ 日/周/月视图切换。 */
+async function nav({ page, step }) {
+  const steps = [];
+  const panels = [
+    ["收件箱", '[aria-label="收件箱待办列表"]', "nav-inbox"],
+    ["数据源", '[aria-label="数据源待确认建议列表"]', "nav-datasource"],
+    ["统计报告", '[aria-label="统计报告视图"]', "nav-reports"],
+    ["日程", ".quick-add-input", "nav-schedule"],
+  ];
+  for (const [label, panelSel, shot] of panels) {
+    steps.push(
+      await step(
+        `导航→${label}`,
+        () => navItem(page, label).click(),
+        async () => {
+          await activeNavIs(page, label);
+          await page.locator(panelSel).first().waitFor({ state: "visible", timeout: 10_000 });
+        },
+        { evidence: shot },
+      ),
+    );
+  }
+  const group = page.getByRole("group", { name: "视图切换" });
+  for (const [label, id] of [["周", "week"], ["月", "month"], ["日", "day"]]) {
+    steps.push(
+      await step(
+        `视图→${label}`,
+        () => group.getByRole("button", { name: label, exact: true }).click(),
+        () =>
+          page.waitForFunction(
+            (v) => document.querySelector(".schedule-segment.active")?.textContent.trim() === v,
+            label,
+            { timeout: 10_000 },
+          ),
+        { evidence: `view-${id}` },
+      ),
+    );
+  }
+  return { steps };
+}
+
+/** 快捷录入：三符号文法落库（待办 → 徽标 +1；@时间 → 次日画布卡片）+ 后端副作用核验。 */
+async function quickAdd({ page, step, assert, api }) {
+  const steps = [];
+  // 标题带唯一后缀：同一实例上重跑不与上一轮数据撞名
+  const tag = Date.now().toString(36).slice(-5);
+  const todoTitle = `验证待办-${tag}`;
+  const eventTitle = `验证日程-${tag}`;
+  const input = page.getByRole("combobox", { name: "快捷录入日程或待办" });
+  await input.waitFor({ state: "visible", timeout: 10_000 });
+  const before = Number(await page.locator(INBOX_BADGE).textContent());
+
+  steps.push(
+    await step(
+      `录入待办「${todoTitle} ~30m」`,
+      async () => {
+        await input.fill(`${todoTitle} ~30m`);
+        await input.press("Enter");
+      },
+      async () => {
+        await badgeIs(page, before + 1);
+        await page.waitForFunction(
+          () => document.querySelector(".quick-add-input")?.value === "",
+          null,
+          { timeout: 10_000 },
+        );
+      },
+      { evidence: "quick-add-todo" },
+    ),
+  );
+  const todos = await api("GET", "/api/tasks?unscheduled=true");
+  const created = todos.find((t) => t.title === todoTitle);
+  assert(created, `后端未排期列表中找不到「${todoTitle}」`);
+  assert(created.duration_mins === 30, `待办耗时应为 30，实际 ${created.duration_mins}`);
+
+  // 带日期的快捷录入落库后画布自动跳到该日（ScheduleCanvas onJumpDate），无需手动翻页
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const tomorrowLabel = `${tomorrow.getMonth() + 1}月${tomorrow.getDate()}日`;
+  steps.push(
+    await step(
+      `录入日程「${eventTitle} @明天9:00 ~1h」→ 画布自动跳到明天`,
+      async () => {
+        await input.fill(`${eventTitle} @明天9:00 ~1h`);
+        await input.press("Enter");
+      },
+      async () => {
+        await page.locator(".timeline-event.card").filter({ hasText: eventTitle }).first().waitFor({ state: "visible", timeout: 10_000 });
+        await page.locator(".schedule-date").filter({ hasText: tomorrowLabel }).first().waitFor({ state: "visible", timeout: 10_000 });
+      },
+      { evidence: "quick-add-event-next-day" },
+    ),
+  );
+  const all = await api("GET", "/api/tasks?start=2000-01-01T00:00:00");
+  const event = all.find((t) => t.title === eventTitle);
+  assert(event?.start_time, `「${eventTitle}」未带 start_time 落库`);
+
+  steps.push(
+    await step(
+      "收件箱页看到新待办",
+      () => navItem(page, "收件箱").click(),
+      () => page.locator(".inbox-todo").filter({ hasText: todoTitle }).first().waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "quick-add-inbox" },
+    ),
+  );
+  return { steps, sideEffects: { todoId: created.id, eventId: event.id } };
+}
+
+/** 统一搜索：Ctrl+K 与侧栏两入口、结果分组、Esc 关闭。 */
+async function search({ page, step, assert }) {
+  const steps = [];
+  const dialog = page.getByRole("dialog", { name: "搜索" });
+  const open = () => dialog.waitFor({ state: "visible", timeout: 10_000 });
+  const close = () => dialog.waitFor({ state: "hidden", timeout: 10_000 });
+  const esc = () => step("Esc 关闭搜索", () => page.keyboard.press("Escape"), close);
+
+  steps.push(await step("Ctrl+K 唤起搜索", () => page.keyboard.press("Control+k"), open));
+  const input = dialog.locator(".search-input");
+  steps.push(
+    await step(
+      "输入「基线待办 1」",
+      () => input.fill("基线待办 1"),
+      () => dialog.locator(".search-group").first().waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "search-results" },
+    ),
+  );
+  const titles = await dialog.locator(".search-group-title").allTextContents();
+  assert(titles.some((t) => t.includes("待办")), `搜索结果未分组出「待办」：${titles.join(" | ")}`);
+  assert((await dialog.locator(".search-row").filter({ hasText: "基线待办 1" }).count()) > 0, "结果行不含「基线待办 1」");
+  steps.push(await esc());
+  steps.push(
+    await step("侧栏搜索入口唤起", () => page.locator(".sidebar-search").click(), open, { evidence: "search-from-sidebar" }),
+  );
+  steps.push(await esc());
+  return { steps };
+}
+
+/** 设置中心：打开、分区切换（aria-current 跟随）、关闭。 */
+async function settings({ page, step }) {
+  const steps = [];
+  const dialog = page.getByRole("dialog", { name: "设置" });
+  steps.push(
+    await step("打开设置", () => page.locator(".sidebar-footer").click(), () => dialog.waitFor({ state: "visible", timeout: 10_000 }), {
+      evidence: "settings-open",
+    }),
+  );
+  const menu = dialog.getByRole("navigation", { name: "设置分区" });
+  for (const [label, id] of [["智能体", "agent"], ["同步备份", "sync"], ["关于我们", "about"]]) {
+    steps.push(
+      await step(
+        `分区→${label}`,
+        () => menu.locator(".settings-menu-item").filter({ hasText: label }).first().click(),
+        () =>
+          page.waitForFunction(
+            (l) =>
+              [...document.querySelectorAll('.settings-menu-item[aria-current="page"]')].some((b) =>
+                (b.textContent || "").includes(l),
+              ),
+            label,
+            { timeout: 10_000 },
+          ),
+        { evidence: `settings-${id}` },
+      ),
+    );
+  }
+  steps.push(
+    await step(
+      "关闭设置",
+      () => page.getByRole("button", { name: "关闭设置" }).click(),
+      () => dialog.waitFor({ state: "hidden", timeout: 10_000 }),
+    ),
+  );
+  return { steps };
+}
+
+/** 日程助手面板（无模型态）：引导卡可见 + 发送被 no_model 闸门拦下，用户气泡与警示气泡留存可重试。 */
+async function copilot({ page, step, assert, api, capture }) {
+  const steps = [];
+  const models = await api("GET", "/api/models");
+  assert(!models.some((m) => m.is_active), "copilot 旅程针对无模型态；已有激活模型时改用真实模型旅程");
+  const panel = page.getByRole("region", { name: "日程助手" });
+  const expand = page.locator(".schedule-expand-btn");
+  if ((await expand.count()) > 0 && (await expand.first().isVisible())) {
+    steps.push(await step("展开日程助手面板", () => expand.first().click(), () => panel.waitFor({ state: "visible", timeout: 10_000 })));
+  }
+  await panel.locator(".copilot-guide-title").filter({ hasText: "未配置模型" }).waitFor({ state: "visible", timeout: 10_000 });
+  const shot = await capture("copilot-no-model");
+  steps.push({ label: "无模型引导卡可见", ok: true, note: "「未配置模型 / 激活模型后可用」", evidence: shot });
+
+  // 2026-12-21 修复后口径：闸门轮次不落库，CopilotPanel.sendText 的 finally 对错误轮跳过
+  // refreshAll()（chatStreamController.shouldReloadHistory），本地 user 气泡 + 警示气泡留存。
+  // 断言「重试」钮已渲染（仅 sending=false 即 finally 已跑过时出现）且两气泡同在、
+  // 距发送 ≥500ms」——谓词带时间下限，不是裸 sleep；气泡消失即回归
+  const question = "帮我安排明天上午写周报";
+  const input = panel.getByRole("combobox", { name: "日程助手输入框" });
+  await input.fill(question);
+  const chatResponse = page.waitForResponse((r) => r.url().includes("/api/ai/chat") && r.request().method() === "POST", { timeout: 15_000 });
+  await page.evaluate(() => {
+    window.__gateSendAt = performance.now();
+  });
+  steps.push(
+    await step(
+      "发送 → 闸门气泡渲染并留存",
+      () => panel.getByRole("button", { name: "发送" }).click(),
+      () =>
+        page.waitForFunction(
+          (q) => {
+            const el = document.querySelector(".copilot");
+            if (!el) return false;
+            const retry = el.querySelector(".chat-msg-action-btn.retry");
+            const gate = el.querySelector(".copilot-msg.assistant.error");
+            const user = [...el.querySelectorAll(".copilot-msg.user")].some((n) => (n.textContent || "").includes(q));
+            return !!retry && !!gate && user && performance.now() - window.__gateSendAt >= 500;
+          },
+          question,
+          { timeout: 15_000 },
+        ),
+      { evidence: "copilot-after-send" },
+    ),
+  );
+  const body = await (await chatResponse).text();
+  assert(body.includes('"no_model"'), `闸门 SSE 帧缺 no_model：${body.slice(0, 200)}`);
+  const gateText = (await panel.locator(".copilot-msg.assistant.error .copilot-bubble").last().textContent()) ?? "";
+  assert(gateText.includes("未激活任何模型"), `闸门气泡文案异常：${gateText}`);
+  steps.push({ label: "闸门帧 no_model + 气泡留存「未激活任何模型」（带重试）", ok: true, note: `finally 跳过重拉，user/警示气泡留存：${gateText.trim()}` });
+  return { steps };
+}
+
+/** 首启入职访谈（仅 up --empty）：向导弹出 → 跳过引导 → onboarded_at 落库。 */
+async function onboarding({ page, step, assert, api, state }) {
+  assert(state.seeded === false, "首启访谈旅程要求 up --empty 启动");
+  const wizard = page.getByRole("dialog", { name: "入职访谈" });
+  await wizard.waitFor({ state: "visible", timeout: 10_000 });
+  const steps = [
+    await step(
+      "跳过引导",
+      () => wizard.getByRole("button", { name: "跳过引导" }).click(),
+      () => wizard.waitFor({ state: "hidden", timeout: 10_000 }),
+      { evidence: "onboarding-skipped" },
+    ),
+  ];
+  const s = await api("GET", "/api/settings");
+  assert(s.onboarded_at, "跳过后 onboarded_at 仍为空");
+  return { steps };
+}
+
+/** 收件箱单卡「智能安排」：纯规则直落（use_ai=False），无需模型。 */
+async function smartSchedule({ page, step, assert, api }) {
+  const steps = [];
+  await step("导航→收件箱", () => navItem(page, "收件箱").click(), () =>
+    page.locator('[aria-label="收件箱待办列表"]').first().waitFor({ state: "visible", timeout: 10_000 }),
+  );
+  const before = await api("GET", "/api/tasks?unscheduled=true");
+  const target = before.find((t) => !t.project_id && !t.start_time);
+  assert(target, "收件箱无未排期无项目待办可安排");
+  // 标题精确匹配：hasText 是子串匹配，「基线待办 1」会同时命中「基线待办 10」
+  const card = page.locator(".inbox-todo").filter({ has: page.getByText(target.title, { exact: true }) }).first();
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await card.hover();
+  steps.push(
+    await step(
+      `「${target.title}」智能安排 → 卡片离开收件箱`,
+      () => card.getByRole("button", { name: "智能安排" }).click(),
+      () => card.waitFor({ state: "hidden", timeout: 30_000 }),
+      { evidence: "smart-schedule" },
+    ),
+  );
+  const after = await api("GET", "/api/tasks?unscheduled=true");
+  assert(!after.some((t) => t.id === target.id), `「${target.title}」仍在未排期列表`);
+  const all = await api("GET", "/api/tasks?start=2000-01-01T00:00:00");
+  assert(all.find((t) => t.id === target.id)?.start_time, `「${target.title}」未带 start_time 落库`);
+  steps.push({ label: "后端核验：待办已带 start_time", ok: true });
+  return { steps, sideEffects: { scheduledTaskId: target.id } };
+}
+
+// —— 真实模型旅程（up --with-model）——
+// 流式过程的打字态 / 首个助手气泡 / 错误气泡都是瞬态 DOM，出现即记（MutationObserver），
+// 完成态以「停止生成钮消失 + 打字态消失 + 末气泡有内容」判定
+
+async function watchStream(page, containerSel, typingSel, assistantSel, errorSel) {
+  await page.evaluate(
+    ([c, typing, assistant, error]) => {
+      window.__streamWatch = { sendAt: null, baseCount: 0, assistantSel: assistant, typingSeen: 0, firstTextAt: null, errors: [] };
+      const sink = window.__streamWatch;
+      const noteText = () => {
+        // 首个有内容的助手气泡 = 首个 delta 落地（统计问答发送即插入空气泡，气泡出现时刻不是首 token）；
+        // 只看发送后新增的气泡——历史轮次的旧气泡已有文本，不能当本轮首 token
+        if (sink.firstTextAt !== null || sink.sendAt === null) return;
+        const bubbles = document.querySelectorAll(sink.assistantSel);
+        for (let i = sink.baseCount; i < bubbles.length; i++) {
+          if ((bubbles[i].textContent || "").trim()) {
+            sink.firstTextAt = performance.now();
+            return;
+          }
+        }
+      };
+      new MutationObserver((muts) => {
+        for (const m of muts) {
+          for (const n of m.addedNodes) {
+            if (n.nodeType !== 1) continue;
+            const hit = (sel) => n.matches?.(sel) || n.querySelector?.(sel);
+            if (hit(typing)) sink.typingSeen += 1;
+            const err = hit(error);
+            if (err) sink.errors.push(err.textContent || "");
+          }
+        }
+        noteText();
+      }).observe(document.querySelector(c), { childList: true, subtree: true, characterData: true });
+    },
+    [containerSel, typingSel, assistantSel, errorSel],
+  );
+}
+
+function ttfbOf(watch) {
+  return watch.firstTextAt !== null && watch.sendAt !== null ? Math.round(watch.firstTextAt - watch.sendAt) : null;
+}
+
+async function markSend(page) {
+  await page.evaluate(() => {
+    const sink = window.__streamWatch;
+    sink.baseCount = document.querySelectorAll(sink.assistantSel).length;
+    sink.sendAt = performance.now();
+  });
+}
+
+async function ensureCopilotOpen({ page, step }) {
+  const panel = page.getByRole("region", { name: "日程助手" });
+  const expand = page.locator(".schedule-expand-btn");
+  if ((await expand.count()) > 0 && (await expand.first().isVisible())) {
+    await step("展开日程助手面板", () => expand.first().click(), () => panel.waitFor({ state: "visible", timeout: 10_000 }));
+  }
+  return panel;
+}
+
+/** 日程助手流式问答（真实模型）：打字态 → delta 流 → 回复气泡 → 历史落库。 */
+async function copilotChat({ page, step, assert, api, state }) {
+  assert(state.model, "真实模型旅程要求 up --with-model");
+  const panel = await ensureCopilotOpen({ page, step });
+  const input = panel.getByRole("combobox", { name: "日程助手输入框" });
+  assert(!(await input.isDisabled()), "模型已激活但输入框仍禁用");
+  const before = await api("GET", "/api/ai/messages");
+  await watchStream(page, ".copilot", ".copilot-typing", ".copilot-msg.assistant", ".copilot-msg.error");
+  await input.fill("请用一句话介绍你自己，不超过 50 个字。");
+  const chatResponse = page.waitForResponse((r) => r.url().includes("/api/ai/chat") && r.request().method() === "POST", { timeout: 30_000 });
+  const rec = await step(
+    "发送 → 流式回复完成",
+    async () => {
+      await markSend(page);
+      await panel.getByRole("button", { name: "发送" }).click();
+    },
+    () =>
+      page.waitForFunction(
+        () => {
+          const bubbles = [...document.querySelectorAll(".copilot-msg.assistant")];
+          const last = bubbles[bubbles.length - 1];
+          return (
+            !!last &&
+            (last.textContent || "").trim().length >= 10 &&
+            !document.querySelector(".copilot-typing") &&
+            !document.querySelector('.copilot button[aria-label="停止生成"]')
+          );
+        },
+        null,
+        { timeout: 180_000 },
+      ),
+    { evidence: "copilot-chat-reply" },
+  );
+  const body = await (await chatResponse).text();
+  const watch = await page.evaluate(() => window.__streamWatch);
+  const ttfbMs = ttfbOf(watch);
+  const deltaFrames = (body.match(/"type":\s*"delta"/g) || []).length;
+  rec.label += `（首 token ${ttfbMs ?? "?"} ms · delta 帧 ${deltaFrames}）`;
+  assert(watch.typingSeen > 0, "未见「思考中…」打字态");
+  assert(deltaFrames > 0, "SSE 流无 delta 帧（非流式）");
+  assert(watch.errors.length === 0, `出现错误气泡：${watch.errors.join(" | ")}`);
+  const after = await api("GET", "/api/ai/messages");
+  assert(after.length > before.length && after[after.length - 1].role === "assistant", "后端消息历史未落本轮回复");
+  return { steps: [rec], metrics: { ttfbMs, totalMs: rec.ms, deltaFrames } };
+}
+
+/** 统计问答（真实模型）：统计报告页快捷提问胶囊 → 流式回复 → stats 消息落库。 */
+async function statsChat({ page, step, assert, api, state }) {
+  assert(state.model, "真实模型旅程要求 up --with-model");
+  await step("导航→统计报告", () => navItem(page, "统计报告").click(), async () => {
+    await activeNavIs(page, "统计报告");
+    await page.locator('[aria-label="统计报告视图"]').first().waitFor({ state: "visible", timeout: 10_000 });
+  });
+  const chat = page.getByRole("region", { name: "统计问答" });
+  await chat.waitFor({ state: "visible", timeout: 10_000 });
+  const before = await api("GET", "/api/stats/messages");
+  await watchStream(page, ".stats-chat-panel", ".stats-typing", ".stats-msg.assistant", ".stats-msg.error");
+  // 快捷提问胶囊只在无历史消息时显示；同一实例重跑过则改走输入框提问
+  const chip = chat.getByRole("group", { name: "快捷提问" }).locator(".stats-quick-prompt").first();
+  const hasChip = await chip.waitFor({ state: "visible", timeout: 5_000 }).then(() => true).catch(() => false);
+  let questionLabel;
+  let send;
+  if (hasChip) {
+    questionLabel = (await chip.textContent())?.trim();
+    send = async () => chip.click();
+  } else {
+    questionLabel = "最近 7 天我完成了多少任务？";
+    const input = chat.getByRole("combobox", { name: "统计问答输入框" });
+    await input.fill(questionLabel);
+    send = async () => chat.getByRole("button", { name: "发送" }).click();
+  }
+  const rec = await step(
+    `${hasChip ? `快捷提问「${questionLabel}」` : `提问「${questionLabel}」`} → 流式回复完成`,
+    async () => {
+      await markSend(page);
+      await send();
+    },
+    () =>
+      page.waitForFunction(
+        () => {
+          const bubbles = [...document.querySelectorAll(".stats-msg.assistant .stats-bubble")];
+          const last = bubbles[bubbles.length - 1];
+          return (
+            !!last &&
+            !last.classList.contains("streaming") &&
+            (last.textContent || "").trim().length >= 5 &&
+            !document.querySelector(".stats-typing") &&
+            !document.querySelector('.stats-chat-panel button[aria-label="停止生成"]')
+          );
+        },
+        null,
+        { timeout: 180_000 },
+      ),
+    { evidence: "stats-chat-reply" },
+  );
+  const watch = await page.evaluate(() => window.__streamWatch);
+  const ttfbMs = ttfbOf(watch);
+  rec.label += `（首 token ${ttfbMs ?? "?"} ms）`;
+  assert(watch.typingSeen > 0, "未见统计问答「思考中…」打字态");
+  assert(watch.errors.length === 0, `出现错误气泡：${watch.errors.join(" | ")}`);
+  const after = await api("GET", "/api/stats/messages");
+  assert(after.length > before.length && after[after.length - 1].role === "assistant", "统计问答消息未落库");
+  return { steps: [rec], metrics: { ttfbMs, totalMs: rec.ms } };
+}
+
+/**
+ * 对话排期（真实模型）：「把收件箱里的待办都排了」→ 批量排期确认弹窗（bulk 帧）或
+ * 排期草案卡（draft 帧）→ 确认/采纳 → 待办全部落排期。两条都是产品的合法呈现路径。
+ */
+async function chatPlanDraft({ page, step, assert, api, state, capture }) {
+  assert(state.model, "真实模型旅程要求 up --with-model");
+  const before = (await api("GET", "/api/tasks?unscheduled=true")).length;
+  assert(before >= 3, `需 ≥3 条未排期待办，实际 ${before}`);
+  const panel = await ensureCopilotOpen({ page, step });
+  const input = panel.getByRole("combobox", { name: "日程助手输入框" });
+  await input.fill("把收件箱里的待办都排了");
+  const outcome = { path: null, count: 0 };
+  const steps = [
+    await step(
+      "对话 → 排期草案呈现",
+      () => panel.getByRole("button", { name: "发送" }).click(),
+      async () => {
+        const handle = await page.waitForFunction(
+          () => {
+            if (document.querySelector('[role="dialog"][aria-label^="批量排期确认"]')) return "bulk";
+            const card = document.querySelector(".copilot-proposal:not(.settled)");
+            if (card && card.querySelector(".copilot-proposal-item")) return "draft";
+            return false;
+          },
+          null,
+          { timeout: 180_000 },
+        );
+        outcome.path = await handle.jsonValue();
+      },
+      { evidence: "chat-plan-draft" },
+    ),
+  ];
+  if (outcome.path === "bulk") {
+    const dialog = page.getByRole("dialog", { name: /批量排期确认/ });
+    outcome.count = await dialog.locator(".bulk-row").count();
+    assert(outcome.count >= 1, "批量排期弹窗无条目");
+    steps.push(
+      await step(
+        `确认排期（${outcome.count} 条）→ 弹窗关闭`,
+        () => dialog.getByRole("button", { name: /确认排期/ }).click(),
+        () => dialog.waitFor({ state: "hidden", timeout: 30_000 }),
+      ),
+    );
+  } else {
+    const card = page.locator(".copilot-proposal:not(.settled)").first();
+    outcome.count = await card.locator(".copilot-proposal-item").count();
+    assert(outcome.count >= 1, "排期草案卡无条目");
+    steps.push(
+      await step(
+        `采纳草案（${outcome.count} 条）→ 卡片结清`,
+        () => card.locator(".copilot-prop-btn.primary").first().click(),
+        () => page.waitForFunction(() => !document.querySelector(".copilot-proposal:not(.settled)"), null, { timeout: 30_000 }),
+      ),
+    );
+  }
+  const after = await api("GET", "/api/tasks?unscheduled=true");
+  const applied = before - after.length;
+  assert(applied >= outcome.count, `落库 ${applied} 条少于草案 ${outcome.count} 条`);
+  steps.push({ label: `后端核验：${applied} 条待办已落排期（路径 ${outcome.path}）`, ok: true, evidence: await capture("chat-plan-applied") });
+  return { steps, sideEffects: { path: outcome.path, scheduled: applied } };
+}
+
+export const recipes = {
+  nav,
+  "quick-add": quickAdd,
+  search,
+  settings,
+  copilot,
+  onboarding,
+  "smart-schedule": smartSchedule,
+  "copilot-chat": copilotChat,
+  "stats-chat": statsChat,
+  "chat-plan-draft": chatPlanDraft,
+};

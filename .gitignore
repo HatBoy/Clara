@@ -47,3 +47,6 @@ docs/
 # 发版验收真实层凭据（CLARA_QA_* 环境变量文件，绝不入库）
 backend/tests/.qa_env
 .pybuild/
+
+# verify-clara 真机验证证据（截图 / 日志 / 运行状态，本地留存不入库）
+.scratch/verification-evidence/
