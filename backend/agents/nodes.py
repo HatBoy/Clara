@@ -93,8 +93,6 @@ _COACH_HINT_RE = re.compile(
 )
 
 
-
-
 def _history_dicts(state: AgentState) -> tuple[str | None, list[dict]]:
     """读取对话上下文并转为消息字典（qa / smalltalk / coach 三节点共用，2026-10-20 增）：
     (滚动摘要 | None, [{"role","content"}…])——每条 content 截 CHAT_MSG_CHARS，

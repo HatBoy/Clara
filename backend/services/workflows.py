@@ -172,7 +172,7 @@ def load_ratio(db: Session, day: date) -> float:
 
 
 def _load_agent(module_name: str, attr: str):
-    """延迟 import 手写区入口（agents.graph.run_preflight / agents.reflection.
+    """延迟 import 手写区入口（agents.briefs.run_preflight / agents.reflection.
     run_reflection）。ImportError / AttributeError → None + 日志（未就绪是过渡期
     常态）；桩函数的 NotImplementedError 由调用点分类处理。"""
     try:

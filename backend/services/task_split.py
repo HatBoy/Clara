@@ -390,8 +390,8 @@ def _has_active_split(active_split: dict | None) -> bool:
 
 def _classify_split_turn(
     raw: str, active_split: dict | None
-) -> str | None:
-    """对话拆解单一分类器：返回 'refine' | 'new' | None。
+) -> tuple[str | None, bool]:
+    """对话拆解单一分类器：返回 ('refine' | 'new' | None, has_split_verb)。
 
     路由谓词 should_preroute_split 与执行处理器 try_handle_split_turn 共用此函数，
     消除预路由命中拆解却在执行期漏判给通用大模型的语义缝隙。"""
@@ -400,7 +400,7 @@ def _classify_split_turn(
 
     text = (raw or "").strip()
     if not text:
-        return None
+        return None, False
     has_split_verb = bool(
         _SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text)
     )
@@ -423,16 +423,17 @@ def _classify_split_turn(
             or (time_hit and not delete_hit and not question_hit)
         )
     ):
-        return "refine"
+        return "refine", has_split_verb
 
     if has_split_verb and not delete_hit and not neg_hit and not crisis_hit:
-        return "new"
-    return None
+        return "new", has_split_verb
+    return None, has_split_verb
 
 
 def should_preroute_split(raw: str, active_split: dict | None = None) -> str | None:
     """供中枢路由调用的单一拆解预路由判定谓词：返回 'refine' | 'new' | None。"""
-    return _classify_split_turn(raw, active_split)
+    kind, _ = _classify_split_turn(raw, active_split)
+    return kind
 
 
 def try_handle_split_turn(
@@ -448,13 +449,10 @@ def try_handle_split_turn(
     - 命中库内单次未完成任务的拆解诉求 → 产出 kind='split' 替换式草案；
     - 其余情形返回 None，由调用方交还幕僚长子图处理。"""
     text = (raw or "").strip()
-    kind = _classify_split_turn(text, active_split)
+    kind, has_split_verb = _classify_split_turn(text, active_split)
     if kind is None:
         return None
 
-    has_split_verb = bool(
-        _SPLIT_VERB_RE.search(text) and not _SPLIT_QA_GUARD_RE.search(text)
-    )
     matched_new = match_split_target_task(db, text) if has_split_verb else None
 
     if (
