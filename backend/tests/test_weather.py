@@ -264,3 +264,22 @@ def test_forecast_cache_survives_restart_fresh_swr_and_expired(fresh_db, monkeyp
     expired_ret = weather.forecast_for_city("杭州")
     assert expired_ret == first
     assert calls3["forecast"] == 1
+
+
+def test_weather_failures_are_not_persisted(fresh_db, monkeypatch):
+    from sqlalchemy import select
+    from conftest import TestingSessionLocal
+    from models import LocalCacheEntry
+
+    _install_fetch(monkeypatch, fail_on="geocoding")
+    assert weather.forecast_for_city("失败市") is None
+    with TestingSessionLocal() as db:
+        assert db.scalars(select(LocalCacheEntry.key)).all() == []
+
+    # 坐标成功但预报失败：仅坐标可缓存，预报失败不落盘
+    _install_fetch(monkeypatch, geo=_GEO, fail_on="forecast")
+    assert weather.forecast_for_city("失败市") is None
+    with TestingSessionLocal() as db:
+        keys = db.scalars(select(LocalCacheEntry.key)).all()
+    assert "weather:geo:失败市" in keys
+    assert "weather:forecast:失败市" not in keys

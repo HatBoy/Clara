@@ -677,8 +677,7 @@ def test_toolkit_meta_local_cache_survives_restart_for_7_days(monkeypatch, clien
     assert parts.toolkits.detail_slugs == ["notion"]
 
     # 模拟重启：清空进程内元数据与连接列表缓存；6 天后仍命中本地缓存，零元数据外呼
-    itg._TOOLKIT_META_CACHE.clear()
-    itg._CONNECTIONS_CACHE.clear()
+    itg._reset_cache_for_tests()
     monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=6))
     body = client.get("/api/integrations/connections").json()
     assert body[0]["name"] == "Notion"
@@ -686,8 +685,7 @@ def test_toolkit_meta_local_cache_survives_restart_for_7_days(monkeypatch, clien
     assert parts.toolkits.detail_slugs == ["notion"]
 
     # 超过 7 天过期：清空内存后重新拉取元数据
-    itg._TOOLKIT_META_CACHE.clear()
-    itg._CONNECTIONS_CACHE.clear()
+    itg._reset_cache_for_tests()
     monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=7, seconds=1))
     assert client.get("/api/integrations/connections").json()[0]["name"] == "Notion"
     assert parts.toolkits.detail_slugs == ["notion", "notion"]
@@ -758,3 +756,48 @@ def test_connections_list_cache_invalidated_on_mutations(monkeypatch, client: Te
     before = len(parts.connected_accounts.list_calls)
     client.get("/api/integrations/connections")
     assert len(parts.connected_accounts.list_calls) == before + 1
+
+
+def test_connect_status_active_invalidates_connections_cache(monkeypatch, client: TestClient):
+    """OAuth 轮询期间若连接列表已被重新缓存为旧清单，状态转 ACTIVE 时须立即失效。"""
+    from services import local_cache
+
+    monkeypatch.setattr(local_cache, "now", lambda: datetime(2026, 12, 22, 10, 0, 0))
+    parts = _install_fake(monkeypatch)
+    _save_key(client)
+    parts.connected_accounts.items = []
+    assert client.get("/api/integrations/connections").json() == []
+    assert len(parts.connected_accounts.list_calls) == 1
+
+    # 模拟浏览器授权完成后轮询返回 ACTIVE
+    parts.connected_accounts.items = [_ca_item("ca_oauth", slug="notion")]
+    parts.connected_accounts.by_id["ca_oauth"] = _ca_item("ca_oauth", slug="notion", status="ACTIVE")
+    parts.toolkits.detail_by_slug = {"notion": _tk_detail("Notion")}
+    assert client.get("/api/integrations/connect/ca_oauth").json()["status"] == "ACTIVE"
+
+    body = client.get("/api/integrations/connections").json()
+    assert [c["id"] for c in body] == ["ca_oauth"]
+    assert len(parts.connected_accounts.list_calls) == 2
+
+
+def test_toolkit_meta_failure_is_not_cached(monkeypatch, client: TestClient):
+    """元数据拉取失败不写入 local_cache，下次重试可成功补全。"""
+    from sqlalchemy import select
+    from models import LocalCacheEntry
+
+    parts = _install_fake(monkeypatch)
+    _save_key(client)
+    parts.connected_accounts.items = [_ca_item("ca_1", slug="notion")]
+    parts.toolkits.fail_slugs = {"notion"}
+
+    first = client.get("/api/integrations/connections").json()
+    assert first[0]["name"] is None
+    with TestingSessionLocal() as db:
+        assert db.scalar(select(LocalCacheEntry).where(LocalCacheEntry.key == "composio:toolkit:notion")) is None
+
+    # 模拟恢复 + 清空内存缓存后重试
+    itg._reset_cache_for_tests()
+    parts.toolkits.fail_slugs.clear()
+    parts.toolkits.detail_by_slug = {"notion": _tk_detail("Notion")}
+    second = client.get("/api/integrations/connections").json()
+    assert second[0]["name"] == "Notion"

@@ -274,6 +274,9 @@ def get_connect_status(db: Session, connected_account_id: str) -> ComposioConnec
         return None
     except Exception as e:
         raise _translate_upstream(e) from e
+    if str(ca.status) == "ACTIVE":
+        # OAuth 授权刚完成：失效连接列表缓存，避免前端轮询转 ACTIVE 后读到旧列表
+        invalidate_connections_cache()
     return ComposioConnectStatusOut(
         connected_account_id=ca.id,
         status=str(ca.status),
