@@ -482,6 +482,36 @@ html[data-theme="dark"] body {
   gap: 2px;
 }
 
+/* 细滚动条（全站惯例，照 .schedule-scroll 复刻） */
+@supports not selector(::-webkit-scrollbar) {
+  .widget-project-menu {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+
+  .widget-project-menu:hover {
+    scrollbar-color: var(--scrollbar-thumb) transparent;
+  }
+}
+
+.widget-project-menu::-webkit-scrollbar {
+  width: 4px;
+}
+
+.widget-project-menu::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.widget-project-menu::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+}
+
+.widget-project-menu::-webkit-scrollbar-thumb:hover,
+.widget-project-menu::-webkit-scrollbar-thumb:active {
+  background: var(--scrollbar-thumb);
+}
+
 /* 详情浮层底栏「退回」轻按钮 */
 .widget-detail-back-btn {
   height: 26px;

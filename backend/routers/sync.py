@@ -70,8 +70,6 @@ def update_config(body: SyncConfigUpdate, db: Session = Depends(get_db)):
 def test_connection(body: SyncTestIn, db: Session = Depends(get_db)):
     """测试连接：body 可带草稿凭证（缺省回落库内；均无 → 422）。探测失败也
     200（前端 hint 直显 message），结果落 last_test_*。"""
-    from datetime import datetime
-
     row = sync_config_service.get_sync_config(db)
     url = body.url or row.webdav_url
     same_url = url == row.webdav_url
@@ -86,10 +84,7 @@ def test_connection(body: SyncTestIn, db: Session = Depends(get_db)):
     finally:
         client.close()
     if same_identity and password == row.webdav_password:
-        row.last_test_at = datetime.now()
-        row.last_test_ok = ok
-        row.last_test_ms = ms
-        db.commit()
+        sync_config_service.record_connection_test(db, row, ok, ms)
     return SyncTestOut(ok=ok, ms=ms, message=message)
 
 

@@ -2,6 +2,7 @@
 import js from "@eslint/js";
 import tseslint from "typescript-eslint";
 import reactHooks from "eslint-plugin-react-hooks";
+import claraRules from "./eslint-rules/index.js";
 
 export default tseslint.config(
   // 不参与 lint 的区域：构建产物、Rust 宿主工程、Python 边车、工具与资料目录
@@ -40,6 +41,14 @@ export default tseslint.config(
       // 解构剔除字段惯用法（const { name: _n, ...rest } = body）：rest 之外的
       // 剔除位刻意未用，非死代码
       '@typescript-eslint/no-unused-vars': ['error', { ignoreRestSiblings: true }],
+    },
+  },
+  // 仓库自有规则（eslint-rules/）：替代原 AGENTS.md / main-layout.md 里的文字惯例
+  {
+    plugins: { clara: claraRules },
+    rules: {
+      // Enter/Escape 处理器的 IME 组合态守卫（合成事件须经 nativeEvent.isComposing）
+      'clara/ime-composing-guard': 'error',
     },
   },
 );

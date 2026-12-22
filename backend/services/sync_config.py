@@ -14,6 +14,7 @@ PATCH 走 exclude_unset（键不出现 = 不动）+ 合并态校验，ValueError
 
 import logging
 import uuid
+from datetime import datetime
 from pathlib import Path
 
 from sqlalchemy.orm import Session
@@ -46,6 +47,14 @@ def get_sync_config(db: Session) -> SyncSettings:
         row.device_id = str(uuid.uuid4())
         db.commit()
     return row
+
+
+def record_connection_test(db: Session, row: SyncSettings, ok: bool, ms: int) -> None:
+    """探测结果落 last_test_*（仅库内凭证原样复测时记录；草稿凭证的探测不落）。"""
+    row.last_test_at = datetime.now()
+    row.last_test_ok = ok
+    row.last_test_ms = ms
+    db.commit()
 
 
 def _normalize_webdav_url(value: str | None) -> str | None:
