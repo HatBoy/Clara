@@ -7,14 +7,8 @@ import { INITIAL_LOOKBACK_DAYS } from "./lib/taskStore";
 import * as proposalStore from "./lib/proposalStore";
 import Sidebar from "./components/Sidebar";
 import ScheduleCanvas from "./components/ScheduleCanvas";
-import SearchModal from "./components/SearchModal";
 import CopilotPanel from "./components/CopilotPanel";
-import { BulkScheduleModal } from "./components/BulkScheduleModal";
-import InboxPanel from "./components/InboxPanel";
-import DataSourcePanel from "./components/DataSourcePanel";
-import ReportsPanel from "./components/ReportsPanel";
 import StatsChatPanel from "./components/StatsChatPanel";
-import SettingsDialog from "./components/SettingsDialog";
 import ReminderToast, {
   beginToastExit,
   pauseToastExit,
@@ -26,8 +20,8 @@ import ReminderToast, {
 } from "./components/ReminderToast";
 import UndoBar from "./components/UndoBar";
 import LongTaskPromptBar from "./components/LongTaskPromptBar";
-import OnboardingWizard from "./components/OnboardingWizard";
 import { ErrorBoundary } from "./components/ErrorBoundary";
+import { LazyPanel, lazyModule } from "./components/LazyPanel";
 import {
   isScheduled,
   type Project,
@@ -93,6 +87,23 @@ import {
 import type { ParsedInput } from "./lib/syntax";
 import type { DraggedTodoWithSuggest } from "./lib/dnd";
 
+// 视图级懒加载（启动优化，2026-12-22）：条件挂载的面板/弹层改动态 import，入口 chunk 不再静态
+// 携带设置页（含二维码）、统计图表、数据源、收件箱、搜索等非首屏代码（机制与不用 React.lazy
+// 的理由见 LazyPanel）。常驻渲染的 ScheduleCanvas / CopilotPanel / StatsChatPanel 保持静态——
+// 启动即渲染，懒加载没有收益。BulkScheduleModal 必须一并懒加载：它从 settings/DataSettings 取
+// FormModal，静态引用会把整个 DataSettings 钉回入口 chunk
+const searchModal = lazyModule(() => import("./components/SearchModal"));
+const inboxPanel = lazyModule(() => import("./components/InboxPanel"));
+const dataSourcePanel = lazyModule(() => import("./components/DataSourcePanel"));
+const reportsPanel = lazyModule(() => import("./components/ReportsPanel"));
+const settingsDialog = lazyModule(() => import("./components/SettingsDialog"));
+const onboardingWizard = lazyModule(() => import("./components/OnboardingWizard"));
+const bulkScheduleModal = lazyModule(() =>
+  import("./components/BulkScheduleModal").then((m) => ({
+    default: m.BulkScheduleModal,
+  })),
+);
+
 // 左右栏拖拽宽度约束（设计稿默认：左 200 / 右 540）
 const LEFT_RANGE = [160, 320] as const;
 const RIGHT_RANGE = [420, 720] as const;
@@ -126,6 +137,8 @@ const LAST_SEEN_KEY = "clara.lastSeenMsgAt";
 
 // 统计页中栏样式：恒定对象，模块级单例防 memo 子面板被每渲染新字面量打穿
 const REPORTS_STYLE = { flex: 1, minWidth: 0 } as const;
+// 统计页懒面板兜底：同尺寸空占位（chunk 到达前中栏不塌），兜底理据见 LazyPanel
+const REPORTS_FALLBACK = <div style={REPORTS_STYLE} aria-hidden />;
 
 function App() {
   // 栏宽：main.tsx render 前已从 layout.json 填充 panelWidths（无记忆/纯浏览器
@@ -338,6 +351,23 @@ function App() {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootSeq]);
+
+  // 懒面板空闲预载：首屏提交后趁主线程空闲把导航可达的动态 chunk 提前拉进模块缓存，首次点击
+  // 即同步渲染、不出现兜底占位（兜底只在启动后极短窗口内可能一闪）
+  useEffect(() => {
+    if (typeof window.requestIdleCallback !== "function") return;
+    const handle = window.requestIdleCallback(
+      () => {
+        void inboxPanel.ensure();
+        void dataSourcePanel.ensure();
+        void reportsPanel.ensure();
+        void settingsDialog.ensure();
+        void searchModal.ensure();
+      },
+      { timeout: 3000 },
+    );
+    return () => window.cancelIdleCallback(handle);
+  }, []);
 
   // 主题驱动：themeMode 变化时应用（dark 或 system+系统深色 → html[data-theme="dark"]）；
   // system 模式下常挂 matchMedia 监听实时跟随系统切换（清理函数移除，防泄漏）
@@ -1709,7 +1739,9 @@ function App() {
               onMouseDown={(e) => startResize(e, "right")}
             />
             {activeView === "inbox" || activeView === "project" ? (
-              <InboxPanel
+              <LazyPanel
+                load={inboxPanel}
+                fallback={<div style={rightPanelStyle} aria-hidden />}
                 style={rightPanelStyle}
                 onCollapse={collapseRight}
                 // 传全量任务：项目页"已排期"开关需要看到排期中的任务
@@ -1740,7 +1772,9 @@ function App() {
                 onRetry={retryBoot}
               />
             ) : activeView === "datasource" ? (
-              <DataSourcePanel
+              <LazyPanel
+                load={dataSourcePanel}
+                fallback={<div style={rightPanelStyle} aria-hidden />}
                 style={rightPanelStyle}
                 onCollapse={collapseRight}
                 onDecide={handleDecide}
@@ -1757,7 +1791,9 @@ function App() {
       {activeView === "reports" && (
         <>
           <ErrorBoundary compact label="统计报告">
-            <ReportsPanel
+            <LazyPanel
+              load={reportsPanel}
+              fallback={REPORTS_FALLBACK}
               style={REPORTS_STYLE}
               days={statsDays}
               onDaysChange={setStatsDays}
@@ -1797,7 +1833,8 @@ function App() {
       {/* 批量排期确认弹窗（bulk 帧驱动，2026-10-25 功能边界）：骨架复用
           FormModal（Esc/遮罩关闭走取消回写） */}
       {bulkDraft && (
-        <BulkScheduleModal
+        <LazyPanel
+          load={bulkScheduleModal}
           items={bulkDraft.items}
           submitting={bulkSubmitting}
           onConfirm={handleBulkConfirm}
@@ -1808,7 +1845,8 @@ function App() {
 
       {/* 设置悬浮页（fixed 遮罩 + 居中浮层，压过一切层级）；设置数据受控下发 */}
       {settingsOpen && (
-        <SettingsDialog
+        <LazyPanel
+          load={settingsDialog}
           onClose={() => setSettingsOpen(false)}
           settings={settings}
           onUpdateSettings={handleUpdateSettings}
@@ -1821,7 +1859,8 @@ function App() {
       {/* 搜索弹层（2026-11-06 搜索批）：Ctrl+K / 侧栏搜索框唤起，z-60 压过
            设置页（50）；日程跳转走 dispatchCanvasJump 在弹层内自理 */}
       {searchOpen && (
-        <SearchModal
+        <LazyPanel
+          load={searchModal}
           onClose={() => setSearchOpen(false)}
           onLocateTodo={handleLocateTodo}
           onLocateProject={(name) => {
@@ -1845,7 +1884,8 @@ function App() {
         settings.onboardedAt === null &&
         !syncBootHint &&
         !onboardingDismissed && (
-          <OnboardingWizard
+          <LazyPanel
+            load={onboardingWizard}
             settings={settings}
             onClose={() => setOnboardingDismissed(true)}
             onDone={(next) => {
