@@ -56,6 +56,7 @@ SYNC_EXCLUDED_TABLES = {
     "sync_settings",     # 同步自身状态
     "workflow_runs",     # 设备本地执行账本
     "ai_usage_events",   # 设备本地 AI 用量遥测（2026-11-17 批 3）
+    "local_cache",       # 仅本机有效的统一本地缓存
 }
 SYNC_TABLES: list[str] = [
     t.name for t in Base.metadata.sorted_tables if t.name not in SYNC_EXCLUDED_TABLES

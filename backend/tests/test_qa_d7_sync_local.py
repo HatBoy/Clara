@@ -97,15 +97,16 @@ def test_sync_endpoint_contract(client):
 
 
 def test_credentials_never_reach_server(monkeypatch):
-    """红线：远端永无 sync_settings/workflow_runs/ai_usage_events——凭证绝不上
-    服务器（SYNC_EXCLUDED_TABLES 三表逐一对账）。"""
+    """红线：远端永无 sync_settings/workflow_runs/ai_usage_events/local_cache——凭证与本机缓存绝不上
+    服务器（SYNC_EXCLUDED_TABLES 四表逐一对账）。"""
     dav = FakeDav()
     _sync(monkeypatch, dav)
     assert "sync_settings" not in dav.tables
     assert "workflow_runs" not in dav.tables
     assert "ai_usage_events" not in dav.tables
+    assert "local_cache" not in dav.tables
     excluded = se.SYNC_EXCLUDED_TABLES
-    assert {"sync_settings", "workflow_runs", "ai_usage_events"} <= excluded
+    assert {"sync_settings", "workflow_runs", "ai_usage_events", "local_cache"} <= excluded
 
 
 @pytest.mark.parametrize(("local", "remote"), [("A", "Z"), ("Z", "A")])

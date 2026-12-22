@@ -463,13 +463,19 @@ export type StatsReportRow = {
 export const fetchStatsSummary = (days: 7 | 30 | 90) =>
   getJson<StatsSummary>(`/api/stats/summary?days=${days}`);
 
-/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s，支持取消）。 */
+export type StatsInsightResponse = {
+  insight: string;
+  generated_at?: string | null;
+  cached?: boolean;
+};
+
+/** AI 动态洞察（后端 4h TTL + 同自然日本机缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s，支持取消）。 */
 export const fetchStatsInsight = (days: 7 | 30 | 90, refresh = false, signal?: AbortSignal) =>
-  getJson<{ insight: string }>(
+  getJson<StatsInsightResponse>(
     `/api/stats/insight?days=${days}${refresh ? "&refresh=1" : ""}`,
     130_000,
     signal,
-  ).then(d => d.insight);
+  );
 
 export const fetchStatsReports = () => getJson<StatsReportRow[]>("/api/stats/reports");
 

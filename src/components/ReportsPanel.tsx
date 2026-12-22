@@ -48,6 +48,11 @@ import {
   prepReportMd,
   splitInsightSummary,
 } from "../lib/reportMarkdown";
+import {
+  formatInsightTime,
+  getCachedInsight,
+  setCachedInsight,
+} from "../lib/statsInsightCache";
 import { stripMarkdown } from "../lib/markdown";
 import { InlineMarkdown } from "./chat/ChatMarkdown";
 import WeeklyCalibration from "./WeeklyCalibration";
@@ -70,9 +75,6 @@ const REPORT_TABS: { id: ReportTab; label: string }[] = [
 
 const fmtHours = (mins: number) =>
   mins >= 5760 ? `${(mins / 60).toFixed(0)}h` : `${(mins / 60).toFixed(1)}h`;
-
-const fmtClock = (d: Date) =>
-  `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
 
 /** 较上期变化徽章：0 不渲染；下跌采用温和橙色而非朱批红（非需立即决断错误） */
 const DeltaBadge = ({
@@ -356,8 +358,10 @@ function ReportsPanel({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarySeq, setSummarySeq] = useState(0);
 
-  const [insight, setInsight] = useState<string | null>(null);
-  const [insightUpdatedAt, setInsightUpdatedAt] = useState<string | null>(null);
+  const [insight, setInsight] = useState<string | null>(() => getCachedInsight(days)?.insight ?? null);
+  const [insightUpdatedAt, setInsightUpdatedAt] = useState<string | null>(() =>
+    formatInsightTime(getCachedInsight(days)?.generatedAt),
+  );
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState<string | null>(null);
   const [insightExpanded, setInsightExpanded] = useState(false);
@@ -403,10 +407,15 @@ function ReportsPanel({
     setInsightLoading(true);
     setInsightError(null);
     fetchStatsInsight(days, refresh, controller.signal)
-      .then((text) => {
+      .then((res) => {
         if (controller.signal.aborted) return;
-        setInsight(text);
-        setInsightUpdatedAt(fmtClock(new Date()));
+        setInsight(res.insight);
+        setInsightUpdatedAt(formatInsightTime(res.generated_at));
+        setCachedInsight(days, {
+          insight: res.insight,
+          generatedAt: res.generated_at,
+          cached: res.cached,
+        });
       })
       .catch((e) => {
         if (e instanceof DOMException && e.name === "AbortError") return;
@@ -421,9 +430,19 @@ function ReportsPanel({
   };
 
   useEffect(() => {
+    const cached = getCachedInsight(days);
+    if (cached) {
+      insightAbortRef.current?.abort();
+      insightAbortRef.current = null;
+      setInsight(cached.insight);
+      setInsightUpdatedAt(formatInsightTime(cached.generatedAt));
+      setInsightError(null);
+      setInsightLoading(false);
+      return;
+    }
     loadInsight(false);
     return () => insightAbortRef.current?.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- days 变化重拉，AbortController 保证并发取消
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- days 变化优先复用内存缓存，未命中再重拉
   }, [days]);
 
   useEffect(() => {

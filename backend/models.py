@@ -1067,3 +1067,22 @@ class StatsMessage(Base):
 
     def __repr__(self) -> str:
         return f"<StatsMessage id={self.id} {self.role}>"
+
+
+class LocalCacheEntry(Base):
+    """统一本机缓存表（仅本机有效，明确排除出 WebDAV 多设备同步）。
+
+    按 key 存储 JSON 载荷与真实更新时间（naive 本地时间），支持可选 TTL 与
+    跨自然日失效；过期行读时惰性删除，亦可经 purge_expired 定期清理。
+    不进 SYNC_TABLES，不挂 updated_at 触发器。
+    """
+
+    __tablename__ = "local_cache"
+
+    key: Mapped[str] = mapped_column(String(120), primary_key=True, comment="缓存键")
+    payload: Mapped[dict] = mapped_column(JSON, nullable=False, comment="JSON 载荷")
+    updated_at: Mapped[datetime] = mapped_column(DateTime, nullable=False, comment="真实更新时间（naive 本地）")
+    expires_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True, index=True, comment="过期时刻；空 = 永不过期")
+
+    def __repr__(self) -> str:
+        return f"<LocalCacheEntry key={self.key!r} updated_at={self.updated_at}>"

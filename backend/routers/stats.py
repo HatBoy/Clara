@@ -120,16 +120,16 @@ def get_insight(days: int = 30, refresh: int = 0, db: Session = Depends(get_db))
     """AI 动态洞察（页面顶部一卡三段）：基于统计数据生成个性化教练式导读。
 
     区别于周/月报：
-    - 动态洞察：滚动窗口教练式导读，Markdown 不落库，页面顶部实时展示
-    - 周/月报：完整周期数据报告，Markdown 落库留档
+    - 动态洞察：滚动窗口教练式导读，持久化到本机 local_cache（排除同步），页面顶部实时展示
+    - 周/月报：完整周期数据报告，StatsReport 落库留档
 
-    返回 {"insight": Markdown 文本}；服务层带一天 TTL 缓存（低频场景，反复进出
-    页面不重复烧 LLM），refresh=1 跳过缓存手动重新生成（仍刷新缓存）。
+    返回 {"insight": Markdown 文本, "generated_at": ISO 字符串或 null, "cached": bool}；
+    服务层带 4 小时 TTL 且跨自然日失效缓存，refresh=1 跳过缓存手动重新生成（成功后覆盖写回）。
     LLM 单次尝试（服务端 120s 超时内回落规则文案），与前端 130s 请求超时对齐。
     """
     if days not in (7, 30, 90):
         raise HTTPException(status_code=422, detail="days 仅支持 7/30/90")
-    return {"insight": stats_service.generate_insight(db, days=days, refresh=bool(refresh))}
+    return stats_service.get_insight_result(db, days=days, refresh=bool(refresh))
 
 
 @router.post("/reports/{report_id}/advice", response_model=StatsReportOut)

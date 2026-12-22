@@ -393,7 +393,6 @@ def test_insight_strips_tail_and_persists_facts(fresh_db, monkeypatch):
     from models import EpisodicFact
 
     _seed_activity()  # 非零数据绕过零数据早退
-    stats_svc._INSIGHT_CACHE.clear()
 
     def fake_llm(messages, **kw):
         return ("【总评】稳。\n\n【习惯洞察】\n- 保持节奏\n\n"
@@ -402,7 +401,6 @@ def test_insight_strips_tail_and_persists_facts(fresh_db, monkeypatch):
     monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
     with TestingSessionLocal() as db:
         out = stats_svc.generate_insight(db, days=7)
-    stats_svc._INSIGHT_CACHE.clear()
 
     assert "```json" not in out and "保持节奏" in out
     with TestingSessionLocal() as db:
@@ -454,7 +452,6 @@ def test_goal_rules_injected_into_insight(fresh_db, monkeypatch):
     from models import MemoryRule
 
     _seed_activity()  # 非零数据绕过零数据早退
-    stats_svc._INSIGHT_CACHE.clear()
     with TestingSessionLocal() as db:
         db.add(MemoryRule(category="改进目标", content="本月把待办消化率提到 80%",
                           source="user_manual", confidence=1.0))
@@ -467,7 +464,6 @@ def test_goal_rules_injected_into_insight(fresh_db, monkeypatch):
 
         monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
         stats_svc.generate_insight(db, days=7)
-    stats_svc._INSIGHT_CACHE.clear()
     assert "改进目标" in captured["c"] and "消化率提到 80%" in captured["c"]
 
 
@@ -601,8 +597,8 @@ def test_behavior_insights_rules():
 def test_insight_empty_data_early_return(fresh_db, monkeypatch):
     """零数据早退：核心指标全零 → 固定引导文案，不进 LLM、不写缓存。"""
     from conftest import TestingSessionLocal
+    from services import local_cache
 
-    stats_svc._INSIGHT_CACHE.clear()
     calls = {"n": 0}
 
     def fake_llm(messages, **kw):
@@ -611,10 +607,11 @@ def test_insight_empty_data_early_return(fresh_db, monkeypatch):
 
     monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
     with TestingSessionLocal() as db:
-        out = stats_svc.generate_insight(db, days=7)
-    assert out.startswith("【总评】") and "先用几天" in out
-    assert calls["n"] == 0
-    assert 7 not in stats_svc._INSIGHT_CACHE
+        res = stats_svc.get_insight_result(db, days=7)
+        assert res["insight"].startswith("【总评】") and "先用几天" in res["insight"]
+        assert res["generated_at"] is None and res["cached"] is False
+        assert calls["n"] == 0
+        assert local_cache.get_cached(db, "stats:insight:7") is None
 
 
 def test_report_period_validation(client: TestClient, seeded_db):
@@ -703,10 +700,14 @@ def test_prev_avg_batched_shape(fresh_db):
 
 
 def test_insight_llm_cached_and_fallback(fresh_db, monkeypatch):
+    from datetime import datetime, timedelta
+
     from conftest import TestingSessionLocal
+    from services import local_cache
 
     _seed_activity()  # 非零数据绕过零数据早退
-    stats_svc._INSIGHT_CACHE.clear()
+    base = datetime(2026, 12, 22, 10, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
     calls = {"n": 0}
 
     def fake_llm(messages, **kw):
@@ -715,23 +716,159 @@ def test_insight_llm_cached_and_fallback(fresh_db, monkeypatch):
 
     monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
     with TestingSessionLocal() as db:
-        first = stats_svc.generate_insight(db, days=7)
-        second = stats_svc.generate_insight(db, days=7)  # TTL 内命中缓存
-    assert first.startswith("【总评】") and calls["n"] == 1 and second == first
+        first = stats_svc.get_insight_result(db, days=7)
+    # 独立新会话模拟应用重启，仍命中持久化缓存
     with TestingSessionLocal() as db:
-        third = stats_svc.generate_insight(db, days=7, refresh=True)  # 手动刷新跳过缓存读
-    assert calls["n"] == 2 and third == first  # refresh 重新生成并刷新缓存
-    stats_svc._INSIGHT_CACHE.clear()
+        second = stats_svc.get_insight_result(db, days=7)
+    assert first["insight"].startswith("【总评】") and calls["n"] == 1
+    assert first["cached"] is False and first["generated_at"] == base.isoformat(timespec="seconds")
+    assert second["insight"] == first["insight"]
+    assert second["cached"] is True and second["generated_at"] == first["generated_at"]
 
-    # LLM 异常 → 规则文案降级（三段结构、不缓存——下次调用重试 LLM）
+    # 手动刷新跳过缓存读并更新真实生成时间
+    t_refresh = base + timedelta(minutes=30)
+    monkeypatch.setattr(local_cache, "now", lambda: t_refresh)
+    with TestingSessionLocal() as db:
+        third = stats_svc.get_insight_result(db, days=7, refresh=True)
+    assert calls["n"] == 2 and third["cached"] is False
+    assert third["generated_at"] == t_refresh.isoformat(timespec="seconds")
+
+    # 4 小时 TTL 到期后重新调用 LLM
+    t_expired = t_refresh + timedelta(seconds=stats_svc.INSIGHT_CACHE_TTL_SECONDS)
+    monkeypatch.setattr(local_cache, "now", lambda: t_expired)
+    with TestingSessionLocal() as db:
+        fourth = stats_svc.get_insight_result(db, days=7)
+    assert calls["n"] == 3 and fourth["cached"] is False
+    assert fourth["generated_at"] == t_expired.isoformat(timespec="seconds")
+
+    # 不同滚动窗口键独立（7 天缓存不影响 30 天）
+    with TestingSessionLocal() as db:
+        w30 = stats_svc.get_insight_result(db, days=30)
+    assert calls["n"] == 4 and w30["cached"] is False
+
+    # LLM 异常 → 规则文案降级（不写入持久化缓存）
     def boom(*a, **kw):
         raise RuntimeError("未配置模型")
 
     monkeypatch.setattr(stats_svc, "call_llm", boom)
     with TestingSessionLocal() as db:
-        fallback = stats_svc.generate_insight(db, days=7)
-    assert fallback.startswith("【总评】")
-    assert 7 not in stats_svc._INSIGHT_CACHE
+        local_cache.delete_prefix(db, "stats:insight:")
+        fallback = stats_svc.get_insight_result(db, days=7)
+        assert fallback["insight"].startswith("【总评】")
+        assert fallback["generated_at"] is None and fallback["cached"] is False
+        assert local_cache.get_cached(db, "stats:insight:7") is None
+
+
+def test_insight_expires_across_midnight(fresh_db, monkeypatch):
+    """即使未满 4 小时，跨自然日（过零点）后旧缓存自动失效。"""
+    from datetime import datetime
+
+    from conftest import TestingSessionLocal
+    from services import local_cache
+
+    _seed_activity()
+    late = datetime(2026, 12, 22, 23, 30, 0)
+    next_day = datetime(2026, 12, 23, 0, 5, 0)
+    calls = {"n": 0}
+
+    def fake_llm(messages, **kw):
+        calls["n"] += 1
+        return f"【总评】第 {calls['n']} 次生成。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+    monkeypatch.setattr(local_cache, "now", lambda: late)
+    with TestingSessionLocal() as db:
+        first = stats_svc.get_insight_result(db, days=7)
+    assert calls["n"] == 1 and first["cached"] is False
+
+    monkeypatch.setattr(local_cache, "now", lambda: next_day)
+    with TestingSessionLocal() as db:
+        second = stats_svc.get_insight_result(db, days=7)
+    assert calls["n"] == 2 and second["cached"] is False
+    assert second["generated_at"] == next_day.isoformat(timespec="seconds")
+    assert "第 2 次" in second["insight"]
+
+
+def test_insight_concurrent_cold_cache_dedup(fresh_db, monkeypatch):
+    """同一滚动窗口冷缓存并发请求仅触发一次 LLM 调用。"""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from conftest import TestingSessionLocal
+
+    _seed_activity()
+    calls = {"n": 0}
+    calls_lock = threading.Lock()
+    entered = threading.Event()
+
+    def fake_llm(messages, **kw):
+        with calls_lock:
+            calls["n"] += 1
+        entered.set()
+        threading.Event().wait(0.08)
+        return "【总评】并发去重成功。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+
+    def worker():
+        with TestingSessionLocal() as db:
+            return stats_svc.get_insight_result(db, days=7)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f1 = pool.submit(worker)
+        assert entered.wait(timeout=2)
+        f2 = pool.submit(worker)
+        r1, r2 = f1.result(timeout=5), f2.result(timeout=5)
+
+    assert calls["n"] == 1
+    assert r1["insight"] == r2["insight"] == "【总评】并发去重成功。"
+    assert r1["generated_at"] == r2["generated_at"] and r1["generated_at"] is not None
+    assert sorted([r1["cached"], r2["cached"]]) == [False, True]
+
+
+def test_insight_http_endpoint_contract(client: TestClient, fresh_db, monkeypatch):
+    """HTTP 端点兼容保留 insight 键，新增 generated_at 与 cached，refresh=1 强制重算。"""
+    from datetime import datetime, timedelta
+
+    from services import local_cache
+
+    _seed_activity()
+    base = datetime(2026, 12, 22, 14, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    calls = {"n": 0}
+
+    def fake_llm(messages, **kw):
+        calls["n"] += 1
+        return f"【总评】HTTP 第 {calls['n']} 次。"
+
+    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
+    r1 = client.get("/api/stats/insight?days=7")
+    assert r1.status_code == 200
+    d1 = r1.json()
+    assert d1 == {
+        "insight": "【总评】HTTP 第 1 次。",
+        "generated_at": base.isoformat(timespec="seconds"),
+        "cached": False,
+    }
+
+    r2 = client.get("/api/stats/insight?days=7")
+    assert r2.status_code == 200
+    d2 = r2.json()
+    assert d2["insight"] == d1["insight"]
+    assert d2["generated_at"] == d1["generated_at"]
+    assert d2["cached"] is True
+
+    later = base + timedelta(minutes=10)
+    monkeypatch.setattr(local_cache, "now", lambda: later)
+    r3 = client.get("/api/stats/insight?days=7&refresh=1")
+    assert r3.status_code == 200
+    d3 = r3.json()
+    assert d3 == {
+        "insight": "【总评】HTTP 第 2 次。",
+        "generated_at": later.isoformat(timespec="seconds"),
+        "cached": False,
+    }
+    assert calls["n"] == 2
 
 
 def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
@@ -742,7 +879,6 @@ def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
     from services.llm import _THINKING_MIN_MAX_TOKENS
 
     _seed_activity()  # 非零数据绕过零数据早退
-    stats_svc._INSIGHT_CACHE.clear()
     seen: dict = {}
 
     def fake_llm(messages, **kw):
@@ -752,7 +888,6 @@ def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
     monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
     with TestingSessionLocal() as db:
         stats_svc.generate_insight(db, days=7)
-    stats_svc._INSIGHT_CACHE.clear()
     assert seen.get("retry") is False
     assert isinstance(seen.get("max_tokens"), int)
     assert 0 < seen["max_tokens"] < _THINKING_MIN_MAX_TOKENS
@@ -908,7 +1043,6 @@ def test_insight_injects_memory_and_previous_review(fresh_db, monkeypatch):
 
     _seed_memory_and_report()
     _seed_activity()  # 非零数据绕过零数据早退
-    stats_svc._INSIGHT_CACHE.clear()
     captured = {}
 
     def fake_llm(messages, **kw):
@@ -918,7 +1052,6 @@ def test_insight_injects_memory_and_previous_review(fresh_db, monkeypatch):
     monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
     with TestingSessionLocal() as db:
         stats_svc.generate_insight(db, days=7)
-    stats_svc._INSIGHT_CACHE.clear()
 
     c = captured["c"]
     assert "周三上午效率最高" in c  # Tier 1 参考段

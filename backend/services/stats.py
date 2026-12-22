@@ -36,7 +36,6 @@ import logging
 import re
 import statistics
 import threading
-import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -54,6 +53,7 @@ from services.ai_data import (
     list_memory_rules,
 )
 from services.episodic import fact_lines, list_episodic_facts, search_facts, upsert_fact
+from services import local_cache
 from services.llm import call_llm
 from services.settings import get_settings
 from services.tasks import _task_dur, execution_rhythm, expand_occurrences, list_tasks
@@ -1305,36 +1305,82 @@ def _generate_report_locked(
     return report
 
 
-# 洞察缓存：低频场景——每窗口一天生成一次即可（TTL 86400s），反复进出页面/
-# 来回切范围全部复用；要新内容走手动刷新（refresh=1 跳过缓存读仍刷新写），
-# 大幅降低 LLM 调用。进程内 dict，竞态最坏重复生成一次，无害；降级文案不
-# 缓存——下次调用重试 LLM 主线
-_INSIGHT_CACHE: dict[int, tuple[str, float]] = {}
-_INSIGHT_CACHE_TTL = 86400.0
+# 洞察持久化缓存（统一本地缓存 local_cache 表，排除出 WebDAV 同步）：
+# - 近 7/30/90 天三档独立键（stats:insight:<days>）
+# - 4 小时 TTL 且跨自然日（过零点）自动失效
+# - 同窗口冷缓存并发请求按 days 加互斥锁串行去重（仅调用一次 LLM）
+# - 仅在大模型正常返回并剥离尾部、沉淀事实后落盘；零数据早退与降级文案不缓存
+INSIGHT_CACHE_TTL_SECONDS = 4 * 3600
+_INSIGHT_CACHE_KEY_PREFIX = "stats:insight:"
+_INSIGHT_LOCKS_GUARD = threading.Lock()
+_INSIGHT_LOCKS: dict[int, threading.Lock] = {}
 
 
-def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> str:
-    """AI 动态洞察（统计页顶部一卡三段：总评/值得关注/本期建议/习惯洞察）。
+def _insight_cache_key(days: int) -> str:
+    return f"{_INSIGHT_CACHE_KEY_PREFIX}{days}"
+
+
+def _insight_lock(days: int) -> threading.Lock:
+    with _INSIGHT_LOCKS_GUARD:
+        lock = _INSIGHT_LOCKS.get(days)
+        if lock is None:
+            lock = threading.Lock()
+            _INSIGHT_LOCKS[days] = lock
+        return lock
+
+
+def _read_insight_cache(db: Session, days: int) -> dict | None:
+    hit = local_cache.get_cached(db, _insight_cache_key(days), same_day=True)
+    if hit is None:
+        return None
+    payload, updated_at = hit
+    text = payload.get("text") if isinstance(payload, dict) else None
+    if not isinstance(text, str) or not text:
+        return None
+    return {
+        "insight": text,
+        "generated_at": updated_at.isoformat(timespec="seconds"),
+        "cached": True,
+    }
+
+
+def get_insight_result(db: Session, days: int = 30, *, refresh: bool = False) -> dict:
+    """AI 动态洞察（返回 {insight, generated_at, cached}）。
 
     区别于周/月报（generate_report）：
-    - 周/月报：完整周期数据报告，Markdown 落库留档
-    - 动态洞察：滚动窗口教练式导读，Markdown 不落库，页面顶部实时展示
+    - 周/月报：完整周期数据报告，StatsReport 落库并参与同步
+    - 动态洞察：滚动窗口教练式导读，仅本机 local_cache 持久化（4h TTL + 同自然日）
 
-    规则预警与习惯分析注入 LLM 上下文；LLM 异常时回落规则文案拼三段
-    （页面不空，规则引擎兜底）。refresh=True 跳过缓存读（手动重新生成）。"""
+    refresh=True 跳过缓存读，并在 LLM 成功后覆盖写回；零数据早退与异常回落的
+    规则降级文案均不写入持久化缓存（generated_at=None, cached=False）。"""
     if not refresh:
-        cached = _INSIGHT_CACHE.get(days)
-        if cached and time.time() - cached[1] < _INSIGHT_CACHE_TTL:
-            return cached[0]
+        cached = _read_insight_cache(db, days)
+        if cached is not None:
+            return cached
 
+    with _insight_lock(days):
+        if not refresh:
+            cached = _read_insight_cache(db, days)
+            if cached is not None:
+                return cached
+        return _generate_insight_locked(db, days=days)
+
+
+def _generate_insight_locked(db: Session, days: int) -> dict:
     summary = stats_summary(db, days=days)
     # 零数据早退（2026-11-09 反思批）：核心指标全零时 LLM 只会输出"暂无数据"
     # 类废话——固定引导文案替代，不进 LLM 不写缓存（有数据后自动恢复主线）
     ov0 = summary["overview"]
     if ov0["todos_done"] == 0 and ov0["events_held"] == 0 and ov0["scheduled_minutes"] == 0:
-        return (f"【总评】近 {days} 天暂无完成待办与日程记录。\n\n"
+        return {
+            "insight": (
+                f"【总评】近 {days} 天暂无完成待办与日程记录。\n\n"
                 "先用几天 Clara——勾选完成待办、把事项排上日历后，这里会有基于"
-                "你数据的个性化复盘（习惯洞察、纵向对比与针对性建议）。")
+                "你数据的个性化复盘（习惯洞察、纵向对比与针对性建议）。"
+            ),
+            "generated_at": None,
+            "cached": False,
+        }
     ctx = build_review_context(db, summary, days=days)
     warnings = summary.get("warnings") or []
     warnings_text = "\n".join(f"- {w['message']}" for w in warnings)
@@ -1378,11 +1424,20 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
             extra_intro=extra_intro,
             extra=extra,
         )}], max_tokens=_INSIGHT_MAX_TOKENS, retry=False)
-        # 结构化尾部（fact_candidates）剥离后缓存正文；事实沉淀失败不连坐
+        # 结构化尾部（fact_candidates）剥离并沉淀事实后落盘；事实沉淀失败不连坐
         insight, structured = _parse_structured_tail(raw)
         _persist_fact_candidates(db, structured.get("fact_candidates") or [])
-        _INSIGHT_CACHE[days] = (insight, time.time())
-        return insight
+        ts = local_cache.set_cached(
+            db,
+            _insight_cache_key(days),
+            {"text": insight},
+            ttl_seconds=INSIGHT_CACHE_TTL_SECONDS,
+        )
+        return {
+            "insight": insight,
+            "generated_at": ts.isoformat(timespec="seconds"),
+            "cached": False,
+        }
     except Exception as e:
         logger.warning("AI 洞察生成失败，回落规则文案：%s", e)
         # 降级：规则预警 + 习惯结论拼三段（不缓存，下次调用重试 LLM）
@@ -1399,7 +1454,16 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
             parts.append(
                 f"【习惯洞察】\n- 你的最高效时段是{fallback_habits['best_slot']}，"
                 "建议将重要任务安排在该时段。")
-        return "\n\n".join(parts)
+        return {
+            "insight": "\n\n".join(parts),
+            "generated_at": None,
+            "cached": False,
+        }
+
+
+def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> str:
+    """AI 动态洞察正文薄包装（兼容既有调用方）。"""
+    return get_insight_result(db, days=days, refresh=refresh)["insight"]
 
 
 _ASK_SYSTEM_PROMPT = (
