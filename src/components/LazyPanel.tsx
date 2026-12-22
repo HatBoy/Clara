@@ -47,7 +47,7 @@ export function LazyPanel<T extends ElementType>({
   ...props
 }: { load: LazyModule<T>; fallback?: ReactNode } & ComponentProps<T>) {
   const [, bump] = useReducer((n: number) => n + 1, 0);
-  const [error, setError] = useState<Error | null>(null);
+  const [failed, setFailed] = useState<{ load: LazyModule<T>; error: Error } | null>(null);
   const Comp = load.get();
   useEffect(() => {
     if (Comp) return;
@@ -57,13 +57,15 @@ export function LazyPanel<T extends ElementType>({
         if (!cancelled) bump();
       },
       (err: unknown) => {
-        if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)));
+        if (!cancelled) {
+          setFailed({ load, error: err instanceof Error ? err : new Error(String(err)) });
+        }
       },
     );
     return () => {
       cancelled = true;
     };
   }, [load, Comp]);
-  if (error) throw error;
+  if (failed && failed.load === load) throw failed.error;
   return Comp ? <ResolvedPanel Comp={Comp} props={props} /> : fallback;
 }
