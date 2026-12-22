@@ -1433,6 +1433,7 @@ def _generate_insight_locked(db: Session, days: int) -> dict:
             {"text": insight},
             ttl_seconds=INSIGHT_CACHE_TTL_SECONDS,
         )
+        logger.info("生成本期小结（近 %d 天，%d 字，已写本地缓存）", days, len(insight))
         return {
             "insight": insight,
             "generated_at": ts.isoformat(timespec="seconds"),

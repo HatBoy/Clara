@@ -8,7 +8,6 @@ export const INSIGHT_CACHE_TTL_MS = 4 * 60 * 60 * 1000;
 export type StatsInsightCacheEntry = {
   insight: string;
   generatedAt: string;
-  cached: boolean;
 };
 
 const memoryCache = new Map<InsightRangeDays, StatsInsightCacheEntry>();
@@ -56,13 +55,12 @@ export function getCachedInsight(
 /** 仅当后端返回真实 generatedAt 时写入内存缓存（零数据引导/降级文案不缓存）。 */
 export function setCachedInsight(
   days: InsightRangeDays,
-  entry: { insight: string; generatedAt: string | null | undefined; cached?: boolean },
+  entry: { insight: string; generatedAt: string | null | undefined },
 ): void {
   if (!entry.generatedAt || !parseLocalDate(entry.generatedAt)) return;
   memoryCache.set(days, {
     insight: entry.insight,
     generatedAt: entry.generatedAt,
-    cached: Boolean(entry.cached),
   });
 }
 

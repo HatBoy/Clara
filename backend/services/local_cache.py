@@ -6,6 +6,7 @@
 """
 
 from datetime import datetime, timedelta
+import logging
 from typing import Any
 
 from sqlalchemy import delete, select
@@ -13,6 +14,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session
 
 from models import LocalCacheEntry
+
+logger = logging.getLogger(__name__)
 
 
 def now() -> datetime:
@@ -94,7 +97,10 @@ def delete_prefix(db: Session, prefix: str) -> int:
         )
     )
     db.commit()
-    return int(res.rowcount or 0)
+    count = int(res.rowcount or 0)
+    if count:
+        logger.info("本地缓存前缀清理：%s（删除 %d 条）", prefix, count)
+    return count
 
 
 def purge_expired(db: Session) -> int:
@@ -107,4 +113,7 @@ def purge_expired(db: Session) -> int:
         )
     )
     db.commit()
-    return int(res.rowcount or 0)
+    count = int(res.rowcount or 0)
+    if count:
+        logger.info("本地缓存过期清理：删除 %d 条", count)
+    return count

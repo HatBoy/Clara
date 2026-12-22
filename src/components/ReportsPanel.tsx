@@ -358,9 +358,10 @@ function ReportsPanel({
   const [summaryError, setSummaryError] = useState<string | null>(null);
   const [summarySeq, setSummarySeq] = useState(0);
 
-  const [insight, setInsight] = useState<string | null>(() => getCachedInsight(days)?.insight ?? null);
+  const [initialInsight] = useState(() => getCachedInsight(days));
+  const [insight, setInsight] = useState<string | null>(initialInsight?.insight ?? null);
   const [insightUpdatedAt, setInsightUpdatedAt] = useState<string | null>(() =>
-    formatInsightTime(getCachedInsight(days)?.generatedAt),
+    formatInsightTime(initialInsight?.generatedAt),
   );
   const [insightLoading, setInsightLoading] = useState(false);
   const [insightError, setInsightError] = useState<string | null>(null);
@@ -414,7 +415,6 @@ function ReportsPanel({
         setCachedInsight(days, {
           insight: res.insight,
           generatedAt: res.generated_at,
-          cached: res.cached,
         });
       })
       .catch((e) => {

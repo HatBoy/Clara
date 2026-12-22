@@ -18,14 +18,12 @@ describe("statsInsightCache", () => {
     setCachedInsight(7, {
       insight: "【总评】近 7 天平稳。",
       generatedAt: "2026-12-22T10:00:00",
-      cached: false,
     });
 
     const withinTtl = new Date(base.getTime() + INSIGHT_CACHE_TTL_MS - 1000);
     expect(getCachedInsight(7, withinTtl)).toEqual({
       insight: "【总评】近 7 天平稳。",
       generatedAt: "2026-12-22T10:00:00",
-      cached: false,
     });
     expect(getCachedInsight(30, withinTtl)).toBeNull();
   });
@@ -35,7 +33,6 @@ describe("statsInsightCache", () => {
     setCachedInsight(30, {
       insight: "【总评】30 天。",
       generatedAt: "2026-12-22T10:00:00",
-      cached: true,
     });
 
     const expired = new Date(base.getTime() + INSIGHT_CACHE_TTL_MS);
@@ -47,7 +44,6 @@ describe("statsInsightCache", () => {
     setCachedInsight(7, {
       insight: "【总评】夜间。",
       generatedAt: "2026-12-22T23:30:00",
-      cached: false,
     });
 
     const nextDay = new Date(2026, 11, 23, 0, 5, 0);
