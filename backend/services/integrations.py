@@ -28,6 +28,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from models import IngestSource, IntegrationSettings
+from services import local_cache
 from schemas import (
     ComposioAppOut,
     ComposioConnectIn,
@@ -175,6 +176,7 @@ def save_api_key(db: Session, body: ComposioKeyIn) -> ComposioKeyOut:
     row = get_key_settings(db)
     row.composio_api_key = body.api_key
     db.commit()
+    invalidate_connections_cache()
     logger.info("保存 Composio Key：%s", "已清除" if body.api_key is None else "已更新")
     return _apply_verification(db, row)
 
@@ -256,6 +258,7 @@ def start_connect(db: Session, body: ComposioConnectIn) -> ComposioConnectOut:
         raise ConflictError("该应用已连接，请先断开后再连接") from e
     except Exception as e:
         raise _translate_upstream(e) from e
+    invalidate_connections_cache()
     logger.info("发起 Composio 连接 %s → %s", slug, request.id)
     return ComposioConnectOut(connected_account_id=request.id, redirect_url=request.redirect_url)
 
@@ -287,26 +290,92 @@ def _connection_enabled_map(db: Session, ids: list[str]) -> dict[str, bool]:
     return {r.source_key: r.enabled for r in rows}
 
 
-# toolkit 展示元数据（name/logo/description）进程内缓存：公共目录数据极稳定
-# （slug 不变则内容几乎不变），缓存命中让二次起的列表 enrich 零云端往返
+# toolkit 展示元数据（name/logo/description）双层缓存：进程内一级热缓存 +
+# SQLite local_cache 二级持久化（7 天 TTL），重启后仍零元数据云端往返
+_TOOLKIT_META_TTL_SECONDS = 7 * 24 * 3600
+_TOOLKIT_META_CACHE_PREFIX = "composio:toolkit:"
 _TOOLKIT_META_CACHE: dict[str, tuple[str | None, str | None, str | None]] = {}
 
+# 连接列表 60s 进程内内存缓存（不落盘，避免跨重启展示过时授权态），
+# 按 enrich 维度隔离；在发起连接、断开连接、启停切换及 Key 变更后立即失效
+_CONNECTIONS_CACHE_TTL_S = 60.0
+_CONNECTIONS_CACHE: dict[bool, tuple[datetime, list[ComposioConnectionOut]]] = {}
 
-def _toolkit_meta(client, slug: str) -> tuple[str | None, str | None, str | None]:
-    """单 slug 展示元数据：缓存优先，未命中调一次 toolkits.get。
 
-    失败容忍 (None, None, None) 但不写缓存——网络抖动不该被固化，下次照常重试。"""
-    cached = _TOOLKIT_META_CACHE.get(slug)
-    if cached is not None:
-        return cached
+def invalidate_connections_cache() -> None:
+    """清空连接列表进程内缓存（写操作后调用）。"""
+    _CONNECTIONS_CACHE.clear()
+
+
+def _reset_cache_for_tests() -> None:
+    """测试隔离：清空 Composio 进程内缓存。"""
+    _TOOLKIT_META_CACHE.clear()
+    _CONNECTIONS_CACHE.clear()
+
+
+def _toolkit_meta_cache_key(slug: str) -> str:
+    return f"{_TOOLKIT_META_CACHE_PREFIX}{slug}"
+
+
+def _fetch_toolkit_meta(client, slug: str) -> tuple[str | None, str | None, str | None] | None:
+    """纯网络拉取单 slug 展示元数据（不碰 DB，供线程池并发安全调用）。
+
+    失败返回 None——调用方不写入缓存，避免网络抖动被固化。"""
     try:
         detail = client.toolkits.get(slug)
-        meta = (detail.name, detail.meta.logo, detail.meta.description)
-        _TOOLKIT_META_CACHE[slug] = meta
-        return meta
+        return (detail.name, detail.meta.logo, detail.meta.description)
     except Exception:
         logger.warning("Composio 应用元数据拉取失败：%s", slug, exc_info=True)
-        return (None, None, None)
+        return None
+
+
+def _load_toolkit_meta_map(
+    db: Session, client, slugs: list[str]
+) -> dict[str, tuple[str | None, str | None, str | None]]:
+    """按唯一 slug 批量读取元数据：L1 内存 → L2 local_cache → 并发云端拉取。
+
+    SQLite 读写均在主线程完成，不在线程池 worker 内共享 Session。"""
+    enrich_map: dict[str, tuple[str | None, str | None, str | None]] = {}
+    missing: list[str] = []
+    for slug in slugs:
+        cached = _TOOLKIT_META_CACHE.get(slug)
+        if cached is not None:
+            enrich_map[slug] = cached
+            continue
+        persisted = local_cache.get_cached(db, _toolkit_meta_cache_key(slug))
+        if persisted is not None:
+            payload, _ = persisted
+            if isinstance(payload, dict):
+                meta = (
+                    payload.get("name"),
+                    payload.get("logo"),
+                    payload.get("description"),
+                )
+                _TOOLKIT_META_CACHE[slug] = meta
+                enrich_map[slug] = meta
+                continue
+        missing.append(slug)
+
+    if not missing:
+        return enrich_map
+
+    # 并发拉取未命中 slug，主线程回写 L1/L2
+    with ThreadPoolExecutor(max_workers=min(8, len(missing))) as pool:
+        fetched = list(pool.map(lambda s: _fetch_toolkit_meta(client, s), missing))
+
+    for slug, meta in zip(missing, fetched):
+        if meta is None:
+            enrich_map[slug] = (None, None, None)
+            continue
+        _TOOLKIT_META_CACHE[slug] = meta
+        local_cache.set_cached(
+            db,
+            _toolkit_meta_cache_key(slug),
+            {"name": meta[0], "logo": meta[1], "description": meta[2]},
+            ttl_seconds=_TOOLKIT_META_TTL_SECONDS,
+        )
+        enrich_map[slug] = meta
+    return enrich_map
 
 
 def list_connections(db: Session, enrich: bool = True) -> list[ComposioConnectionOut]:
@@ -320,6 +389,10 @@ def list_connections(db: Session, enrich: bool = True) -> list[ComposioConnectio
     往返——2026-10-15 数据接入页打开慢排障）。
     """
     client = _require_client(db)
+    now = local_cache.now()
+    cached = _CONNECTIONS_CACHE.get(enrich)
+    if cached is not None and (now - cached[0]).total_seconds() < _CONNECTIONS_CACHE_TTL_S:
+        return list(cached[1])
     try:
         result = client.connected_accounts.list(
             user_ids=[COMPOSIO_USER_ID], statuses=["ACTIVE"]
@@ -331,14 +404,7 @@ def list_connections(db: Session, enrich: bool = True) -> list[ComposioConnectio
     if enrich:
         slugs = list(dict.fromkeys(item.toolkit.slug for item in result.items))
         if slugs:
-            # 并发拉取（2026-10-16 Composio 卡恒比 SQLite 源晚出排障：曾按 slug
-            # 串行 N 次 toolkits.get，N 段云端往返逐段叠加；并发 + 元数据进程内
-            # 缓存后，冷启只剩 1 段、缓存热后 0 段——连接清单整体只剩
-            # connected_accounts.list 一次权威云端往返）
-            with ThreadPoolExecutor(max_workers=min(8, len(slugs))) as pool:
-                enrich_map = dict(
-                    zip(slugs, pool.map(lambda s: _toolkit_meta(client, s), slugs))
-                )
+            enrich_map = _load_toolkit_meta_map(db, client, slugs)
 
     enabled_map = _connection_enabled_map(db, [item.id for item in result.items])
     connections = [
@@ -355,6 +421,7 @@ def list_connections(db: Session, enrich: bool = True) -> list[ComposioConnectio
         )
         for item in result.items
     ]
+    _CONNECTIONS_CACHE[enrich] = (local_cache.now(), list(connections))
     logger.info("读取 Composio 已连接列表：%d 条（enrich=%s）", len(connections), enrich)
     return connections
 
@@ -433,6 +500,7 @@ def set_connection_enabled(db: Session, connected_account_id: str, enabled: bool
     mirror_source_enabled(db, connected_account_id, enabled)
     if enabled:
         reset_source_health(db, connected_account_id)  # 启用 = 用户要求立即再试
+    invalidate_connections_cache()
     logger.info("Composio 连接 %s 采集开关 → %s", connected_account_id, enabled)
     return True
 
@@ -453,5 +521,6 @@ def disconnect(db: Session, connected_account_id: str) -> bool:
     if row is not None:
         db.delete(row)
         db.commit()
+    invalidate_connections_cache()
     logger.info("断开 Composio 连接 %s", connected_account_id)
     return True

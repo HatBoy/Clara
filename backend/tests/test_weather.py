@@ -184,3 +184,83 @@ def test_partial_wind_forecast_does_not_drop_other_days(monkeypatch):
     _install_fetch(monkeypatch, geo=_GEO, forecast=forecast)
     first, second = weather.forecast_for_city('测试城')
     assert first['wind_kmh'] == 62 and 'wind_kmh' not in second
+
+
+def test_geo_cache_survives_restart_for_30_days(fresh_db, monkeypatch):
+    from services import local_cache
+
+    base = datetime(2026, 12, 22, 9, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    calls = _install_fetch(monkeypatch, geo=_GEO, forecast=_FORECAST)
+    assert weather.probe_city("杭州") == {"name": "", "admin1": ""}
+    assert calls["geo"] == 1
+
+    # 模拟重启：清空进程内内存缓存；29 天后坐标仍命中本地缓存，仅重拉预报
+    weather._reset_cache_for_tests()
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=29))
+    rows = weather.forecast_for_city("杭州")
+    assert rows is not None and rows[0]["text"] == "晴"
+    assert calls["geo"] == 1 and calls["forecast"] == 1
+
+    # 超过 30 天：清空内存后坐标过期，需重新 geocoding
+    weather._reset_cache_for_tests()
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=30, seconds=1))
+    weather.forecast_for_city("杭州")
+    assert calls["geo"] == 2 and calls["forecast"] == 2
+
+
+def test_forecast_cache_survives_restart_fresh_swr_and_expired(fresh_db, monkeypatch):
+    import time as _time
+    from services import local_cache
+
+    base = datetime(2026, 12, 22, 9, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    calls = _install_fetch(monkeypatch, geo=_GEO, forecast=_FORECAST)
+    first = weather.forecast_for_city("杭州")
+    assert first is not None and calls["geo"] == 1 and calls["forecast"] == 1
+
+    # 1) 6 小时内模拟重启：直接命中本地缓存，零外呼
+    weather._reset_cache_for_tests()
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(hours=5, minutes=59))
+    restarted = weather.forecast_for_city("杭州")
+    assert restarted == first
+    assert calls["geo"] == 1 and calls["forecast"] == 1
+
+    # 2) 6~24 小时内模拟重启：先返回旧预报，同时后台刷新回写内存与本地缓存
+    updated_forecast = {
+        "daily": {
+            "time": ["2026-12-22"],
+            "weather_code": [3],
+            "temperature_2m_max": [12.0],
+            "temperature_2m_min": [6.0],
+            "precipitation_probability_max": [20],
+        }
+    }
+    calls2 = _install_fetch(monkeypatch, geo=_GEO, forecast=updated_forecast)
+    weather._reset_cache_for_tests()
+    swr_time = base + timedelta(hours=8)
+    monkeypatch.setattr(local_cache, "now", lambda: swr_time)
+    stale_ret = weather.forecast_for_city("杭州")
+    assert stale_ret == first  # 立即返回旧值
+
+    for _ in range(200):
+        if calls2["forecast"] >= 1 and weather._forecast_cache.get("杭州", (None, []))[1] != first:
+            break
+        _time.sleep(0.02)
+    assert calls2["geo"] == 0  # 坐标仍命中本地缓存
+    assert calls2["forecast"] == 1
+
+    # 再模拟重启：本地缓存也已被后台刷新回写为新值
+    weather._reset_cache_for_tests()
+    monkeypatch.setattr(local_cache, "now", lambda: swr_time + timedelta(minutes=10))
+    refreshed = weather.forecast_for_city("杭州")
+    assert refreshed == [{"date": "2026-12-22", "text": "阴", "tmax": 12.0, "tmin": 6.0, "precip": 20}]
+    assert calls2["forecast"] == 1
+
+    # 3) 超过 24 小时硬过期：清空内存后同步重拉
+    calls3 = _install_fetch(monkeypatch, geo=_GEO, forecast=_FORECAST)
+    weather._reset_cache_for_tests()
+    monkeypatch.setattr(local_cache, "now", lambda: swr_time + timedelta(hours=25))
+    expired_ret = weather.forecast_for_city("杭州")
+    assert expired_ret == first
+    assert calls3["forecast"] == 1

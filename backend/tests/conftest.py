@@ -63,7 +63,16 @@ def fresh_db(monkeypatch):
     database.SessionLocal 替换为内存库会话（chat 轮次任务自开 SessionLocal 落库，
     不再经 Depends(get_db)——不替换会写进真实 dev 库）+ 复位轮次锁（TestClient
     每测试新事件循环，旧锁跨循环绑定会炸）。"""
-    from services import chat_channels, chat_turn, llm as llm_svc, mcp_session, sync_engine, undo
+    from services import (
+        chat_channels,
+        chat_turn,
+        integrations,
+        llm as llm_svc,
+        mcp_session,
+        sync_engine,
+        undo,
+        weather,
+    )
 
     import database
 
@@ -73,6 +82,8 @@ def fresh_db(monkeypatch):
     llm_svc._init_cache = None  # init_llm 微缓存（2026-10-26 提速批 3）防跨用例吃到上例激活模型
     sync_engine._reset_for_tests()  # 脏表/唤醒信号/锁复位（2026-11-14 同步备份）
     undo.reset_for_tests()  # 撤销栈（2026-11-17 批 1）：跨用例隔离
+    weather._reset_cache_for_tests()  # 天气 L1 内存缓存隔离
+    integrations._reset_cache_for_tests()  # Composio 元数据/连接列表内存缓存隔离
     from agents.strategist import context_fetcher
 
     context_fetcher._reset_for_tests()  # 回源探测 TTL 缓存（2026-11-17 二轮批 1）

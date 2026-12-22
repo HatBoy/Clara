@@ -156,6 +156,7 @@ def _install_fake(monkeypatch) -> _Parts:
     # 元数据进程内缓存换空 dict：隔离跨用例残留（某用例 enrich 过的 slug 不能
     # 让下一个用例的 fail_slugs 注入被缓存短路）
     monkeypatch.setattr(itg, "_TOOLKIT_META_CACHE", {})
+    monkeypatch.setattr(itg, "_CONNECTIONS_CACHE", {})
     return parts
 
 
@@ -659,3 +660,101 @@ def test_list_connections_without_key_returns_empty(client: TestClient):
     409 每次打开数据接入页必刷一行错误日志（前端虽静默归空）。"""
     assert client.get("/api/integrations/connections").status_code == 200
     assert client.get("/api/integrations/connections").json() == []
+
+
+def test_toolkit_meta_local_cache_survives_restart_for_7_days(monkeypatch, client: TestClient):
+    from datetime import timedelta
+    from services import local_cache
+
+    base = datetime(2026, 12, 22, 10, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    parts = _install_fake(monkeypatch)
+    _save_key(client)
+    parts.connected_accounts.items = [_ca_item("ca_1", slug="notion")]
+    parts.toolkits.detail_by_slug = {"notion": _tk_detail("Notion")}
+
+    assert client.get("/api/integrations/connections").json()[0]["name"] == "Notion"
+    assert parts.toolkits.detail_slugs == ["notion"]
+
+    # 模拟重启：清空进程内元数据与连接列表缓存；6 天后仍命中本地缓存，零元数据外呼
+    itg._TOOLKIT_META_CACHE.clear()
+    itg._CONNECTIONS_CACHE.clear()
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=6))
+    body = client.get("/api/integrations/connections").json()
+    assert body[0]["name"] == "Notion"
+    assert body[0]["description"] == "Notion description"
+    assert parts.toolkits.detail_slugs == ["notion"]
+
+    # 超过 7 天过期：清空内存后重新拉取元数据
+    itg._TOOLKIT_META_CACHE.clear()
+    itg._CONNECTIONS_CACHE.clear()
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(days=7, seconds=1))
+    assert client.get("/api/integrations/connections").json()[0]["name"] == "Notion"
+    assert parts.toolkits.detail_slugs == ["notion", "notion"]
+
+
+def test_connections_list_memory_cache_60s_and_not_persisted(monkeypatch, client: TestClient):
+    from datetime import timedelta
+    from sqlalchemy import select
+    from models import LocalCacheEntry
+    from services import local_cache
+
+    base = datetime(2026, 12, 22, 10, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    parts = _install_fake(monkeypatch)
+    _save_key(client)
+    parts.connected_accounts.items = [_ca_item("ca_1", slug="notion")]
+    parts.toolkits.detail_by_slug = {"notion": _tk_detail("Notion")}
+
+    assert len(client.get("/api/integrations/connections").json()) == 1
+    assert len(parts.connected_accounts.list_calls) == 1
+
+    # 59 秒内复用内存缓存，不重新拉取云端连接列表
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(seconds=59))
+    assert len(client.get("/api/integrations/connections").json()) == 1
+    assert len(parts.connected_accounts.list_calls) == 1
+
+    # 连接列表不得落盘进 local_cache
+    with TestingSessionLocal() as db:
+        keys = db.scalars(select(LocalCacheEntry.key)).all()
+    assert all("connections" not in k for k in keys)
+
+    # 满 60 秒后过期重拉
+    monkeypatch.setattr(local_cache, "now", lambda: base + timedelta(seconds=60))
+    assert len(client.get("/api/integrations/connections").json()) == 1
+    assert len(parts.connected_accounts.list_calls) == 2
+
+
+def test_connections_list_cache_invalidated_on_mutations(monkeypatch, client: TestClient):
+    from services import local_cache
+
+    base = datetime(2026, 12, 22, 10, 0, 0)
+    monkeypatch.setattr(local_cache, "now", lambda: base)
+    parts = _install_fake(monkeypatch)
+    _save_key(client)
+    parts.connected_accounts.items = [_ca_item("ca_1", slug="notion")]
+    parts.connected_accounts.by_id["ca_1"] = _ca_item("ca_1", slug="notion")
+    parts.toolkits.detail_by_slug = {"notion": _tk_detail("Notion")}
+
+    # 预热连接列表缓存
+    assert client.get("/api/integrations/connections").json()[0]["enabled"] is True
+    assert len(parts.connected_accounts.list_calls) == 1
+
+    # 1) 发起连接 → 失效（start_connect 内部会调一次 list 查重，之后再 GET 须重新调一次 list）
+    assert client.post("/api/integrations/connect", json={"toolkit_slug": "github"}).status_code == 201
+    before = len(parts.connected_accounts.list_calls)
+    client.get("/api/integrations/connections")
+    assert len(parts.connected_accounts.list_calls) == before + 1
+
+    # 2) 切换启用状态 → 失效并立刻反映最新状态
+    assert client.put("/api/integrations/connections/ca_1/enabled", json={"enabled": False}).status_code == 204
+    before = len(parts.connected_accounts.list_calls)
+    body = client.get("/api/integrations/connections").json()
+    assert len(parts.connected_accounts.list_calls) == before + 1
+    assert body[0]["enabled"] is False
+
+    # 3) 断开连接 → 失效
+    assert client.delete("/api/integrations/connections/ca_1").status_code == 204
+    before = len(parts.connected_accounts.list_calls)
+    client.get("/api/integrations/connections")
+    assert len(parts.connected_accounts.list_calls) == before + 1

@@ -13,10 +13,15 @@ import logging
 
 import httpx
 
+import database
+from services import local_cache
+
 logger = logging.getLogger(__name__)
 
 RELEASES_API = "https://api.github.com/repos/HatBoy/Clara/releases/latest"
 _TIMEOUT_S = 8.0
+_CACHE_KEY = "about:latest_release"
+_CACHE_TTL_SECONDS = 30 * 60
 
 
 def _fetch_release() -> tuple[int, dict]:
@@ -26,9 +31,31 @@ def _fetch_release() -> tuple[int, dict]:
         return r.status_code, r.json()
 
 
+def _read_cache() -> dict | None:
+    try:
+        with database.SessionLocal() as db:
+            hit = local_cache.get_cached(db, _CACHE_KEY)
+            if hit is not None and isinstance(hit[0], dict):
+                return hit[0]
+    except Exception as exc:
+        logger.warning("更新检查本地缓存读取失败：%s", exc)
+    return None
+
+
+def _write_cache(result: dict) -> None:
+    try:
+        with database.SessionLocal() as db:
+            local_cache.set_cached(db, _CACHE_KEY, result, ttl_seconds=_CACHE_TTL_SECONDS)
+    except Exception as exc:
+        logger.warning("更新检查本地缓存写入失败：%s", exc)
+
+
 def latest_release() -> dict:
-    """探测最新 Release：成功 {available, tag, html_url}；任何失败
-    {available: False, reason: 中文文案}。永不抛出。"""
+    """探测最新 Release：成功 {available, tag, html_url} 并写入 30 分钟本地缓存；
+    任何失败 {available: False, reason: 中文文案} 且不写入缓存。永不抛出。"""
+    cached = _read_cache()
+    if cached is not None:
+        return cached
     try:
         status, body = _fetch_release()
     except (httpx.HTTPError, ValueError):
@@ -42,4 +69,6 @@ def latest_release() -> dict:
     tag = body.get("tag_name") or ""
     if not tag:
         return {"available": False, "reason": "响应缺少版本号"}
-    return {"available": True, "tag": tag, "html_url": body.get("html_url") or ""}
+    result = {"available": True, "tag": tag, "html_url": body.get("html_url") or ""}
+    _write_cache(result)
+    return result

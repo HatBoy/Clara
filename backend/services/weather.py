@@ -8,8 +8,9 @@
 设计约束：
 - 永不抛出：城市未配置/未命中/网络失败/解析失败一律返回 None + warning 日志——
   天气是增强信号不是排期依赖，绝不能阻塞排期链
-- 进程内双缓存：坐标（城市名 → lat/lon，地名坐标极稳定，进程内永久）与预报
-  （TTL 6h——多轮对话/晨间批量重复请求不重复外呼；免费档 10k 次/天余量巨大）
+- 双层缓存：进程内字典作一级热缓存 + SQLite `local_cache` 作二级持久化缓存
+  （坐标 TTL 30 天；预报硬过期 24 小时，保留 6 小时新鲜期 / 6–24 小时 SWR
+  陈旧可用后台刷新语义——桌面端重启后首轮排期/问答零外呼命中）
 - 同步 httpx：消费节点均为同步函数（FastAPI 线程池跑），不引 async 依赖
 """
 
@@ -19,7 +20,15 @@ from datetime import datetime, timedelta
 
 import httpx
 
+import database
+from services import local_cache
+
 logger = logging.getLogger(__name__)
+
+# 坐标本地缓存 TTL：30 天（地名坐标极稳定）
+_GEO_TTL_SECONDS = 30 * 24 * 3600
+_GEO_CACHE_PREFIX = "weather:geo:"
+_FORECAST_CACHE_PREFIX = "weather:forecast:"
 
 # 预报缓存 TTL：6 小时（天气日内变化少，同会话重复排期不重复外呼）
 _TTL = timedelta(hours=6)
@@ -55,6 +64,39 @@ _WMO_TEXT = {
 }
 
 
+def _geo_cache_key(city_key: str) -> str:
+    return f"{_GEO_CACHE_PREFIX}{city_key}"
+
+
+def _forecast_cache_key(city_key: str) -> str:
+    return f"{_FORECAST_CACHE_PREFIX}{city_key}"
+
+
+def _cache_get(cache_key: str):
+    """读取二级本地缓存；DB 异常静默降级 None（永不抛出）。"""
+    try:
+        with database.SessionLocal() as db:
+            return local_cache.get_cached(db, cache_key)
+    except Exception as exc:
+        logger.warning("天气本地缓存读取失败（%s）：%s", cache_key, exc)
+        return None
+
+
+def _cache_set(cache_key: str, payload, ttl_seconds: float) -> datetime:
+    """写入二级本地缓存并返回更新时间；DB 异常静默降级当前时刻（永不抛出）。"""
+    try:
+        with database.SessionLocal() as db:
+            return local_cache.set_cached(db, cache_key, payload, ttl_seconds=ttl_seconds)
+    except Exception as exc:
+        logger.warning("天气本地缓存写入失败（%s）：%s", cache_key, exc)
+        return local_cache.now()
+
+
+def _save_geo(city_key: str, coord: tuple[float, float]) -> None:
+    _geo_cache[city_key] = coord
+    _cache_set(_geo_cache_key(city_key), {"lat": coord[0], "lon": coord[1]}, _GEO_TTL_SECONDS)
+
+
 def _fetch_json(url: str, params: dict) -> dict:
     """单层 GET → JSON（trust_env=False 铁律：本机代理会拦掉对外 API 请求）。"""
     with httpx.Client(timeout=_TIMEOUT_S, trust_env=False) as client:
@@ -68,6 +110,13 @@ def _geocode(city: str) -> tuple[float, float] | None:
     key = city.strip().lower()
     if key in _geo_cache:
         return _geo_cache[key]
+    cached = _cache_get(_geo_cache_key(key))
+    if cached is not None:
+        payload, _ = cached
+        if isinstance(payload, dict) and "lat" in payload and "lon" in payload:
+            coord = (float(payload["lat"]), float(payload["lon"]))
+            _geo_cache[key] = coord
+            return coord
     try:
         data = _fetch_json(
             "https://geocoding-api.open-meteo.com/v1/search",
@@ -78,7 +127,7 @@ def _geocode(city: str) -> tuple[float, float] | None:
             logger.warning("天气城市「%s」未在 geocoding 命中，天气对照停用", city)
             return None
         coord = (float(results[0]["latitude"]), float(results[0]["longitude"]))
-        _geo_cache[key] = coord
+        _save_geo(key, coord)
         return coord
     except Exception as exc:  # 永不抛出：网络/解析失败 = 天气不可用（下次调用再试）
         logger.warning("天气城市「%s」geocoding 失败：%s", city, exc)
@@ -99,7 +148,7 @@ def probe_city(city: str) -> dict | None:
         if not results:
             return None
         r = results[0]
-        _geo_cache[city.strip().lower()] = (float(r["latitude"]), float(r["longitude"]))
+        _save_geo(city.strip().lower(), (float(r["latitude"]), float(r["longitude"])))
         return {"name": str(r.get("name") or ""), "admin1": str(r.get("admin1") or "")}
     except Exception:
         logger.warning("天气城市探测失败：%s", city, exc_info=True)
@@ -122,7 +171,15 @@ def forecast_for_city(city: str | None) -> list[dict] | None:
         return None
     key = city.strip().lower()
     hit = _forecast_cache.get(key)
-    age = datetime.now() - hit[0] if hit else None
+    if hit is None:
+        cached = _cache_get(_forecast_cache_key(key))
+        if cached is not None:
+            payload, updated_at = cached
+            if isinstance(payload, list) and payload:
+                hit = (updated_at, payload)
+                _forecast_cache[key] = hit
+    now = local_cache.now()
+    age = now - hit[0] if hit else None
     if hit is not None and age < _TTL:
         return hit[1]
     with _refresh_lock:
@@ -136,7 +193,7 @@ def forecast_for_city(city: str | None) -> list[dict] | None:
     # 首拉最多占用交互预算；任务继续为下一轮预热，不把过旧天气当成今天预报。
     if ready.wait(_INTERACTIVE_WAIT_S):
         updated = _forecast_cache.get(key)
-        if updated is not None and datetime.now() - updated[0] < _TTL:
+        if updated is not None and local_cache.now() - updated[0] < _TTL:
             return updated[1]
     return None
 
@@ -189,7 +246,8 @@ def _fetch_forecast(city: str, key: str) -> list[dict] | None:
         if not rows:
             logger.warning("天气预报响应无有效日行（city=%s），本轮天气对照跳过", city)
             return None
-        _forecast_cache[key] = (datetime.now(), rows)
+        ts = _cache_set(_forecast_cache_key(key), rows, _STALE_LIMIT.total_seconds())
+        _forecast_cache[key] = (ts, rows)
         return rows
     except Exception as exc:  # 永不抛出（同 _geocode 口径）
         logger.warning("天气预报获取失败（city=%s）：%s", city, exc)
