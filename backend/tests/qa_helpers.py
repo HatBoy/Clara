@@ -63,7 +63,7 @@ class MultiKeyLLMCapture:
         self._fail_seen: dict[str, int] = {}
 
     # ——替身协议（对齐 services.llm.call_llm 签名：json_mode/max_tokens/on_chunk）——
-    def __call__(self, messages, *, json_mode=False, max_tokens=None, on_chunk=None):
+    def __call__(self, messages, *, json_mode=False, max_tokens=None, on_chunk=None, retry=True):
         system = messages[0]["content"]
         user = messages[-1]["content"]
         self.calls.append((system, user, json_mode, max_tokens))

@@ -838,6 +838,7 @@ def build_split_plan(
     previous_mode: str | None = None,
     allow_rule_fallback: bool = True,
     allow_skip: bool = False,
+    retry: bool = True,
 ) -> tuple[dict, str]:
     """生成拆解草案载荷与助手摘要（不写 Proposal / Message，供直接端点与对话流共用）。"""
     task = tasks_svc.get_task(db, task_id)
@@ -927,6 +928,7 @@ def build_split_plan(
                 ],
                 json_mode=True,
                 max_tokens=1000,
+                retry=retry,
             )
         except NoActiveModelError:
             if not allow_rule_fallback:
@@ -1090,6 +1092,7 @@ def create_split_proposal(
         mode=mode,
         instruction=instruction,
         allow_rule_fallback=allow_rule_fallback,
+        retry=False,
     )
     _supersede_pending_splits(db, payload["source_task_id"])
     proposal = ai_data.create_proposal(db, kind="split", payload=payload)

@@ -29,7 +29,7 @@ def _activate_model() -> None:
 
 def _fake_llm(captured: list, payload: dict):
     """call_llm 替身：识别 MINUTES_PROMPT 返回预设输出，其余返回空 JSON。"""
-    def fake(messages, *, json_mode=False, max_tokens=None):
+    def fake(messages, *, json_mode=False, max_tokens=None, retry=True):
         if MINUTES_PROMPT in messages[0]["content"]:
             captured.append(messages[1]["content"])
             return json.dumps(payload, ensure_ascii=False)
@@ -224,7 +224,7 @@ def test_minutes_extractor_node_produces_meta_and_dedup(monkeypatch):
 
     captured: list[str] = []
 
-    def fake(messages, *, json_mode=False, max_tokens=None):
+    def fake(messages, *, json_mode=False, max_tokens=None, retry=True):
         if MINUTES_PROMPT in messages[0]["content"]:
             captured.append(messages[1]["content"])
             return json.dumps({
@@ -255,7 +255,7 @@ def test_chat_minutes_turn_builds_minutes_card(client, monkeypatch):
 
     _activate_model()
 
-    def fake(messages, *, json_mode=False, max_tokens=None):
+    def fake(messages, *, json_mode=False, max_tokens=None, retry=True):
         if MINUTES_PROMPT in messages[0]["content"]:
             return json.dumps({
                 "headline": "排期对齐",
@@ -390,7 +390,7 @@ def test_prep_payload_carries_minutes_leftover(client, monkeypatch):
 
     captured: list[str] = []
 
-    def fake(messages, *, json_mode=False, max_tokens=None):
+    def fake(messages, *, json_mode=False, max_tokens=None, retry=True):
         if PREP_PROMPT in messages[0]["content"]:
             captured.append(messages[1]["content"])
             return _json.dumps({"meetings": [], "reply": "已备"}, ensure_ascii=False)
@@ -434,3 +434,20 @@ def test_invite_same_text_replay_returns_same_card_and_message(client, monkeypat
     with TestingSessionLocal() as db:
         assert len(ai_data.list_messages(db)) == 1
         assert ai_data.get_proposal(db,body['invite_id']).outcome == 'accepted'
+
+
+def test_minutes_endpoint_requests_single_llm_attempt(client, monkeypatch):
+    """会后纪要同步端点（前端 130s 截止）：单次 LLM 尝试（retry=False），避免客户端
+    放弃后服务端继续重试烧 token。"""
+    _activate_model()
+    seen: dict = {}
+
+    def _capture(messages, **kw):
+        seen.update(kw)
+        return '{"headline": "评审通过", "items": [], "reply": "无行动项"}'
+
+    monkeypatch.setattr(llm_svc, "call_llm", _capture)
+    resp = client.post("/api/ai/meeting-minutes",
+                       json={"text": "团队对齐了本周进度，没有新增行动项。"})
+    assert resp.status_code == 201
+    assert seen.get("retry") is False

@@ -870,6 +870,12 @@ _ADVICE_BLOCK_RE = re.compile(r"```json\s*(\{.*?\})\s*```", re.S)
 # 单次留档的条数上限（指令要求建议 2-3 条 / 事实 0-3 条，5 是离谱值兜底）
 _ADVICE_MAX_ITEMS = 5
 _FACT_MAX_ITEMS = 3
+# 统计 LLM 输出预算（2026-12-22）：均落在 llm._THINKING_MIN_MAX_TOKENS（2048）
+# 闸门内，压掉 GLM/DeepSeek/Qwen 等默认思考族的无界推理（此前 max_tokens=None
+# 导致 250-450 字「本期小结」狂思考 6700+ token、耗时 115s+ 撞 120s/130s 超时墙）。
+# 1500/2000 对 250-600 字正文 + 尾部小 JSON 块留足 2 倍以上余量。
+_INSIGHT_MAX_TOKENS = 1500
+_REPORT_MAX_TOKENS = 2000
 
 
 def _parse_structured_tail(content: str) -> tuple[str, dict]:
@@ -1261,7 +1267,7 @@ def _generate_report_locked(
         content = call_llm([{"role": "user", "content": instruction.format(
             label=label, profile=profile, review=review,
             data=json.dumps(llm_data, ensure_ascii=False, default=str),
-        )}], retry=retry)
+        )}], max_tokens=_REPORT_MAX_TOKENS, retry=retry)
         content, structured = _parse_structured_tail(content)
     except Exception as e:  # NoActiveModelError / ContextOverflowError / 网络层
         logger.warning("AI 报告生成失败，回落纯数据模板：%s", e)
@@ -1371,7 +1377,7 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
             habits=habits_text or "暂无习惯数据",
             extra_intro=extra_intro,
             extra=extra,
-        )}], retry=False)
+        )}], max_tokens=_INSIGHT_MAX_TOKENS, retry=False)
         # 结构化尾部（fact_candidates）剥离后缓存正文；事实沉淀失败不连坐
         insight, structured = _parse_structured_tail(raw)
         _persist_fact_candidates(db, structured.get("fact_candidates") or [])

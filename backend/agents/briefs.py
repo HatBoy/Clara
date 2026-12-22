@@ -301,6 +301,7 @@ def build_minutes_brief(
     *,
     core_rules: list[str] | None = None,
     existing_titles: list[str] | None = None,
+    retry: bool = True,
 ) -> tuple[str, list[dict], str]:
     """会后行动项提炼核心（浮层 / 聊天入口共用）：单次 LLM 提取行动项。"""
     from agents.prompts import MINUTES_PROMPT
@@ -326,6 +327,7 @@ def build_minutes_brief(
         ],
         json_mode=True,
         max_tokens=_MINUTES_MAX_TOKENS,
+        retry=retry,
     )
     return _parse_minutes_out(out)
 
@@ -360,6 +362,7 @@ def run_meeting_minutes(db: Session, task_id: str | None, text: str) -> dict:
         inj.all,
         core_rules=inj.core,
         existing_titles=existing,
+        retry=False,
     )
     return {
         "headline": headline,
@@ -400,6 +403,7 @@ def build_hardtask_brief(
     today_iso: str,
     *,
     core_rules: list[str] | None = None,
+    retry: bool = True,
 ) -> dict | None:
     """高难协助 / 滞留破冰单任务拆步核心（单次 LLM → 内容 dict 或 None）。"""
     from agents.prompts import HARDTASK_PROMPT
@@ -421,6 +425,7 @@ def build_hardtask_brief(
         ],
         json_mode=True,
         max_tokens=_HARDTASK_MAX_TOKENS,
+        retry=retry,
     )
     return _parse_hardtask_out(out)
 

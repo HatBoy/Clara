@@ -279,7 +279,7 @@ def icebreak_stalled_task(db: Session, task_id: str) -> Task:
                 "reschedule_count": src.reschedule_count or 0,
             }
             parsed = agents_briefs.build_hardtask_brief(
-                payload, inj.all, now.date().isoformat(), core_rules=inj.core
+                payload, inj.all, now.date().isoformat(), core_rules=inj.core, retry=False
             )
             if parsed and isinstance(parsed.get("steps"), list):
                 llm_steps = [

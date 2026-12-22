@@ -229,10 +229,10 @@ def test_compact_force_below_threshold(monkeypatch):
     with TestingSessionLocal() as db:
         assert graph.compact_chat_history(db) == 0
 
-    calls: list = []
+    calls: list[dict] = []
 
     def fake_call_llm(messages, **kwargs):
-        calls.append(messages)
+        calls.append({"messages": messages, **kwargs})
         return "强制摘要"
 
     monkeypatch.setattr("services.llm.call_llm", fake_call_llm)
@@ -241,6 +241,7 @@ def test_compact_force_below_threshold(monkeypatch):
         state = ai_data.get_chat_state(db)
         assert state.summary == "强制摘要" and state.summarized_count == 2
     assert len(calls) == 1
+    assert calls[0].get("retry") is False
 
 
 def test_compact_chunking_multi_llm(monkeypatch):

@@ -963,4 +963,32 @@ def test_split_replaced_task_excluded_from_nightly_reflection_and_calibrations(c
         assert rep.skipped is True
 
 
+def test_split_endpoint_requests_single_llm_attempt(client, monkeypatch):
+    """任务拆解同步端点（前端 130s 截止）：向 call_llm 要单次尝试（retry=False），
+    避免慢模型超时时服务端 3×120s 重试比客户端活得久。"""
+    from services import llm as llm_svc
+
+    _activate_model()
+    seen: dict = {}
+
+    def _capture(messages, **kw):
+        seen.update(kw)
+        return json.dumps({
+            "headline": "两步推进",
+            "items": [
+                {"title": "第一步", "duration": 45, "priority": 1},
+                {"title": "第二步", "duration": 45, "priority": 1},
+            ],
+            "advice": "",
+        }, ensure_ascii=False)
+
+    monkeypatch.setattr(llm_svc, "call_llm", _capture)
+    with TestingSessionLocal() as db:
+        src = tasks.create_task(db, TaskCreate(title="大型方案文档", duration_mins=120, priority=1))
+        tid = src.id
+    res = client.post(f"/api/tasks/{tid}/split", json={})
+    assert res.status_code == 201
+    assert seen.get("retry") is False
+
+
 

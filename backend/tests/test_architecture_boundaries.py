@@ -219,3 +219,50 @@ def test_checker_ignores_orm_session_annotation(tmp_path):
 def test_backend_spawn_detector():
     assert _spawns_backend('spawn(python, ["-m", "uvicorn", "main:app"])')
     assert not _spawns_backend('spawnSync("taskkill", ["/PID", "1"])')
+
+
+_LLM_ENTRYPOINTS = {"call_llm", "call_llm_stream", "call_llm_aux", "call_llm_json"}
+
+
+def _check_llm_max_tokens(path: Path) -> list[str]:
+    """扫描 LLM 调用点是否遗漏显式 max_tokens（或传 None）。"""
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    bad: list[str] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn = (
+            node.func.attr if isinstance(node.func, ast.Attribute)
+            else node.func.id if isinstance(node.func, ast.Name)
+            else ""
+        )
+        if fn not in _LLM_ENTRYPOINTS:
+            continue
+        kw = next((k for k in node.keywords if k.arg == "max_tokens"), None)
+        if kw is None or (isinstance(kw.value, ast.Constant) and kw.value.value is None):
+            bad.append(f"L{node.lineno}: {fn}() 未显式指定非空 max_tokens")
+    return bad
+
+
+def test_llm_calls_specify_max_tokens():
+    """生产代码所有 LLM 调用必须显式传 max_tokens：省略会导致默认思考族
+    （GLM/DeepSeek/Qwen 等）无界推理撞 120s/130s 超时墙（2026-12-22 统计小结事故）。"""
+    failures: list[str] = []
+    for path in _python_files("."):
+        rel = path.relative_to(BACKEND)
+        if "tests" in rel.parts or rel.as_posix() in {"services/llm.py", "build_backend.py"}:
+            continue
+        failures.extend(f"{rel.as_posix()}: {b}" for b in _check_llm_max_tokens(path))
+    assert not failures, "LLM 调用缺少显式 max_tokens：\n" + "\n".join(failures)
+
+
+def test_checker_catches_missing_llm_max_tokens(tmp_path):
+    p = _write(
+        tmp_path,
+        "call_llm(msgs)\n"
+        "call_llm_stream(msgs, on_chunk=fn, max_tokens=None)\n"
+        "call_llm(msgs, max_tokens=1500)\n",
+    )
+    bad = _check_llm_max_tokens(p)
+    assert len(bad) == 2
+    assert any("L1:" in b for b in bad) and any("L2:" in b for b in bad)

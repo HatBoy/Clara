@@ -255,18 +255,21 @@ def test_icebreak_hybrid_uses_llm_steps_when_active_and_falls_back(fresh_db, cli
         ))
         db.commit()
 
-    monkeypatch.setattr(llm_svc, "check_ai", lambda db, settings=None: None)
-    monkeypatch.setattr(
-        agents_briefs,
-        "build_hardtask_brief",
-        lambda *a, **k: {
+    seen_kw: dict = {}
+
+    def _fake_brief(*a, **k):
+        seen_kw.update(k)
+        return {
             "headline": "先列出三页提纲",
             "steps": ["列三页提纲骨架", "补齐核心指标数据", "撰写执行里程碑"],
             "advice": "先写提纲最容易启动",
-        },
-    )
+        }
+
+    monkeypatch.setattr(llm_svc, "check_ai", lambda db, settings=None: None)
+    monkeypatch.setattr(agents_briefs, "build_hardtask_brief", _fake_brief)
     r = client.post("/api/strategy/tasks/t-hard-llm/icebreak")
     assert r.status_code == 200
+    assert seen_kw.get("retry") is False
     ice = r.json()
     assert ice["duration_mins"] == 15
     assert "列三页提纲骨架" in ice["title"]

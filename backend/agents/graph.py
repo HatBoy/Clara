@@ -776,8 +776,10 @@ def compact_chat_history(db: Session, *, force: bool = False) -> int:
                     [{"role": "system", "content": CHAT_SUMMARY_PROMPT},
                      {"role": "user", "content": json.dumps(
                          {"prev_summary": prev, "messages": chunk}, ensure_ascii=False)}],
-                    # 900 容纳 ≤500 字摘要扩容（2026-10-26，中文≈1.5 token/字余量）
-                    max_tokens=900)
+                    # 900 容纳 ≤500 字摘要扩容（2026-10-26，中文≈1.5 token/字余量）；
+                    # 手动 /compact（force=True，前端 130s 截止）单次尝试不重试
+                    max_tokens=900,
+                    retry=not force)
             except Exception as exc:  # 超窗/超时/断连等一切调用失败：块级中断
                 raise CompactPartialError(merged) from exc
             summary = (out or "").strip()

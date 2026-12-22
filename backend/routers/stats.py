@@ -24,6 +24,10 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/stats", tags=["stats"])
 
+# 统计问答输出预算（对齐日程助手 qa/smalltalk 的 2000，落在 llm._THINKING_MIN_MAX_TOKENS
+# 2048 闸门内，压掉默认思考族的首字长沉默与超时风险）
+_ASK_MAX_TOKENS = 2000
+
 
 class ReportCreate(BaseModel):
     """生成入参：week = 本周报（周一起 7 天）、month = 本月报（1 号起当月）。"""
@@ -191,7 +195,10 @@ async def ask_stats(body: StatsAskIn, db: Session = Depends(get_db)):
         # 投递，收尾信封 StreamDone/StreamFailure 由 kit 统一投尾——消费循环只按
         # 信封分拣；线程不可中断自然跑完，任务由强引用池托管无需 cancel 句柄
         queue = sse_kit.stream_worker(lambda deliver: call_llm_stream(
-            messages, on_chunk=lambda t: deliver({"type": "delta", "text": t})))
+            messages,
+            on_chunk=lambda t: deliver({"type": "delta", "text": t}),
+            max_tokens=_ASK_MAX_TOKENS,
+        ))
         while True:
             item = await queue.get()
             if isinstance(item, sse_kit.StreamDone):

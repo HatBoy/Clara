@@ -195,8 +195,10 @@ def test_generate_report_with_llm_and_fallback(client: TestClient, seeded_db, mo
 
 def test_generate_report_requests_single_llm_attempt(client: TestClient, seeded_db, monkeypatch):
     """报告生成与洞察同属页面级同步调用（前端 130s 截止）：向 call_llm 要单次
-    尝试（retry=False），服务端最坏 120s 内回落模板返回而非客户端先超时
-    （2026-12-21 BUG-1；单次语义本体在 test_llm 验证）。"""
+    尝试（retry=False），且传明确 max_tokens（<_THINKING_MIN_MAX_TOKENS）压掉
+    默认思考模型的无界推理耗时（2026-12-21 BUG-1 / 2026-12-22 思考超时根因）。"""
+    from services.llm import _THINKING_MIN_MAX_TOKENS
+
     seen: dict = {}
 
     def fake_llm(messages, **kw):
@@ -207,6 +209,8 @@ def test_generate_report_requests_single_llm_attempt(client: TestClient, seeded_
     res = client.post("/api/stats/reports", json={"period": "week"})
     assert res.status_code == 200
     assert seen.get("retry") is False
+    assert isinstance(seen.get("max_tokens"), int)
+    assert 0 < seen["max_tokens"] < _THINKING_MIN_MAX_TOKENS
 
 
 def test_weekly_auto_report_keeps_llm_retry(fresh_db, monkeypatch):
@@ -732,9 +736,10 @@ def test_insight_llm_cached_and_fallback(fresh_db, monkeypatch):
 
 def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
     """洞察是页面级同步调用（前端 130s 截止）：向 call_llm 要单次尝试（retry=False）
-    ——服务端最坏 120s 与前端对齐，客户端断开后不再重试烧 token；超时走既有
-    规则文案降级且不缓存（2026-12-21 BUG-1；单次语义本体在 test_llm 验证）。"""
+    且显式传 max_tokens（<_THINKING_MIN_MAX_TOKENS）压掉推理模型默认深度思考
+    （避免 250-450 字小结狂思考 6000+ token 撞 120s/130s 超时墙）。"""
     from conftest import TestingSessionLocal
+    from services.llm import _THINKING_MIN_MAX_TOKENS
 
     _seed_activity()  # 非零数据绕过零数据早退
     stats_svc._INSIGHT_CACHE.clear()
@@ -749,6 +754,8 @@ def test_insight_requests_single_llm_attempt(fresh_db, monkeypatch):
         stats_svc.generate_insight(db, days=7)
     stats_svc._INSIGHT_CACHE.clear()
     assert seen.get("retry") is False
+    assert isinstance(seen.get("max_tokens"), int)
+    assert 0 < seen["max_tokens"] < _THINKING_MIN_MAX_TOKENS
 
 
 # —— 统计问答独立通道（POST /api/stats/ask，SSE 流式） ————————————————————
@@ -808,12 +815,14 @@ def test_ask_streams_delta_reply_done(client: TestClient, fresh_db, monkeypatch)
 
 def test_ask_carries_history(client: TestClient, fresh_db, monkeypatch):
     from routers import stats as stats_router
+    from services.llm import _THINKING_MIN_MAX_TOKENS
 
     _activate_model()
     seen = {}
 
     def fake_stream(messages, *, on_chunk, **kw):
         seen["roles"] = [m["role"] for m in messages]
+        seen["max_tokens"] = kw.get("max_tokens")
         return "答"
 
     monkeypatch.setattr(stats_router, "call_llm_stream", fake_stream)
@@ -826,6 +835,9 @@ def test_ask_carries_history(client: TestClient, fresh_db, monkeypatch):
     })
     # system + 历史 2 轮 + 本次提问
     assert seen["roles"] == ["system", "user", "assistant", "user"]
+    # 统计问答对标日程助手 qa/smalltalk：传明确 max_tokens 压掉默认思考模型首字长沉默
+    assert isinstance(seen["max_tokens"], int)
+    assert 0 < seen["max_tokens"] < _THINKING_MIN_MAX_TOKENS
 
 
 def test_ask_disabled_without_model(client: TestClient, fresh_db):
