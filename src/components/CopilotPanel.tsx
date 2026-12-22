@@ -3,7 +3,7 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ArrowDown, Calendar, Check, ChevronDown, Copy, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
-import { ChatMarkdown } from "./chat/ChatMarkdown";
+import { ChatMarkdown, InlineMarkdown, stripMarkdown } from "./chat/ChatMarkdown";
 import {
   clearAiSession,
   compactAiSession,
@@ -410,7 +410,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             </div>
           )}
           {typeof payload.rationale === "string" && payload.rationale && (
-            <p className="copilot-proposal-note">{payload.rationale}</p>
+            <p className="copilot-proposal-note">
+              <InlineMarkdown content={payload.rationale} />
+            </p>
           )}
           {pending && sourceTaskId && onRecomputeSplit && (
             <div className="copilot-split-pills" role="group" aria-label="快捷重算拆解节奏">
@@ -652,13 +654,17 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
       {proposal.kind === "preflight" && (
         <div className="copilot-proposal-preflight">
           {typeof proposal.payload.headline === "string" && (
-            <p className="copilot-proposal-headline">{proposal.payload.headline}</p>
+            <p className="copilot-proposal-headline">
+              <InlineMarkdown content={proposal.payload.headline} />
+            </p>
           )}
           {Array.isArray(proposal.payload.checklist) && (
             <ul className="copilot-proposal-items">
               {(proposal.payload.checklist as string[]).map((line, i) => (
                 <li key={i} className="copilot-proposal-item">
-                  <span className="copilot-proposal-item-title">{line}</span>
+                  <span className="copilot-proposal-item-title">
+                    <InlineMarkdown content={line} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -675,11 +681,15 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
               <p className="copilot-proposal-headline">
                 {fmtPrepWhen(m.start)} · {m.title}
               </p>
-              <p className="copilot-proposal-note">{m.headline}</p>
+              <p className="copilot-proposal-note">
+                <InlineMarkdown content={m.headline} />
+              </p>
               <ul className="copilot-proposal-items">
                 {(Array.isArray(m.checklist) ? m.checklist : []).map((line, j) => (
                   <li key={j} className="copilot-proposal-item">
-                    <span className="copilot-proposal-item-title">{line}</span>
+                    <span className="copilot-proposal-item-title">
+                      <InlineMarkdown content={line} />
+                    </span>
                   </li>
                 ))}
               </ul>
@@ -693,7 +703,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
       {proposal.kind === "hardtask" && !editing && (
         <div className="copilot-proposal-preflight">
           {typeof proposal.payload.headline === "string" && (
-            <p className="copilot-proposal-headline">{proposal.payload.headline}</p>
+            <p className="copilot-proposal-headline">
+              <InlineMarkdown content={proposal.payload.headline} />
+            </p>
           )}
           {Array.isArray(proposal.payload.steps) && (
             <ul className="copilot-proposal-items">
@@ -705,7 +717,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             </ul>
           )}
           {typeof proposal.payload.advice === "string" && proposal.payload.advice && (
-            <p className="copilot-proposal-note">{proposal.payload.advice}</p>
+            <p className="copilot-proposal-note">
+              <InlineMarkdown content={proposal.payload.advice} />
+            </p>
           )}
           <p className="copilot-proposal-note">采纳后各步骤将加入收件箱</p>
         </div>
@@ -715,7 +729,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
       {proposal.kind === "brief" && (
         <div className="copilot-proposal-preflight">
           {typeof proposal.payload.headline === "string" && (
-            <p className="copilot-proposal-headline">{proposal.payload.headline}</p>
+            <p className="copilot-proposal-headline">
+              <InlineMarkdown content={proposal.payload.headline} />
+            </p>
           )}
           {typeof proposal.payload.body === "string" && (
             <ChatMarkdown content={proposal.payload.body} className="copilot-md" />
@@ -737,7 +753,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
               : "未关联会议"}
           </p>
           {typeof proposal.payload.headline === "string" && proposal.payload.headline && (
-            <p className="copilot-proposal-note">{proposal.payload.headline}</p>
+            <p className="copilot-proposal-note">
+              <InlineMarkdown content={proposal.payload.headline} />
+            </p>
           )}
           {minutesItems.length > 0 ? (
             <ul className="copilot-proposal-items">
@@ -1553,9 +1571,11 @@ function CopilotPanel({
                 (isPastDay && linked.outcome !== null));
             const isFolded = isFoldable && !expandedCards.has(m.key);
             const summaryHead =
-              (linked && typeof linked.payload?.headline === "string" && linked.payload.headline) ||
-              m.content.split("\n")[0].replace(/^#+\s*/, "").slice(0, 36) ||
-              "历史消息";
+              stripMarkdown(
+                (linked && typeof linked.payload?.headline === "string" && linked.payload.headline) ||
+                  m.content.split("\n")[0] ||
+                  "",
+              ).slice(0, 36) || "历史消息";
             return (
               <div key={m.key} className="copilot-msg-group">
                 {divider.showDivider && (

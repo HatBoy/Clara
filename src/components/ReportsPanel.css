@@ -703,10 +703,17 @@
   padding-left: 18px;
 }
 
+.report-brief-headline strong,
+.report-advice-text strong,
 .report-insight-content strong,
 .report-md strong {
   color: var(--accent-deep);
   font-weight: 600;
+}
+
+.report-advice-text.done strong,
+.report-advice-item.dropped .report-advice-text strong {
+  color: inherit;
 }
 
 .report-insight-content code.high,

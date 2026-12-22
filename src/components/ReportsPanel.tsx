@@ -42,6 +42,13 @@ import {
 } from "../lib/api";
 import { createSimpleTask } from "../lib/taskStore";
 import { saveStatsImagePath, saveStatsReportPath } from "../lib/tauri";
+import {
+  parseAdviceItem,
+  prepInsightMd,
+  prepReportMd,
+  splitInsightSummary,
+} from "../lib/reportMarkdown";
+import { InlineMarkdown, stripMarkdown } from "./chat/ChatMarkdown";
 import WeeklyCalibration from "./WeeklyCalibration";
 import EnergyCurve from "./EnergyCurve";
 import { HBars } from "./StatsCharts";
@@ -133,31 +140,6 @@ type AdviceEntry = {
   todo_id?: string | null;
 };
 
-const ADVICE_PRIO_TAG = /^(?:[-*•]\s*)?(?:\*\*)?\[(高|中|低)优\](?:\*\*)?\s*/;
-const PRIO_TAG = /\[(高|中|低)优\]/g;
-
-/** 拆分 AI 洞察：提取【总评】首段作为首屏精炼结论，其余按需展开 */
-const splitInsightSummary = (raw: string): { headline: string; rest: string } => {
-  const m = raw.match(/【总评】[ \t]*\n?([\s\S]*?)(?=\n【|$)/);
-  if (m && m[1]?.trim()) {
-    const headline = m[1].trim().replace(/\n+/g, " ");
-    const rest = raw.replace(m[0], "").trim();
-    return { headline, rest };
-  }
-  const firstPara = raw.trim().split(/\n{2,}/)[0] ?? "";
-  const rest = raw.trim().slice(firstPara.length).trim();
-  return { headline: firstPara.replace(/^#+\s*/, "").trim(), rest };
-};
-
-const prepInsightMd = (raw: string) =>
-  raw.replace(/^【([^】]+)】[ \t]*/gm, "## $1\n").replace(PRIO_TAG, "`$&`");
-
-const prepReportMd = (raw: string) =>
-  raw
-    .replace(/^【总评】[ \t]*(.+)$/gm, "> **总评** ｜ $1")
-    .replace(/^【([^】]+)】[ \t]*/gm, "## $1\n")
-    .replace(PRIO_TAG, "`$&`");
-
 function MdCode({ children, className }: React.ComponentPropsWithoutRef<"code">) {
   const text = String(children ?? "");
   if (text === "[高优]") return <code className="high">{text}</code>;
@@ -215,7 +197,7 @@ function AdviceChecklist({
     setErrorText(null);
     try {
       const created = await createSimpleTask(
-        { title: text.slice(0, 30) },
+        { title: stripMarkdown(text).slice(0, 30) },
         { source: "main" },
       );
       onUpdate(await setStatsAdvice(report.id, index, "inboxed", created.id));
@@ -240,9 +222,7 @@ function AdviceChecklist({
         )}
       </div>
       {items.map((it, i) => {
-        const prio = it.text.match(ADVICE_PRIO_TAG);
-        const prioChip = prio?.[1];
-        const textBody = prio ? it.text.slice(prio[0].length) : it.text;
+        const { prioChip, body: textBody } = parseAdviceItem(it.text);
         const inboxed = it.status === "inboxed";
         return (
           <div key={i} className={`report-advice-item ${it.status}`}>
@@ -252,7 +232,7 @@ function AdviceChecklist({
                   {`[${prioChip}优]`}
                 </code>
               )}
-              {textBody}
+              <InlineMarkdown content={textBody} components={mdComponents} />
             </span>
             <span className="report-advice-tail">
               {it.status !== "proposed" && (
@@ -711,7 +691,9 @@ function ReportsPanel({
                     </div>
                   ) : insightParts ? (
                     <>
-                      <p className="report-brief-headline">{insightParts.headline}</p>
+                      <p className="report-brief-headline">
+                        <InlineMarkdown content={insightParts.headline} components={mdComponents} />
+                      </p>
                       {insightExpanded && insightParts.rest && (
                         <div className="report-insight-content">
                           <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
