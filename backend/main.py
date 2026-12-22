@@ -8,6 +8,7 @@
 
 import asyncio
 import logging
+import threading
 from contextlib import asynccontextmanager
 
 import uvicorn
@@ -25,6 +26,7 @@ from services.ai_data import seed_memory_rules_if_empty
 from services.backup import apply_pending_restore
 from services.config_backup import maybe_restore_and_snapshot
 from services.reminders import reminder_loop
+from services import sse_kit
 from services import sync_engine
 from services.sync_engine import sync_loop
 from services.tasks import purge_expired_soft_deletes
@@ -37,6 +39,35 @@ logging.basicConfig(
     datefmt="%Y-%m-%d %H:%M:%S",
 )
 logger = logging.getLogger(__name__)
+
+
+_EXIT_FLUSH_TIMEOUT_S = 20
+
+
+async def _run_in_daemon_thread(fn):
+    """在 daemon 线程中运行同步函数：正常路径完整等待返回，超时后不占用默认
+    ThreadPoolExecutor，避免阻塞 asyncio.run() 的 shutdown_default_executor()。"""
+    loop = asyncio.get_running_loop()
+    done = asyncio.Event()
+    result: list = []
+    error: list[BaseException] = []
+
+    def _target() -> None:
+        try:
+            result.append(fn())
+        except BaseException as exc:
+            error.append(exc)
+        finally:
+            try:
+                loop.call_soon_threadsafe(done.set)
+            except RuntimeError:
+                pass
+
+    threading.Thread(target=_target, name="lifespan-exit-flush", daemon=True).start()
+    await done.wait()
+    if error:
+        raise error[0]
+    return result[0] if result else None
 
 
 async def _purge_loop() -> None:
@@ -89,28 +120,37 @@ async def lifespan(app: FastAPI):
     # FastAPI mount 不自动触发子 app 的 lifespan——本地文件夹 MCP 服务的会话管理器
     # 须在主 lifespan 显式运行。恒运行（run() 不可重入，挂载不随开关启停），启用
     # 判定在工具调用层（未启用时工具返回中文错误文本，见 services/local_folder.py）
-    async with local_folder.mcp.session_manager.run():
-        yield
-    chat_channel_workers.shutdown()  # 关闭标志：不再启动新 worker，在途投递丢弃
-    chat_task.cancel()  # 仍在建连中的 start_all 一并终止（已完成的 no-op）
-    purge_task.cancel()
-    reminder_task.cancel()
-    agent_task.cancel()
-    sync_task.cancel()
-    # 退出前最终冲刷（2026-11-15 迭代四）：防抖 3s 窗口内改完就关应用的最后一波
-    # 本地变更推出去（三端一致）；若存在待应用的覆盖恢复（PENDING.restore），必须
-    # 跳过退出冲刷——绝不能把恢复前的误操作/脏数据临死前推上 WebDAV 污染云端。
-    from services.backup import has_pending_restore
-
-    if has_pending_restore():
-        logger.info("检测到待应用备份恢复，跳过退出前同步冲刷")
-    else:
+    try:
+        async with local_folder.mcp.session_manager.run():
+            yield
+    finally:
+        chat_channel_workers.shutdown()  # 关闭标志：不再启动新 worker，在途投递丢弃
+        sync_engine.wake_for_shutdown()  # 立即唤醒 _wake.wait(1.0)，不拖慢退出
+        bg_tasks = [chat_task, purge_task, reminder_task, agent_task, sync_task]
+        for task in bg_tasks:
+            task.cancel()
+        bg_tasks.extend(sse_kit.cancel_all())
         try:
-            await asyncio.wait_for(asyncio.to_thread(sync_engine.flush_on_exit), timeout=20)
-        except Exception as exc:
-            # busy（在途轮持锁）是可解释形态：在途轮自身可能被退出硬杀于中途，靠
-            # manifest 自愈收敛无最终丢失（docs/sync-backup.md）；留痕便于排障
-            logger.info("退出前同步冲刷未完成（%s）", exc)
+            await asyncio.wait_for(asyncio.gather(*bg_tasks, return_exceptions=True), timeout=2.0)
+        except asyncio.TimeoutError:
+            logger.info("部分后台任务未在 2s 内完成取消，继续收尾")
+        # 退出前最终冲刷（2026-11-15 迭代四）：防抖 3s 窗口内改完就关应用的最后一波
+        # 本地变更推出去（三端一致）；若存在待应用的覆盖恢复（PENDING.restore），必须
+        # 跳过退出冲刷——绝不能把恢复前的误操作/脏数据临死前推上 WebDAV 污染云端。
+        from services.backup import has_pending_restore
+
+        if has_pending_restore():
+            logger.info("检测到待应用备份恢复，跳过退出前同步冲刷")
+        else:
+            try:
+                await asyncio.wait_for(
+                    _run_in_daemon_thread(sync_engine.flush_on_exit),
+                    timeout=_EXIT_FLUSH_TIMEOUT_S,
+                )
+            except Exception as exc:
+                # busy（在途轮持锁）是可解释形态：在途轮自身可能被退出硬杀于中途，靠
+                # manifest 自愈收敛无最终丢失（docs/sync-backup.md）；留痕便于排障
+                logger.info("退出前同步冲刷未完成（%s）", exc)
 
 
 app = FastAPI(title="Clara Local Engine", lifespan=lifespan)
@@ -152,13 +192,27 @@ async def _on_operational_error(request: Request, exc: OperationalError):
     return JSONResponse(status_code=503, content={"detail": "数据库暂时繁忙，请稍后重试"})
 
 
-@app.middleware("http")
-async def _track_activity(request, call_next):
-    """夜间空闲判定的活动信号：任意请求完成即刷新（用户在用的代理信号，判定在
-    services/workflows._is_idle）。"""
-    response = await call_next(request)
-    note_activity()
-    return response
+class _ActivityMiddleware:
+    """夜间空闲判定的活动信号（纯 ASGI 中间件，避开 Starlette BaseHTTPMiddleware
+    为每个请求额外建 task group + 内存流导致流式/关闭取消挂起的问题）。"""
+
+    def __init__(self, asgi_app):
+        self.app = asgi_app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def _send_with_activity(message):
+            await send(message)
+            if message["type"] == "http.response.start":
+                note_activity()
+
+        await self.app(scope, receive, _send_with_activity)
+
+
+app.add_middleware(_ActivityMiddleware)
 
 # 内置本地文件夹 MCP 服务（/mcp/local/mcp）：mount 须先于任何请求进来，且
 # mcp_http_app() 只调一次 streamable_http_app()（session_manager 惰性建于该调用，

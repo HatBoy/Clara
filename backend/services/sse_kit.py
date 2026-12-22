@@ -18,7 +18,8 @@ stats ask）、后台任务强引用池四份（asyncio 只持弱引用、无人
 
 import asyncio
 import json
-from collections.abc import Callable
+import threading
+from collections.abc import AsyncIterable, Callable
 
 from sse_starlette import EventSourceResponse, ServerSentEvent
 
@@ -43,6 +44,17 @@ def subscription_response(subscribe: Callable, unsubscribe: Callable) -> EventSo
 
     return EventSourceResponse(frames(), sep='\n', ping=PING_SECONDS,
                                ping_message_factory=lambda: ServerSentEvent(comment="ping", sep='\n'))
+
+
+def stream_response(frames: AsyncIterable[str | bytes]) -> EventSourceResponse:
+    """一次性 SSE 事件流（ai_coach /chat、stats /ask）：用 EventSourceResponse 统一感知
+    服务端关闭信号（AppStatus.should_exit / uvicorn_server.should_exit）与客户端断连，
+    原样透传已格式化帧（ping=0 不发多余保活帧）。"""
+    async def _raw():
+        async for chunk in frames:
+            yield chunk if isinstance(chunk, bytes) else chunk.encode("utf-8")
+
+    return EventSourceResponse(_raw(), sep="\n", ping=0)
 
 
 class StreamDone:
@@ -73,6 +85,14 @@ def spawn(task: asyncio.Task) -> asyncio.Task:
     _STRONG_REFS.add(task)
     task.add_done_callback(_STRONG_REFS.discard)
     return task
+
+
+def cancel_all() -> list[asyncio.Task]:
+    """取消强引用池中所有尚未结束的后台任务（lifespan 关闭阶段调用）。"""
+    tasks = [t for t in list(_STRONG_REFS) if not t.done()]
+    for task in tasks:
+        task.cancel()
+    return tasks
 
 
 def deliver(queue: asyncio.Queue, loop: asyncio.AbstractEventLoop, item) -> None:
@@ -107,5 +127,8 @@ def stream_worker(work: Callable[[Callable], object]) -> asyncio.Queue:
         else:
             deliver(queue, loop, StreamDone(payload))
 
-    spawn(asyncio.create_task(asyncio.to_thread(_wrapped)))
+    # 用 daemon 线程而非 asyncio.to_thread：长耗时 LLM 同步流在服务退出时不可中断，
+    # 若占默认 ThreadPoolExecutor 会卡住 asyncio.run 的 shutdown_default_executor()
+    # 与 concurrent.futures.thread._python_exit()，导致 uvicorn --reload 无法关闭。
+    threading.Thread(target=_wrapped, name="sse-stream-worker", daemon=True).start()
     return queue

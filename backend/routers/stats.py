@@ -11,7 +11,6 @@ import logging
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -216,7 +215,7 @@ async def ask_stats(body: StatsAskIn, db: Session = Depends(get_db)):
             yield sse_kit.sse_frame(item)
         yield sse_kit.sse_frame({"type": "done"})
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return sse_kit.stream_response(event_stream())
 
 
 # —— 统计问答会话持久化（2026-11-16 真机批七）：StatsChatPanel 此前纯前端

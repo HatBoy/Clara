@@ -248,6 +248,8 @@ def test_schedule_stream_stage_percentiles(monkeypatch, batch):
                 t0 = time.perf_counter()
                 response = await chat(ChatIn(message='安排写周报'), db=db)
                 async for frame in response.body_iterator:
+                    if isinstance(frame, bytes):
+                        frame = frame.decode('utf-8')
                     if not frame.startswith('data: '):
                         continue
                     ev = json.loads(frame[6:])

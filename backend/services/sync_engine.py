@@ -629,6 +629,11 @@ def schedule_now() -> None:
     _wake.set()
 
 
+def wake_for_shutdown() -> None:
+    """应用关闭时立即唤醒 sync_loop 中的 _wake.wait，避免退出前空等 1s。"""
+    _wake.set()
+
+
 def is_syncing() -> bool:
     return _sync_lock.locked()
 

@@ -31,7 +31,6 @@ import logging
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
 from database import get_db
@@ -108,7 +107,7 @@ async def chat(body: ChatIn, db: Session = Depends(get_db)):
             yield sse_kit.sse_frame(event)
         yield sse_kit.sse_frame({"type": "done"})
 
-    return StreamingResponse(event_stream(), media_type="text/event-stream")
+    return sse_kit.stream_response(event_stream())
 
 
 @router.post("/meeting-minutes", response_model=ProposalOut, status_code=201)
