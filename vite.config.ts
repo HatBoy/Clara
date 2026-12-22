@@ -33,6 +33,9 @@ export default defineConfig(() => ({
   // 4. 多页面入口：主窗口 index.html + 提醒独立窗口 reminder.html + 桌面小部件
   //    widget.html（dev 下 Vite 天然服务根目录所有 html，此配置作用于 build 产物）
   build: {
+    // 主窗口启动静态加载 main + 多入口共享 chunk（React 运行时、lunar 库）合计约 1.2 MB；Tauri 本地读资源
+    // 无网络传输，默认 500 只是 Web 交付的启发式阈值，按桌面端放宽。非首屏模块应走动态 import 而非调这里。
+    chunkSizeWarningLimit: 1000,
     rollupOptions: {
       input: {
         main: "index.html",
