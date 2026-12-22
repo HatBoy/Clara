@@ -716,6 +716,7 @@
   color: inherit;
 }
 
+.report-brief-headline code.high,
 .report-insight-content code.high,
 .report-md code.high,
 .report-advice-text code.high {
@@ -729,6 +730,7 @@
   font-weight: 600;
 }
 
+.report-brief-headline code.mid,
 .report-insight-content code.mid,
 .report-md code.mid,
 .report-advice-text code.mid {
@@ -742,6 +744,7 @@
   font-weight: 600;
 }
 
+.report-brief-headline code.low,
 .report-insight-content code.low,
 .report-md code.low,
 .report-advice-text code.low {

@@ -31,8 +31,9 @@ const MARKDOWN_COMPONENTS: Components = {
 
 const INLINE_COMPONENTS: Components = {
   a: ExternalLink,
-  p: ({ children }) => <>{children}</>,
 };
+
+const INLINE_ALLOWED_ELEMENTS = ["strong", "em", "del", "code", "a", "br", "span"];
 
 export const ChatMarkdown = memo(function ChatMarkdown({
   content,
@@ -50,7 +51,8 @@ export const ChatMarkdown = memo(function ChatMarkdown({
   );
 });
 
-/** 行内 Markdown 渲染器：用于已位于 <p>/<span> 等行内容器中的 AI 短句（总评、建议条目、卡片摘要等） */
+/** 行内 Markdown 渲染器：用于已位于 <p>/<span> 等行内容器中的 AI 短句（总评、建议条目、卡片摘要等），
+ *  通过 allowedElements + unwrapDisallowed 解包块级元素，杜绝非法 DOM 嵌套。 */
 export const InlineMarkdown = memo(function InlineMarkdown({
   content,
   components,
@@ -63,31 +65,13 @@ export const InlineMarkdown = memo(function InlineMarkdown({
     [components],
   );
   return (
-    <ReactMarkdown remarkPlugins={[remarkGfm]} components={merged}>
+    <ReactMarkdown
+      remarkPlugins={[remarkGfm]}
+      components={merged}
+      allowedElements={INLINE_ALLOWED_ELEMENTS}
+      unwrapDisallowed
+    >
       {content}
     </ReactMarkdown>
   );
 });
-
-/** 剥离常见 Markdown 标记转为纯文本（用于待办标题、单行折叠摘要等纯文本落点） */
-export function stripMarkdown(raw: string): string {
-  let s = raw.trim();
-  // 剥离行首标题/引用/列表前缀（支持 "> - " 叠加）
-  let prev: string;
-  do {
-    prev = s;
-    s = s.replace(/^(?:#{1,6}\s+|>\s*|[-*•]\s+|\d+[.、)]\s+)/, "").trimStart();
-  } while (s !== prev);
-
-  return s
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*([^*]+)\*\*/g, "$1")
-    .replace(/__([^_]+)__/g, "$1")
-    .replace(/~~([^~]+)~~/g, "$1")
-    .replace(/\*([^\s*](?:[^*]*[^\s*])?)\*/g, "$1")
-    .replace(/(^|[^\w])_([^\s_](?:[^_]*[^\s_])?)_(?=[^\w]|$)/g, "$1$2")
-    .replace(/\s+/g, " ")
-    .trim();
-}

@@ -48,7 +48,8 @@ import {
   prepReportMd,
   splitInsightSummary,
 } from "../lib/reportMarkdown";
-import { InlineMarkdown, stripMarkdown } from "./chat/ChatMarkdown";
+import { stripMarkdown } from "../lib/markdown";
+import { InlineMarkdown } from "./chat/ChatMarkdown";
 import WeeklyCalibration from "./WeeklyCalibration";
 import EnergyCurve from "./EnergyCurve";
 import { HBars } from "./StatsCharts";

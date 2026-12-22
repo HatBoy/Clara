@@ -3,7 +3,8 @@ import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import { ArrowDown, Calendar, Check, ChevronDown, Copy, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
-import { ChatMarkdown, InlineMarkdown, stripMarkdown } from "./chat/ChatMarkdown";
+import { stripMarkdown } from "../lib/markdown";
+import { ChatMarkdown, InlineMarkdown } from "./chat/ChatMarkdown";
 import {
   clearAiSession,
   compactAiSession,
@@ -475,7 +476,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
                     </div>
                   )}
                   {typeof item.notes === "string" && item.notes && (
-                    <span className="copilot-split-item-note">{item.notes}</span>
+                    <span className="copilot-split-item-note">
+                      <InlineMarkdown content={item.notes} />
+                    </span>
                   )}
                 </li>
               );
@@ -711,7 +714,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem, 
             <ul className="copilot-proposal-items">
               {(proposal.payload.steps as string[]).map((line, i) => (
                 <li key={i} className="copilot-proposal-item">
-                  <span className="copilot-proposal-item-title">{line}</span>
+                  <span className="copilot-proposal-item-title">
+                    <InlineMarkdown content={line} />
+                  </span>
                 </li>
               ))}
             </ul>
