@@ -1111,36 +1111,39 @@ async def sync_loop() -> None:
     fail_streak = 0
     logger.info("同步循环已启动（防抖 %ds / 探测 %ds / 周期 %ds / 退避上限 %ds）",
                 DEBOUNCE_S, PROBE_S, PERIODIC_S, MAX_PERIOD_S)
-    while True:
-        try:
-            woke = await asyncio.to_thread(_wake.wait, 1.0)
-            _wake.clear()
-            now = time.monotonic()
-            period = _backoff_period(fail_streak)
-            dirty = peek_dirty_tables()
-            since_last = now - last_attempt
-            if not ((dirty or woke) and since_last >= DEBOUNCE_S) and since_last < period:
-                # 未到完整同步条件：30s 轻探测远端（对端新数据 ~30s 可见）。
-                # 退避期（fail_streak>0）不探测（优化批 3）：探测基准在失败轮
-                # 不更新，会每 30s 判「有变化」重复触发整轮失败。
-                if fail_streak == 0 and now - last_probe >= PROBE_S:
-                    last_probe = now
-                    changed = await asyncio.to_thread(_probe_remote_changed)
-                    if not changed:
+    try:
+        while True:
+            try:
+                woke = await asyncio.to_thread(_wake.wait, 1.0)
+                _wake.clear()
+                now = time.monotonic()
+                period = _backoff_period(fail_streak)
+                dirty = peek_dirty_tables()
+                since_last = now - last_attempt
+                if not ((dirty or woke) and since_last >= DEBOUNCE_S) and since_last < period:
+                    # 未到完整同步条件：30s 轻探测远端（对端新数据 ~30s 可见）。
+                    # 退避期（fail_streak>0）不探测（优化批 3）：探测基准在失败轮
+                    # 不更新，会每 30s 判「有变化」重复触发整轮失败。
+                    if fail_streak == 0 and now - last_probe >= PROBE_S:
+                        last_probe = now
+                        changed = await asyncio.to_thread(_probe_remote_changed)
+                        if not changed:
+                            continue
+                    else:
                         continue
+                last_attempt = now
+                result = await asyncio.to_thread(_sync_once)
+                if "error" in result:
+                    # 限频（429/503）窗口是分钟级：fail_streak 跳升 3 直接进
+                    # 600s/1200s 长退避，短退避反复撞窗只会持续失败（真机批六根因）
+                    fail_streak += 3 if result.get("rate_limited") else 1
                 else:
-                    continue
-            last_attempt = now
-            result = await asyncio.to_thread(_sync_once)
-            if "error" in result:
-                # 限频（429/503）窗口是分钟级：fail_streak 跳升 3 直接进
-                # 600s/1200s 长退避，短退避反复撞窗只会持续失败（真机批六根因）
-                fail_streak += 3 if result.get("rate_limited") else 1
-            else:
-                fail_streak = 0
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            fail_streak += 1
-            logger.exception("同步循环异常（退避后重试）")
-            await asyncio.sleep(DEBOUNCE_S)
+                    fail_streak = 0
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                fail_streak += 1
+                logger.exception("同步循环异常（退避后重试）")
+                await asyncio.sleep(DEBOUNCE_S)
+    finally:
+        _wake.clear()

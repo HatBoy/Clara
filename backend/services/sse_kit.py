@@ -8,8 +8,8 @@ stats ask）、后台任务强引用池四份（asyncio 只持弱引用、无人
 - 帧：sse_frame（协议单源，坏帧口径由 json.dumps 保证）
 - 订阅流：subscription_response（connected 头 + 空转 ping + data 帧 + finally 退订）
 - 线程桥：StreamDone / StreamFailure 信封 + deliver（call_soon_threadsafe，
-  事件循环先关的极端窗口静默）+ stream_worker（同步 work(deliver) 进线程池，
-  异常收尾投信封——消费侧只认信封不认线程）
+  事件循环先关的极端窗口静默）+ stream_worker（同步 work(deliver) 进 daemon 线程，
+  异常收尾投信封——消费侧只认信封不认线程，且退出时不卡 default executor）
 - 强引用池：spawn（create_task 后挂池，done 自动出池）
 
 纪律：本 module 不懂业务帧语义（帧里的 type/code 是调用方契约），也不做
@@ -108,13 +108,13 @@ def deliver(queue: asyncio.Queue, loop: asyncio.AbstractEventLoop, item) -> None
 
 
 def stream_worker(work: Callable[[Callable], object]) -> asyncio.Queue:
-    """把同步 work(deliver) 放线程池执行，返回事件队列（原 stats ask 线程桥单源）。
+    """把同步 work(deliver) 放 daemon 线程执行，返回事件队列（原 stats ask 线程桥单源）。
 
     work 接一个 deliver(item) 回调投递增量（delta 帧等）；正常返回值装
     StreamDone、任何异常装 StreamFailure 投尾——消费循环按信封分拣即可，
     不再各自手写 try/except/else + call_soon_threadsafe 三连。
     线程不可中断：消费侧提前退出时工作线程自然跑完（产物入无人读的无界
-    队列，无害），任务由强引用池托管、done 自动出池——无需 cancel 句柄。
+    队列，无害）；daemon 线程确保服务退出时不被 default executor 阻塞。
     """
     queue: asyncio.Queue = asyncio.Queue()
     loop = asyncio.get_running_loop()

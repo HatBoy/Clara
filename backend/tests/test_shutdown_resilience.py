@@ -152,3 +152,71 @@ def test_lifespan_shutdown_does_not_block_executor_when_flush_hangs(monkeypatch)
     assert elapsed < 3.0, f"lifespan + asyncio.run() 退出耗时过长（{elapsed:.2f}s），疑似默认线程池被卡住"
     assert bg_holder[0].cancelled()
     assert sync_engine._wake.is_set()
+
+
+def test_hanging_stream_worker_does_not_block_asyncio_run_exit():
+    """阻塞中的 stream_worker 线程在事件循环退出时不得阻塞 asyncio.run() 的 default executor 关闭。"""
+    unblock = threading.Event()
+    started = threading.Event()
+
+    async def _run():
+        def _hanging_work(_deliver):
+            started.set()
+            unblock.wait(5)
+            return "late"
+
+        sse_kit.stream_worker(_hanging_work)
+        await asyncio.sleep(0.05)
+
+    t0 = time.monotonic()
+    try:
+        asyncio.run(_run())
+        elapsed = time.monotonic() - t0
+    finally:
+        unblock.set()
+
+    assert started.is_set()
+    assert elapsed < 2.0, f"阻塞中的 stream_worker 拖住了 asyncio.run() 退出（{elapsed:.2f}s）"
+
+
+def test_full_asgi_stack_sse_exits_cleanly_on_shutdown():
+    """SSE 订阅穿过完整 app ASGI 中间件栈（含 _ActivityMiddleware + CORSMiddleware），
+    在收到服务端退出信号时须干净结束且不抛出 CancelledError。"""
+    from sse_starlette.sse import AppStatus
+
+    async def _run():
+        received: list[bytes] = []
+
+        async def send(msg):
+            if msg["type"] == "http.response.body":
+                received.append(msg.get("body", b""))
+
+        async def receive():
+            await asyncio.sleep(10)
+            return {"type": "http.disconnect"}
+
+        AppStatus.should_exit = False
+        scope = {
+            "type": "http",
+            "asgi": {"version": "3.0"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": "/api/reminders/stream",
+            "raw_path": b"/api/reminders/stream",
+            "query_string": b"",
+            "headers": [],
+            "client": ("127.0.0.1", 0),
+            "server": ("127.0.0.1", 8000),
+        }
+        task = asyncio.create_task(main_mod.app(scope, receive, send))
+        await asyncio.sleep(0.1)
+        assert b": connected" in b"".join(received)
+
+        AppStatus.should_exit = True
+        try:
+            await asyncio.wait_for(task, timeout=2.0)
+        finally:
+            AppStatus.should_exit = False
+
+    asyncio.run(_run())

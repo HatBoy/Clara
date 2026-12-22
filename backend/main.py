@@ -44,7 +44,7 @@ logger = logging.getLogger(__name__)
 _EXIT_FLUSH_TIMEOUT_S = 20
 
 
-async def _run_in_daemon_thread(fn):
+async def _run_in_daemon_thread(fn, *, name: str = "daemon-worker"):
     """在 daemon 线程中运行同步函数：正常路径完整等待返回，超时后不占用默认
     ThreadPoolExecutor，避免阻塞 asyncio.run() 的 shutdown_default_executor()。"""
     loop = asyncio.get_running_loop()
@@ -63,7 +63,7 @@ async def _run_in_daemon_thread(fn):
             except RuntimeError:
                 pass
 
-    threading.Thread(target=_target, name="lifespan-exit-flush", daemon=True).start()
+    threading.Thread(target=_target, name=name, daemon=True).start()
     await done.wait()
     if error:
         raise error[0]
@@ -144,9 +144,11 @@ async def lifespan(app: FastAPI):
         else:
             try:
                 await asyncio.wait_for(
-                    _run_in_daemon_thread(sync_engine.flush_on_exit),
+                    _run_in_daemon_thread(sync_engine.flush_on_exit, name="lifespan-exit-flush"),
                     timeout=_EXIT_FLUSH_TIMEOUT_S,
                 )
+            except asyncio.TimeoutError:
+                logger.info("退出前同步冲刷超时（>%ss），放弃等待并继续退出", _EXIT_FLUSH_TIMEOUT_S)
             except Exception as exc:
                 # busy（在途轮持锁）是可解释形态：在途轮自身可能被退出硬杀于中途，靠
                 # manifest 自愈收敛无最终丢失（docs/sync-backup.md）；留痕便于排障
@@ -255,6 +257,9 @@ if __name__ == "__main__":
     if "--host-managed" in sys.argv and sys.stdin is not None:
         def watch_host():
             if sys.stdin.readline().strip() == "clara:quit":
+                from sse_starlette.sse import AppStatus
+
+                AppStatus.should_exit = True
                 server.should_exit = True
         threading.Thread(target=watch_host, name="宿主退出监听", daemon=True).start()
     server.run()
