@@ -221,7 +221,7 @@ def test_backend_spawn_detector():
     assert not _spawns_backend('spawnSync("taskkill", ["/PID", "1"])')
 
 
-_LLM_ENTRYPOINTS = {"call_llm", "call_llm_stream", "call_llm_aux", "call_llm_json"}
+_LLM_ENTRYPOINTS = {"call_llm", "call_llm_stream", "call_llm_aux", "call_llm_json", "init_llm"}
 
 
 def _check_llm_max_tokens(path: Path) -> list[str]:
@@ -261,8 +261,9 @@ def test_checker_catches_missing_llm_max_tokens(tmp_path):
         tmp_path,
         "call_llm(msgs)\n"
         "call_llm_stream(msgs, on_chunk=fn, max_tokens=None)\n"
+        "init_llm(temperature=0.7)\n"
         "call_llm(msgs, max_tokens=1500)\n",
     )
     bad = _check_llm_max_tokens(p)
-    assert len(bad) == 2
-    assert any("L1:" in b for b in bad) and any("L2:" in b for b in bad)
+    assert len(bad) == 3
+    assert any("L1:" in b for b in bad) and any("L2:" in b for b in bad) and any("L3:" in b for b in bad)

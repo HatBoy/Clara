@@ -466,6 +466,26 @@ def test_call_llm_stream_calls_on_chunk_and_returns_full(monkeypatch):
     assert out == "今天有 3 件事"
 
 
+def test_call_llm_stream_defaults_to_single_attempt(monkeypatch):
+    """流式入口面向实时 SSE 对话，默认单次尝试（retry=False），不重试烧 token。"""
+    seen: dict = {}
+
+    class _FakeClient:
+        model = "deepseek/deepseek-chat"
+
+        def stream(self, messages):
+            yield type("C", (), {"content": "ok", "usage_metadata": None, "response_metadata": {}})()
+
+    def _fake_init(**kw):
+        seen.update(kw)
+        return _FakeClient()
+
+    monkeypatch.setattr(llm, "init_llm", _fake_init)
+    out = llm.call_llm_stream([{"role": "user", "content": "hi"}], on_chunk=lambda _: None, max_tokens=2000)
+    assert out == "ok"
+    assert seen.get("retry") is False
+
+
 def test_call_llm_stream_empty_content_no_callback(monkeypatch):
     # content 全空（纯思考模型形态）→ 零回调、返回 ""
     _use_test_db(monkeypatch)

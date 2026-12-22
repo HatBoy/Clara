@@ -606,6 +606,7 @@ def call_llm_stream(
     on_chunk: Callable[[str], None],
     json_mode: bool = False,
     max_tokens: int | None = None,
+    retry: bool = False,
 ) -> str:
     """流式版 call_llm（2026-10-16 增，姊妹函数——call_llm 冻结签名不动）：
     逐 token 回调 on_chunk(增量文本)，同时聚合返回全文 str。
@@ -627,8 +628,9 @@ def call_llm_stream(
     """
     tag = _log_enter(messages, json_mode=json_mode, max_tokens=max_tokens)
     t0 = time.perf_counter()
-    # 内核抽 stream_model（2026-11-01 批 6：smalltalk 温度直用同款过滤）
-    client = init_llm(json_mode=json_mode, max_tokens=max_tokens)
+    # 内核抽 stream_model（2026-11-01 批 6：smalltalk 温度直用同款过滤）；
+    # 流式面向实时 SSE 对话，默认单次尝试不重试（防客户端断开后服务端继续烧 token）
+    client = init_llm(json_mode=json_mode, max_tokens=max_tokens, retry=retry)
     out = stream_model(client, messages, on_chunk=on_chunk,
                        usage_sink=lambda usage: _record_stream_usage(
                            client, usage, tag, t0))

@@ -699,8 +699,8 @@ def smalltalk_node(state: AgentState) -> dict:
     # 温度 0.7 直用（优化批 6，解禁项 5）：闲聊/共情恒 0 是「机械感」来源——
     # llm.py 参数策略注释预留的「闲聊可显式调高」首次落地；init_llm 直用 +
     # stream_model 共享 <think> 三态过滤（与 call_llm_stream 单源不复制）。
-    # max_tokens 2000 同 qa（<2048 思考闸，闲聊最该秒回）
-    client = init_llm(temperature=0.7, max_tokens=2000)
+    # max_tokens 2000 同 qa（<2048 思考闸，闲聊最该秒回）；流式交互单次尝试不重试
+    client = init_llm(temperature=0.7, max_tokens=2000, retry=False)
     t0 = time.perf_counter()
 
     def _usage_sink(usage: dict | None) -> None:
