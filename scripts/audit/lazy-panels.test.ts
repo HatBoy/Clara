@@ -53,6 +53,6 @@ describe("App.tsx lazy panel boundaries", () => {
     expect(declared).toEqual(LAZY_PANELS.map(camel).sort());
     // 空闲预载覆盖导航可达的 5 个面板（首启访谈与批量弹窗按需加载即可）
     const preloaded = ["InboxPanel", "DataSourcePanel", "ReportsPanel", "SettingsDialog", "SearchModal"];
-    for (const n of preloaded) expect(src).toContain(`void ${camel(n)}.ensure();`);
+    for (const n of preloaded) expect(src).toMatch(new RegExp(`void ${camel(n)}\\.ensure\\(\\)`));
   });
 });

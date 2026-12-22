@@ -4,12 +4,12 @@
 // 按 300 ms 节流——即使 chunk 已预载，每个面板每次会话首开也要白占 300 ms（2026-12-22 实测）。
 // 这里模块命中即同步渲染（与静态 import 零差别）；未命中渲染 fallback、加载完以普通 setState 提交。
 // 开发期与 React.lazy 同款限制：改懒面板源码后 Vite 可能整页刷新而非热更新
-import { useEffect, useReducer, type ComponentProps, type ElementType, type ReactNode } from "react";
+import { useEffect, useReducer, useState, type ComponentProps, type ElementType, type ReactNode } from "react";
 
 export type LazyModule<T extends ElementType> = {
   /** 同步取已加载组件；未加载为 null */
   get: () => T | null;
-  /** 触发加载（幂等：并发与重复调用共享同一次加载） */
+  /** 触发加载（幂等：并发与重复调用共享同一次加载；失败时释放占位允许重试） */
   ensure: () => Promise<void>;
 };
 
@@ -21,9 +21,16 @@ export function lazyModule<T extends ElementType>(
   return {
     get: () => mod,
     ensure: () =>
-      pending ?? (pending = load().then((m) => {
-        mod = m.default;
-      })),
+      pending ??
+      (pending = load().then(
+        (m) => {
+          mod = m.default;
+        },
+        (err) => {
+          pending = null;
+          throw err;
+        },
+      )),
   };
 }
 
@@ -40,9 +47,23 @@ export function LazyPanel<T extends ElementType>({
   ...props
 }: { load: LazyModule<T>; fallback?: ReactNode } & ComponentProps<T>) {
   const [, bump] = useReducer((n: number) => n + 1, 0);
+  const [error, setError] = useState<Error | null>(null);
   const Comp = load.get();
   useEffect(() => {
-    if (!Comp) void load.ensure().then(bump);
+    if (Comp) return;
+    let cancelled = false;
+    load.ensure().then(
+      () => {
+        if (!cancelled) bump();
+      },
+      (err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err : new Error(String(err)));
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
   }, [load, Comp]);
+  if (error) throw error;
   return Comp ? <ResolvedPanel Comp={Comp} props={props} /> : fallback;
 }

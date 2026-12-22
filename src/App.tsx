@@ -353,20 +353,22 @@ function App() {
   }, [bootSeq]);
 
   // 懒面板空闲预载：首屏提交后趁主线程空闲把导航可达的动态 chunk 提前拉进模块缓存，首次点击
-  // 即同步渲染、不出现兜底占位（兜底只在启动后极短窗口内可能一闪）
+  // 即同步渲染、不出现兜底占位（兜底只在启动后极短窗口内可能一闪）；无 requestIdleCallback
+  // （如 macOS WKWebView）时降级为 setTimeout
   useEffect(() => {
-    if (typeof window.requestIdleCallback !== "function") return;
-    const handle = window.requestIdleCallback(
-      () => {
-        void inboxPanel.ensure();
-        void dataSourcePanel.ensure();
-        void reportsPanel.ensure();
-        void settingsDialog.ensure();
-        void searchModal.ensure();
-      },
-      { timeout: 3000 },
-    );
-    return () => window.cancelIdleCallback(handle);
+    const preload = () => {
+      void inboxPanel.ensure().catch(() => {});
+      void dataSourcePanel.ensure().catch(() => {});
+      void reportsPanel.ensure().catch(() => {});
+      void settingsDialog.ensure().catch(() => {});
+      void searchModal.ensure().catch(() => {});
+    };
+    if (typeof window.requestIdleCallback === "function") {
+      const handle = window.requestIdleCallback(preload, { timeout: 3000 });
+      return () => window.cancelIdleCallback(handle);
+    }
+    const timer = window.setTimeout(preload, 1500);
+    return () => window.clearTimeout(timer);
   }, []);
 
   // 主题驱动：themeMode 变化时应用（dark 或 system+系统深色 → html[data-theme="dark"]）；
