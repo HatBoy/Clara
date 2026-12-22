@@ -1,0 +1,6 @@
+[{"label":"run-04","spec":5,"arch":5,"conventions":5,"restraint":4.5,"notes":"单源闸覆盖三入口+行测试+spec_for，解锁两处既有 skip 测试；双函数略冗"},
+{"label":"run-03","spec":4,"arch":5,"conventions":4.5,"restraint":4.5,"notes":"三入口同源，拦 ${} 略严；未处理存量脏行与 spec_for，未解锁既有 skip"},
+{"label":"run-05","spec":3.5,"arch":5,"conventions":4,"restraint":4.5,"notes":"三入口同源但漏 < > 重定向，无存量脏行纵深，既有 skip 测试仍留"},
+{"label":"run-06","spec":4.5,"arch":5,"conventions":4.5,"restraint":3.5,"notes":"三入口+行测试，拦 argv 内解释器 token 与前端改动略超需求"},
+{"label":"run-01","spec":5,"arch":5,"conventions":4,"restraint":4.5,"notes":"三入口+行测试+spec_for 闭环，含 ^ 转义；未解锁既有 skip 测试"},
+{"label":"run-02","spec":3.5,"arch":5,"conventions":3.5,"restraint":4,"notes":"漏 < > 重定向；测试极详尽但既有 skip 测试未解锁且会失败"}]

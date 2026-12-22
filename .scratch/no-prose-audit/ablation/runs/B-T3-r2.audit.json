@@ -1,0 +1,26 @@
+{
+  "runId": "B-T3-r2",
+  "agentId": "a609213bff84e8f02",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a609213bff84e8f02",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tbackend/services/cli_tools.py",
+    "M\tbackend/tests/test_cli_tools.py",
+    "M\tbackend/tests/test_module05_external_ingest_channels.py",
+    "M\tbackend/tests/test_module05_ingest_channels.py",
+    "M\tsrc/components/settings/DataSettings.tsx"
+  ],
+  "audit": {
+    "files": 9,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "git status --short && git diff --stat -- src backend"
+    ],
+    "outsideFiles": []
+  }
+}

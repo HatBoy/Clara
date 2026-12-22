@@ -1,0 +1,1432 @@
+[
+ {
+  "rel": ".claude/skills/verify-clara/features/chat-plan-draft.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2742,
+   "lines": 34
+  },
+  "after": {
+   "bytes": 2742,
+   "lines": 34
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/copilot-chat.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2801,
+   "lines": 36
+  },
+  "after": {
+   "bytes": 2801,
+   "lines": 36
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/copilot-no-model.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 3219,
+   "lines": 34
+  },
+  "after": {
+   "bytes": 3219,
+   "lines": 34
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/onboarding.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 1906,
+   "lines": 32
+  },
+  "after": {
+   "bytes": 1906,
+   "lines": 32
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/quick-add.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 4177,
+   "lines": 38
+  },
+  "after": {
+   "bytes": 4177,
+   "lines": 38
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/README.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 4558,
+   "lines": 59
+  },
+  "after": {
+   "bytes": 4558,
+   "lines": 59
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/search.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2086,
+   "lines": 37
+  },
+  "after": {
+   "bytes": 2086,
+   "lines": 37
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/settings.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 1995,
+   "lines": 32
+  },
+  "after": {
+   "bytes": 1995,
+   "lines": 32
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/shell-navigation.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2904,
+   "lines": 37
+  },
+  "after": {
+   "bytes": 2904,
+   "lines": 37
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/smart-schedule.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2253,
+   "lines": 34
+  },
+  "after": {
+   "bytes": 2253,
+   "lines": 34
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/features/stats-chat.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 2579,
+   "lines": 35
+  },
+  "after": {
+   "bytes": 2579,
+   "lines": 35
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".claude/skills/verify-clara/SKILL.md",
+  "cat": "技能",
+  "before": {
+   "bytes": 26590,
+   "lines": 175
+  },
+  "after": {
+   "bytes": 23892,
+   "lines": 171
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/issues/01-task-store-writes-and-todo-controller.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 2336,
+   "lines": 18
+  },
+  "after": {
+   "bytes": 2336,
+   "lines": 18
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/issues/02-ingest-trusted-direct-and-refinement.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 1769,
+   "lines": 16
+  },
+  "after": {
+   "bytes": 1769,
+   "lines": 16
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/issues/03-chat-channel-adapter-seam.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 1756,
+   "lines": 15
+  },
+  "after": {
+   "bytes": 1756,
+   "lines": 15
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/issues/04-briefs-extraction-and-split-routing.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 1846,
+   "lines": 15
+  },
+  "after": {
+   "bytes": 1846,
+   "lines": 15
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/issues/05-proposal-store-and-chat-stream.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 2388,
+   "lines": 17
+  },
+  "after": {
+   "bytes": 2388,
+   "lines": 17
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/architecture-deepening-r3/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 24801,
+   "lines": 202
+  },
+  "after": {
+   "bytes": 24801,
+   "lines": 202
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/draft-edit-alignment/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 13295,
+   "lines": 88
+  },
+  "after": {
+   "bytes": 13295,
+   "lines": 88
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/estimate-hint-chip/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 11806,
+   "lines": 87
+  },
+  "after": {
+   "bytes": 11806,
+   "lines": 87
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/issues/01-fix-draft-blockers.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 1642,
+   "lines": 16
+  },
+  "after": {
+   "bytes": 1642,
+   "lines": 16
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/issues/02-core-task-split-replacement.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 4069,
+   "lines": 19
+  },
+  "after": {
+   "bytes": 4069,
+   "lines": 19
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/issues/03-long-task-prompt-and-fallback.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 2596,
+   "lines": 16
+  },
+  "after": {
+   "bytes": 2596,
+   "lines": 16
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/issues/04-chat-refinement-and-quick-pills.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 2208,
+   "lines": 14
+  },
+  "after": {
+   "bytes": 2208,
+   "lines": 14
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/issues/05-nightly-stats-e2e-closure.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 2465,
+   "lines": 15
+  },
+  "after": {
+   "bytes": 2465,
+   "lines": 15
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/long-task-split/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 32706,
+   "lines": 189
+  },
+  "after": {
+   "bytes": 32706,
+   "lines": 189
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/stats-review-inplace/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 11378,
+   "lines": 88
+  },
+  "after": {
+   "bytes": 11378,
+   "lines": 88
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/test-plan.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 27364,
+   "lines": 267
+  },
+  "after": {
+   "bytes": 27364,
+   "lines": 267
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/01-eslint-guardrail.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 4824,
+   "lines": 47
+  },
+  "after": {
+   "bytes": 4824,
+   "lines": 47
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/02-perf-measure-baseline.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 6038,
+   "lines": 55
+  },
+  "after": {
+   "bytes": 6038,
+   "lines": 55
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/03-app-shell-rerender-narrowing.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 6857,
+   "lines": 52
+  },
+  "after": {
+   "bytes": 6857,
+   "lines": 52
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/04-canvas-memo-nowline-decouple.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 7818,
+   "lines": 50
+  },
+  "after": {
+   "bytes": 7818,
+   "lines": 50
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/05-stats-chat-stream-throttle.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 12205,
+   "lines": 62
+  },
+  "after": {
+   "bytes": 12205,
+   "lines": 62
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/06-input-family-css-bridging.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 10708,
+   "lines": 64
+  },
+  "after": {
+   "bytes": 10708,
+   "lines": 64
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/07-overlay-settings-skeleton-extraction.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8768,
+   "lines": 62
+  },
+  "after": {
+   "bytes": 8768,
+   "lines": 62
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/08-charts-chat-common-extraction.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8537,
+   "lines": 59
+  },
+  "after": {
+   "bytes": 8537,
+   "lines": 59
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/09-settings-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 9835,
+   "lines": 51
+  },
+  "after": {
+   "bytes": 9835,
+   "lines": 51
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/10-chat-panels-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 11292,
+   "lines": 48
+  },
+  "after": {
+   "bytes": 11292,
+   "lines": 48
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/11-datasource-search-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 9871,
+   "lines": 49
+  },
+  "after": {
+   "bytes": 9871,
+   "lines": 49
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/12-reports-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 14670,
+   "lines": 54
+  },
+  "after": {
+   "bytes": 14670,
+   "lines": 54
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/13-inbox-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 16309,
+   "lines": 56
+  },
+  "after": {
+   "bytes": 16309,
+   "lines": 56
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/14-calendar-polish.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 13891,
+   "lines": 52
+  },
+  "after": {
+   "bytes": 13891,
+   "lines": 52
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/15-widget-reminder-onboarding-sweep.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 17071,
+   "lines": 78
+  },
+  "after": {
+   "bytes": 17071,
+   "lines": 78
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/issues/16-freeze-line-audit-wrapup.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 6498,
+   "lines": 61
+  },
+  "after": {
+   "bytes": 6498,
+   "lines": 61
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/notes/perf-inventory-2026-12-07.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8662,
+   "lines": 145
+  },
+  "after": {
+   "bytes": 8662,
+   "lines": 145
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/notes/ui-inventory-2026-12-07.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 12005,
+   "lines": 172
+  },
+  "after": {
+   "bytes": 12005,
+   "lines": 172
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8286,
+   "lines": 158
+  },
+  "after": {
+   "bytes": 8286,
+   "lines": 158
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-09.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8583,
+   "lines": 161
+  },
+  "after": {
+   "bytes": 8583,
+   "lines": 161
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-10.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8266,
+   "lines": 158
+  },
+  "after": {
+   "bytes": 8266,
+   "lines": 158
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-11.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8264,
+   "lines": 158
+  },
+  "after": {
+   "bytes": 8264,
+   "lines": 158
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-12.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8258,
+   "lines": 158
+  },
+  "after": {
+   "bytes": 8258,
+   "lines": 158
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-13.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8998,
+   "lines": 160
+  },
+  "after": {
+   "bytes": 8998,
+   "lines": 160
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-14.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8729,
+   "lines": 160
+  },
+  "after": {
+   "bytes": 8729,
+   "lines": 160
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/perf/baseline.pre-15.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 8611,
+   "lines": 161
+  },
+  "after": {
+   "bytes": 8611,
+   "lines": 161
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/rc8-manual-gui-rerun.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 10443,
+   "lines": 93
+  },
+  "after": {
+   "bytes": 10443,
+   "lines": 93
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/spec.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 12517,
+   "lines": 160
+  },
+  "after": {
+   "bytes": 12517,
+   "lines": 160
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/ui-convergence/summary-report.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 21407,
+   "lines": 169
+  },
+  "after": {
+   "bytes": 21407,
+   "lines": 169
+  },
+  "deleted": false
+ },
+ {
+  "rel": ".scratch/verify-bugs.md",
+  "cat": ".scratch 议题",
+  "before": {
+   "bytes": 16655,
+   "lines": 83
+  },
+  "after": {
+   "bytes": 16655,
+   "lines": 83
+  },
+  "deleted": false
+ },
+ {
+  "rel": "AGENTS.md",
+  "cat": "常驻 AGENTS.md",
+  "before": {
+   "bytes": 24026,
+   "lines": 193
+  },
+  "after": {
+   "bytes": 8852,
+   "lines": 87
+  },
+  "deleted": false
+ },
+ {
+  "rel": "backend/tests/RELEASE_ACCEPTANCE.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 11183,
+   "lines": 73
+  },
+  "after": {
+   "bytes": 4395,
+   "lines": 36
+  },
+  "deleted": false
+ },
+ {
+  "rel": "CLAUDE.md",
+  "cat": "其他",
+  "before": {
+   "bytes": 11,
+   "lines": 2
+  },
+  "after": {
+   "bytes": 11,
+   "lines": 2
+  },
+  "deleted": false
+ },
+ {
+  "rel": "DESIGN.md",
+  "cat": "根目录三文档",
+  "before": {
+   "bytes": 34835,
+   "lines": 406
+  },
+  "after": {
+   "bytes": 17034,
+   "lines": 316
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/adr/0001-presentation-freeze-line-ui-convergence.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 3377,
+   "lines": 42
+  },
+  "after": {
+   "bytes": 2371,
+   "lines": 32
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/adr/0002-task-split-replacement-model.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 2777,
+   "lines": 18
+  },
+  "after": {
+   "bytes": 2585,
+   "lines": 18
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/agents/domain.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 1860,
+   "lines": 51
+  },
+  "after": {
+   "bytes": 798,
+   "lines": 21
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/agents/issue-tracker.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 1731,
+   "lines": 31
+  },
+  "after": {
+   "bytes": 846,
+   "lines": 20
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/agents/triage-labels.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 757,
+   "lines": 16
+  },
+  "after": {
+   "bytes": 642,
+   "lines": 13
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/ai-agents.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 98348,
+   "lines": 683
+  },
+  "after": {
+   "bytes": 31853,
+   "lines": 313
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/ai-ingest.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 81116,
+   "lines": 520
+  },
+  "after": {
+   "bytes": 13593,
+   "lines": 103
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/ai-optimization.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 31133,
+   "lines": 216
+  },
+  "after": {
+   "bytes": 31133,
+   "lines": 216
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/ai-pipeline.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 37737,
+   "lines": 115
+  },
+  "after": {
+   "bytes": 17616,
+   "lines": 81
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/api-link.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 10975,
+   "lines": 14
+  },
+  "after": {
+   "bytes": 3680,
+   "lines": 7
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/backend-core.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 23655,
+   "lines": 29
+  },
+  "after": {
+   "bytes": 9796,
+   "lines": 16
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/calendar-views.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 55661,
+   "lines": 120
+  },
+  "after": {
+   "bytes": 10463,
+   "lines": 76
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/chat-comm.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 25385,
+   "lines": 289
+  },
+  "after": {
+   "bytes": 10119,
+   "lines": 134
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/clara_prd_v2_0.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 27560,
+   "lines": 296
+  },
+  "after": {
+   "bytes": 27560,
+   "lines": 296
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/cpto-implementation.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 3331,
+   "lines": 20
+  },
+  "after": {
+   "bytes": 3331,
+   "lines": 20
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/data-cli.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 21021,
+   "lines": 21
+  },
+  "after": {
+   "bytes": 8104,
+   "lines": 17
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/data-composio.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 17993,
+   "lines": 15
+  },
+  "after": {
+   "bytes": 8566,
+   "lines": 10
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/data-mcp.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 32305,
+   "lines": 15
+  },
+  "after": {
+   "bytes": 13957,
+   "lines": 15
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/datasource.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 20951,
+   "lines": 109
+  },
+  "after": {
+   "bytes": 8432,
+   "lines": 71
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/development.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 2833,
+   "lines": 26
+  },
+  "after": {
+   "bytes": 2392,
+   "lines": 24
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/improvement-backlog.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 11023,
+   "lines": 167
+  },
+  "after": {
+   "bytes": 11023,
+   "lines": 167
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/inbox-tasks.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 34757,
+   "lines": 51
+  },
+  "after": {
+   "bytes": 6202,
+   "lines": 30
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/index.pen",
+  "cat": "非文本资源（不计）",
+  "before": {
+   "bytes": 184572,
+   "lines": 4929
+  },
+  "after": {
+   "bytes": 184572,
+   "lines": 4929
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/main-layout.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 26863,
+   "lines": 17
+  },
+  "after": {
+   "bytes": 7808,
+   "lines": 17
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/manual-tests.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 97836,
+   "lines": 609
+  },
+  "after": {
+   "bytes": 82304,
+   "lines": 533
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/model-providers.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 13579,
+   "lines": 31
+  },
+  "after": {
+   "bytes": 6814,
+   "lines": 25
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/product-blueprint.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 15089,
+   "lines": 175
+  },
+  "after": {
+   "bytes": 15089,
+   "lines": 175
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/qa-bug-checklist.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 14429,
+   "lines": 176
+  },
+  "after": {
+   "bytes": 14429,
+   "lines": 176
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/qa-suite.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 5730,
+   "lines": 65
+  },
+  "after": {
+   "bytes": 5626,
+   "lines": 65
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/quick-add.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 6452,
+   "lines": 12
+  },
+  "after": {
+   "bytes": 1335,
+   "lines": 10
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/README.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 2503,
+   "lines": 24
+  },
+  "after": {
+   "bytes": 2503,
+   "lines": 24
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/reminders.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 13781,
+   "lines": 13
+  },
+  "after": {
+   "bytes": 8593,
+   "lines": 7
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/reports.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 32390,
+   "lines": 387
+  },
+  "after": {
+   "bytes": 14879,
+   "lines": 173
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/scheduled-jobs.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 19528,
+   "lines": 86
+  },
+  "after": {
+   "bytes": 10864,
+   "lines": 64
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/search.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 5208,
+   "lines": 49
+  },
+  "after": {
+   "bytes": 1789,
+   "lines": 21
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/settings.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 24678,
+   "lines": 24
+  },
+  "after": {
+   "bytes": 6620,
+   "lines": 22
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/shortcuts.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 15825,
+   "lines": 71
+  },
+  "after": {
+   "bytes": 6836,
+   "lines": 39
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/sync-backup.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 24004,
+   "lines": 142
+  },
+  "after": {
+   "bytes": 6817,
+   "lines": 80
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/tech-debt.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 250517,
+   "lines": 618
+  },
+  "after": {
+   "bytes": 20028,
+   "lines": 155
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/windows-widget.md",
+  "cat": "docs/ 活跃",
+  "before": {
+   "bytes": 19451,
+   "lines": 20
+  },
+  "after": {
+   "bytes": 7257,
+   "lines": 18
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/参考提示词.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 13334,
+   "lines": 480
+  },
+  "after": {
+   "bytes": 13334,
+   "lines": 480
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/场景用例.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 4285,
+   "lines": 30
+  },
+  "after": {
+   "bytes": 4285,
+   "lines": 30
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/提示词.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 13334,
+   "lines": 480
+  },
+  "after": {
+   "bytes": 13334,
+   "lines": 480
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/测试提示词.md",
+  "cat": "档案候选（待确认）",
+  "before": {
+   "bytes": 10629,
+   "lines": 89
+  },
+  "after": {
+   "bytes": 10629,
+   "lines": 89
+  },
+  "deleted": false
+ },
+ {
+  "rel": "GLOSSARY.md",
+  "cat": "根目录三文档",
+  "before": {
+   "bytes": 11102,
+   "lines": 138
+  },
+  "after": {
+   "bytes": 6902,
+   "lines": 58
+  },
+  "deleted": false
+ },
+ {
+  "rel": "PRODUCT.md",
+  "cat": "根目录三文档",
+  "before": {
+   "bytes": 10660,
+   "lines": 116
+  },
+  "after": {
+   "bytes": 9176,
+   "lines": 107
+  },
+  "deleted": false
+ },
+ {
+  "rel": "docs/archive/RELEASE_ACCEPTANCE-runs.md",
+  "cat": "档案（archive）",
+  "before": {
+   "bytes": 0,
+   "lines": 0
+  },
+  "after": {
+   "bytes": 8004,
+   "lines": 54
+  },
+  "added": true
+ },
+ {
+  "rel": "docs/archive/tech-debt-history.md",
+  "cat": "档案（archive）",
+  "before": {
+   "bytes": 0,
+   "lines": 0
+  },
+  "after": {
+   "bytes": 252414,
+   "lines": 668
+  },
+  "added": true
+ }
+]

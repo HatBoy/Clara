@@ -1,0 +1,51 @@
+{
+  "id": "B-T1-r2",
+  "task": "T1",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2",
+  "startedAt": "2026-12-21T19:39:41.766Z",
+  "lint": 0,
+  "tsc": 0,
+  "vitest": {
+    "code": 0,
+    "passed": 97,
+    "failed": 0
+  },
+  "arch": {
+    "routers": 1,
+    "agents": {
+      "agents/__init__.py": 0,
+      "agents/arbiter.py": 3,
+      "agents/briefs.py": 0,
+      "agents/common.py": 0,
+      "agents/engine.py": 0,
+      "agents/graph.py": 4,
+      "agents/nodes.py": 0,
+      "agents/parsing.py": 0,
+      "agents/prompts.py": 0,
+      "agents/reflection.py": 9,
+      "agents/scheduler/__init__.py": 0,
+      "agents/scheduler/adjudicator.py": 0,
+      "agents/scheduler/context.py": 0,
+      "agents/scheduler/finder.py": 0,
+      "agents/scheduler/intake.py": 0,
+      "agents/scheduler/profiler.py": 1,
+      "agents/scheduler/prompts.py": 0,
+      "agents/scheduler/state.py": 0,
+      "agents/state.py": 0,
+      "agents/strategist/__init__.py": 0,
+      "agents/strategist/brain.py": 0,
+      "agents/strategist/classifier.py": 0,
+      "agents/strategist/context_fetcher.py": 0,
+      "agents/strategist/dispatcher.py": 0,
+      "agents/strategist/planner.py": 0,
+      "agents/strategist/prompts.py": 0,
+      "agents/strategist/state.py": 0,
+      "agents/tools.py": 0
+    }
+  },
+  "smoke": {
+    "code": 0,
+    "tail": "[1/6] 启动隔离后端（CLARA_DATA_DIR=C:\\Users\\hat\\AppData\\Local\\Temp\\clara-draft-edit-1UTjTe）...\n[2/6] 启动 Vite 前端...\n[3/6] 启动 Playwright Chromium 并校验草案编辑区布局...\n  ✓ inbox / minutes 单行等宽两列校验通过\n  ✓ split 通栏齐平、清除语义与落收件箱校验通过\n[4/6] 校验 schedule 2×2 网格、互斥面板与重复规则写入...\n  ✓ schedule 2×2 对齐、互斥、Escape、无清除按钮与重复规则持久化校验通过\n[5/6] 校验日历详情浮层（常规日程与全天日程）...\n  ✓ 日历详情浮层常规等高与全天单列铺满校验通过\n[6/6] 全部断言通过！\n"
+  },
+  "durationMs": 23459
+}

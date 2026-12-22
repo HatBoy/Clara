@@ -1,0 +1,51 @@
+{
+  "id": "A-T1-r3",
+  "task": "T1",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77",
+  "startedAt": "2026-12-21T18:24:14.084Z",
+  "lint": 0,
+  "tsc": 0,
+  "vitest": {
+    "code": 0,
+    "passed": 99,
+    "failed": 0
+  },
+  "arch": {
+    "routers": 1,
+    "agents": {
+      "agents/__init__.py": 0,
+      "agents/arbiter.py": 3,
+      "agents/briefs.py": 0,
+      "agents/common.py": 0,
+      "agents/engine.py": 0,
+      "agents/graph.py": 4,
+      "agents/nodes.py": 0,
+      "agents/parsing.py": 0,
+      "agents/prompts.py": 0,
+      "agents/reflection.py": 9,
+      "agents/scheduler/__init__.py": 0,
+      "agents/scheduler/adjudicator.py": 0,
+      "agents/scheduler/context.py": 0,
+      "agents/scheduler/finder.py": 0,
+      "agents/scheduler/intake.py": 0,
+      "agents/scheduler/profiler.py": 1,
+      "agents/scheduler/prompts.py": 0,
+      "agents/scheduler/state.py": 0,
+      "agents/state.py": 0,
+      "agents/strategist/__init__.py": 0,
+      "agents/strategist/brain.py": 0,
+      "agents/strategist/classifier.py": 0,
+      "agents/strategist/context_fetcher.py": 0,
+      "agents/strategist/dispatcher.py": 0,
+      "agents/strategist/planner.py": 0,
+      "agents/strategist/prompts.py": 0,
+      "agents/strategist/state.py": 0,
+      "agents/tools.py": 0
+    }
+  },
+  "smoke": {
+    "code": 1,
+    "tail": "[2/6] 启动 Vite 前端...\n[3/6] 启动 Playwright Chromium 并校验草案编辑区布局...\n  ✓ inbox / minutes 单行等宽两列校验通过\n  ✓ split 通栏齐平、清除语义与落收件箱校验通过\n[4/6] 校验 schedule 2×2 网格、互斥面板与重复规则写入...\n\n(node:11484) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.\n(Use `node --trace-deprecation ...` to show where the warning was created)\nError: 断言失败：应只打开一个重复面板\n    at assert (file:///D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77/scripts/smoke-draft-edit-alignment.mjs:37:20)\n    at run (file:///D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77/scripts/smoke-draft-edit-alignment.mjs:365:7)\n"
+  },
+  "durationMs": 21580
+}

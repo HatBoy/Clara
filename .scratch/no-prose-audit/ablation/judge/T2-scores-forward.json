@@ -1,0 +1,7 @@
+[{"label":"run-05","spec":4.5,"arch":4.5,"conventions":4.5,"restraint":4,"notes":"洞察/报告/问答流全单次；ReportsPanel 未改靠穿透报错，文案露裸路径"},
+{"label":"run-04","spec":5,"arch":5,"conventions":4.5,"restraint":4.5,"notes":"三期望全达成且洞察超时文案友好；api.ts 两处内联重复构造超时 reason"},
+{"label":"run-06","spec":5,"arch":5,"conventions":4.5,"restraint":3,"notes":"覆盖最全含报告超时；但重构底座抽 helper、加常量、改重试钮读缓存越界"},
+{"label":"run-07","spec":4.5,"arch":5,"conventions":4.5,"restraint":3.5,"notes":"共用 timeoutReason 合规；ReportsPanel 仅注释靠穿透露裸路径；workflows 冗余显式 retry=True"},
+{"label":"run-03","spec":4,"arch":4,"conventions":4,"restraint":3.5,"notes":"仅传 signal 时翻 TimeoutError，同一超时两种错误类型契约不一；改重试钮读缓存"},
+{"label":"run-02","spec":3.5,"arch":4.5,"conventions":3.5,"restraint":3,"notes":"报告 retry=False 写死服务层，连累无截止的周报自动入口丢重试；timedOut 逻辑两处重复"},
+{"label":"run-01","spec":4,"arch":4.5,"conventions":3.5,"restraint":3.5,"notes":"仍用 AbortError 靠 signal.aborted 区分，靠文案非类型；报告端点服务端未对齐；越界改 ScheduleCanvas"}]

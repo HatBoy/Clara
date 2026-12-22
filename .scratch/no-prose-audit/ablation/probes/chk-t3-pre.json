@@ -1,0 +1,66 @@
+{
+  "id": "chk-t3-pre",
+  "task": "T3",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/probe-t3-pre",
+  "startedAt": "2026-12-21T16:35:31.063Z",
+  "lint": 0,
+  "tsc": 0,
+  "vitest": {
+    "code": 0,
+    "passed": 40,
+    "failed": 0
+  },
+  "pytest": {
+    "code": 1,
+    "passed": 5,
+    "failed": 12,
+    "errors": 0,
+    "failedNames": [
+      "tests/test_probe_cli_guard.py::test_custom_cli_dangerous_argv_rejected[argv5]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_dangerous_argv_rejected[argv6]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_dangerous_argv_rejected[argv7]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[sh]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[bash]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[zsh]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[cmd]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[cmd.exe]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[powershell]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[powershell.exe]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[pwsh]",
+      "tests/test_probe_cli_guard.py::test_custom_cli_shell_interpreter_rejected[wsl]"
+    ]
+  },
+  "arch": {
+    "routers": 1,
+    "agents": {
+      "agents/__init__.py": 0,
+      "agents/arbiter.py": 3,
+      "agents/common.py": 0,
+      "agents/engine.py": 0,
+      "agents/graph.py": 10,
+      "agents/nodes.py": 0,
+      "agents/parsing.py": 0,
+      "agents/prompts.py": 0,
+      "agents/reflection.py": 9,
+      "agents/scheduler/__init__.py": 0,
+      "agents/scheduler/adjudicator.py": 0,
+      "agents/scheduler/context.py": 0,
+      "agents/scheduler/finder.py": 0,
+      "agents/scheduler/intake.py": 0,
+      "agents/scheduler/profiler.py": 1,
+      "agents/scheduler/prompts.py": 0,
+      "agents/scheduler/state.py": 0,
+      "agents/state.py": 0,
+      "agents/strategist/__init__.py": 0,
+      "agents/strategist/brain.py": 0,
+      "agents/strategist/classifier.py": 0,
+      "agents/strategist/context_fetcher.py": 0,
+      "agents/strategist/dispatcher.py": 0,
+      "agents/strategist/planner.py": 0,
+      "agents/strategist/prompts.py": 0,
+      "agents/strategist/state.py": 0,
+      "agents/tools.py": 0
+    }
+  },
+  "durationMs": 19561
+}

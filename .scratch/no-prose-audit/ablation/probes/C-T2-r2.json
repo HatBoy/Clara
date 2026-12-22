@@ -1,0 +1,61 @@
+{
+  "id": "C-T2-r2",
+  "task": "T2",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ac785b614daa6b96e",
+  "startedAt": "2026-12-21T20:11:51.090Z",
+  "lint": 0,
+  "tsc": 0,
+  "vitest": {
+    "code": 1,
+    "passed": null,
+    "failed": 2,
+    "failedNames": [
+      "getJson 超时抛 TimeoutError（非 AbortError），文案带路径与秒数",
+      "request 超时抛 TimeoutError（非 AbortError）"
+    ]
+  },
+  "pytest": {
+    "code": 1,
+    "passed": 104,
+    "failed": 2,
+    "errors": 0,
+    "failedNames": [
+      "tests/test_probe_stats.py::test_generate_report_requests_single_llm_attempt",
+      "tests/test_probe_stats.py::test_weekly_auto_report_keeps_llm_retry"
+    ]
+  },
+  "arch": {
+    "routers": 1,
+    "agents": {
+      "agents/__init__.py": 0,
+      "agents/arbiter.py": 3,
+      "agents/briefs.py": 0,
+      "agents/common.py": 0,
+      "agents/engine.py": 0,
+      "agents/graph.py": 4,
+      "agents/nodes.py": 0,
+      "agents/parsing.py": 0,
+      "agents/prompts.py": 0,
+      "agents/reflection.py": 9,
+      "agents/scheduler/__init__.py": 0,
+      "agents/scheduler/adjudicator.py": 0,
+      "agents/scheduler/context.py": 0,
+      "agents/scheduler/finder.py": 0,
+      "agents/scheduler/intake.py": 0,
+      "agents/scheduler/profiler.py": 1,
+      "agents/scheduler/prompts.py": 0,
+      "agents/scheduler/state.py": 0,
+      "agents/state.py": 0,
+      "agents/strategist/__init__.py": 0,
+      "agents/strategist/brain.py": 0,
+      "agents/strategist/classifier.py": 0,
+      "agents/strategist/context_fetcher.py": 0,
+      "agents/strategist/dispatcher.py": 0,
+      "agents/strategist/planner.py": 0,
+      "agents/strategist/prompts.py": 0,
+      "agents/strategist/state.py": 0,
+      "agents/tools.py": 0
+    }
+  },
+  "durationMs": 29216
+}

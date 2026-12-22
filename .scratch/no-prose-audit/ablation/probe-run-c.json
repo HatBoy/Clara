@@ -1,0 +1,4 @@
+[
+  { "id": "C-T1-r1", "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ad47f3c324eb8dd42", "task": "T1", "port": 18400 },
+  { "id": "C-T2-r2", "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ac785b614daa6b96e", "task": "T2" }
+]

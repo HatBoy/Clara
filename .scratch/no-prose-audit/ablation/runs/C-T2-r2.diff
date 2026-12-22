@@ -1,0 +1,356 @@
+diff --git a/backend/services/llm.py b/backend/services/llm.py
+--- a/backend/services/llm.py
++++ b/backend/services/llm.py
+@@ -347,6 +347,7 @@ def init_llm(
+     max_tokens: int | None = None,
+     json_mode: bool = False,
+     role: str = "main",  # main=激活模型 / aux=轻量助手槽（未配置回落 main，批 9）
++    retry: bool = True,
+ ) -> ClaraChatModel:
+     """读激活 ModelProvider 构造聊天模型实例（LangChain BaseChatModel）。
+ 
+@@ -365,9 +366,13 @@ def init_llm(
+       钉固定值可能在低上限模型上 400，比偶尔输出偏长更糟
+     - timeout 按 max_tokens 自动分档（2026-10-26 增）：≤200 的小调用 45s，其余
+       120s（_timeout_for 单点），不暴露
++    - retry=False：瞬态错误零重试（2026-12-22）——litellm num_retries 与 ChatLiteLLM
++      tenacity 两层全关，服务端最坏耗时 = 单次 _timeout_for。给前端持 130s 超时等待的
++      页面级调用（统计洞察）用：默认两层重试下最坏 3×120s 远超客户端等待，客户端放弃后
++      服务端仍续烧 token 且首超时被客户端当取消掩盖
+     """
+     global _init_cache
+-    key = (role, temperature, max_tokens, json_mode)
++    key = (role, temperature, max_tokens, json_mode, retry)
+     now = time.perf_counter()
+     if (_init_cache is not None and _init_cache[1] == key
+             and now - _init_cache[0] < _INIT_CACHE_TTL_S):
+@@ -396,6 +401,9 @@ def init_llm(
+         max_tokens=eff_max,
+         request_timeout=_timeout_for(max_tokens),
+         context_length=model.context_length,
++        # ChatLiteLLM tenacity 层（Timeout/APIError/连接错误/限频，引擎默认重试 1 次
++        # ≈ 4s 退避后再等满一个 timeout）——retry=False 时归零，与下方 num_retries 同关
++        max_retries=1 if retry else 0,
+         model_kwargs={
+             "drop_params": True,  # provider 不支持的可选参数静默丢弃（如 zai/GLM 无 reasoning_effort）
+             # 瞬态网络错误重试（2026-11-17 真机批：deepseek SSL EOF 中断洞察
+@@ -404,7 +412,7 @@ def init_llm(
+             # 被包装成 InternalServerError 直接穿透）。num_retries 走 litellm
+             # 官方重试（Timeout/连接错误/429/5xx，指数退避）；四个生成路径
+             # （同步/异步 × 整段/流式）单点全覆盖
+-            "num_retries": 2,
++            "num_retries": 2 if retry else 0,
+             **thinking,
+             **({"response_format": {"type": "json_object"}} if json_mode else {}),
+         },
+@@ -498,6 +506,7 @@ def call_llm(
+     *,
+     json_mode: bool = False,
+     max_tokens: int | None = None,
++    retry: bool = True,
+ ) -> str:
+     """调激活模型补全一段对话，返回 content 文本（§3.1 冻结签名不变）。
+ 
+@@ -506,10 +515,11 @@ def call_llm(
+     （NoActiveModelError / ContextOverflowError / litellm 原生异常）。
+     实现为 init_llm 薄壳：dict 消息经基类 coercion 转 LangChain 消息，行为与
+     直接调 init_llm().invoke(...) 完全一致（单一调用路径，不漂移）。
++    retry=False 透传 init_llm（瞬态错误零重试，见其 docstring）。
+     """
+     tag = _log_enter(messages, json_mode=json_mode, max_tokens=max_tokens)
+     t0 = time.perf_counter()
+-    client = init_llm(json_mode=json_mode, max_tokens=max_tokens)
++    client = init_llm(json_mode=json_mode, max_tokens=max_tokens, retry=retry)
+     msg = client.invoke(messages)
+     out = msg.content or ""
+     _record_usage(client, msg, "main", tag, t0)
+@@ -520,7 +530,7 @@ def call_llm(
+         retry_max = max(max_tokens or 0, _EMPTY_RETRY_MAX_TOKENS)
+         logger.info("[llm] 空正文，按更大预算重试一次（max=%d）", retry_max)
+         retry_t0 = time.perf_counter()
+-        client2 = init_llm(json_mode=json_mode, max_tokens=retry_max)
++        client2 = init_llm(json_mode=json_mode, max_tokens=retry_max, retry=retry)
+         msg2 = client2.invoke(messages)
+         out = msg2.content or ""
+         _record_usage(client2, msg2, "main", tag, retry_t0)
+diff --git a/backend/services/stats.py b/backend/services/stats.py
+--- a/backend/services/stats.py
++++ b/backend/services/stats.py
+@@ -1307,7 +1307,11 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
+     - 动态洞察：滚动窗口教练式导读，Markdown 不落库，页面顶部实时展示
+ 
+     规则预警与习惯分析注入 LLM 上下文；LLM 异常时回落规则文案拼三段
+-    （页面不空，规则引擎兜底）。refresh=True 跳过缓存读（手动重新生成）。"""
++    （页面不空，规则引擎兜底）。refresh=True 跳过缓存读（手动重新生成）。
++
++    页面级导读：前端持 130s 超时等待，LLM 调用走 retry=False（单次 120s 不重试，
++    2026-12-22）——默认两层重试下服务端最坏 3×120s，客户端早已放弃仍续烧 token；
++    超时后回落规则文案，用户点「重试」再生成。"""
+     if not refresh:
+         cached = _INSIGHT_CACHE.get(days)
+         if cached and time.time() - cached[1] < _INSIGHT_CACHE_TTL:
+@@ -1360,7 +1364,7 @@ def generate_insight(db: Session, days: int = 30, *, refresh: bool = False) -> s
+             habits=habits_text or "暂无习惯数据",
+             extra_intro=extra_intro,
+             extra=extra,
+-        )}])
++        )}], retry=False)
+         # 结构化尾部（fact_candidates）剥离后缓存正文；事实沉淀失败不连坐
+         insight, structured = _parse_structured_tail(raw)
+         _persist_fact_candidates(db, structured.get("fact_candidates") or [])
+diff --git a/backend/tests/test_llm.py b/backend/tests/test_llm.py
+--- a/backend/tests/test_llm.py
++++ b/backend/tests/test_llm.py
+@@ -242,6 +242,41 @@ def test_init_llm_json_mode_response_format(monkeypatch):
+     assert seen["kwargs"]["response_format"] == {"type": "json_object"}
+ 
+ 
++# —— retry=False：页面级 130s 导读调用的瞬态错误零重试（2026-12-22 本期心跳洞察）——
++# 默认两层重试（litellm num_retries=2 + ChatLiteLLM tenacity 1 次）下服务端最坏
++# 3×120s，前端 130s 早已放弃仍续烧 token；retry=False 两层同关，最坏 = 单次 timeout
++
++
++def test_init_llm_retry_false_disables_both_retry_layers(monkeypatch):
++    _use_test_db(monkeypatch)
++    _activate()
++    m = llm.init_llm(retry=False)
++    assert m.model_kwargs["num_retries"] == 0  # litellm 层（openai SDK max_retries 同源）
++    assert m.max_retries == 0  # ChatLiteLLM tenacity 层（引擎默认 1）
++    # 默认实例两层重试不变；retry 参与微缓存键——不与默认实例串用
++    d = llm.init_llm()
++    assert d is not m
++    assert d.model_kwargs["num_retries"] == 2 and d.max_retries == 1
++
++
++def test_call_llm_retry_false_times_out_after_single_attempt(monkeypatch):
++    # 单次超时即上抛（默认 tenacity 层会 4s 退避后再等满一个 timeout）；timeout 档不变
++    _use_test_db(monkeypatch)
++    _activate()
++    calls = {"n": 0}
++
++    def fake(**kwargs):
++        calls["n"] += 1
++        assert kwargs["num_retries"] == 0
++        assert kwargs["timeout"] == llm._CALL_TIMEOUT_S
++        raise llm.litellm.Timeout("timed out", "deepseek/deepseek-chat", "deepseek")
++
++    monkeypatch.setattr(llm.litellm, "completion", fake)
++    with pytest.raises(llm.litellm.Timeout):
++        llm.call_llm([{"role": "user", "content": "洞察"}], retry=False)
++    assert calls["n"] == 1
++
++
+ # —— ClaraChatModel：消息转换 / 工具 / 思考内容 ——
+ 
+ 
+diff --git a/backend/tests/test_stats.py b/backend/tests/test_stats.py
+--- a/backend/tests/test_stats.py
++++ b/backend/tests/test_stats.py
+@@ -373,6 +373,27 @@ def test_insight_strips_tail_and_persists_facts(fresh_db, monkeypatch):
+     assert len(facts) == 1 and facts[0].topic == "节奏"
+ 
+ 
++def test_insight_llm_call_is_single_shot(fresh_db, monkeypatch):
++    """页面级 130s 导读：LLM 调用 retry=False——两层重试全关，服务端最坏耗时 =
++    单次 120s，前端放弃后不再续烧 token（2026-12-22）。"""
++    from conftest import TestingSessionLocal
++
++    _seed_activity()  # 非零数据绕过零数据早退
++    stats_svc._INSIGHT_CACHE.clear()
++    seen: dict = {}
++
++    def fake_llm(messages, **kw):
++        seen.update(kw)
++        return "【总评】稳。"
++
++    monkeypatch.setattr(stats_svc, "call_llm", fake_llm)
++    with TestingSessionLocal() as db:
++        out = stats_svc.generate_insight(db, days=7)
++    stats_svc._INSIGHT_CACHE.clear()
++    assert out == "【总评】稳。"
++    assert seen.get("retry") is False
++
++
+ # —— 教练闭环（目标 / 建议打卡 / 个人分位基线 / 复盘引导）——————————————
+ 
+ 
+diff --git a/src/components/ReportsPanel.tsx b/src/components/ReportsPanel.tsx
+--- a/src/components/ReportsPanel.tsx
++++ b/src/components/ReportsPanel.tsx
+@@ -428,8 +428,15 @@ function ReportsPanel({
+         setInsightUpdatedAt(fmtClock(new Date()));
+       })
+       .catch((e) => {
+-        if (e instanceof DOMException && e.name === "AbortError") return;
+-        setInsightError(e instanceof Error ? e.message : "小结生成失败");
++        // 外部 signal 已 abort = 用户取消 / 切范围 / 卸载，静默；否则 AbortError 即请求层
++        // 130s 超时——此前把一切 AbortError 当取消 return，超时落到「暂无小结」空态且
++        // 无任何提示（2026-12-22）
++        if (controller.signal.aborted) return;
++        setInsightError(
++          e instanceof DOMException && e.name === "AbortError"
++            ? "生成超时：模型未在 130 秒内返回，请稍后重试"
++            : e instanceof Error ? e.message : "小结生成失败",
++        );
+       })
+       .finally(() => {
+         if (insightAbortRef.current === controller) {
+@@ -481,8 +488,13 @@ function ReportsPanel({
+       if (controller.signal.aborted) return;
+       setReports((list) => [row, ...list]);
+     } catch (e) {
+-      if (e instanceof DOMException && e.name === "AbortError") return;
+-      setGenError(e instanceof Error ? `生成失败：${e.message}` : "报告生成失败，请稍后重试。");
++      // 同 loadInsight：外部 signal 已 abort 才是取消；请求层 130s 超时须显式报错
++      if (controller.signal.aborted) return;
++      setGenError(
++        e instanceof DOMException && e.name === "AbortError"
++          ? "生成超时：模型未在 130 秒内返回，请稍后重试。"
++          : e instanceof Error ? `生成失败：${e.message}` : "报告生成失败，请稍后重试。",
++      );
+     } finally {
+       if (genAbortRef.current === controller) {
+         genAbortRef.current = null;
+diff --git a/src/components/ScheduleCanvas.tsx b/src/components/ScheduleCanvas.tsx
+--- a/src/components/ScheduleCanvas.tsx
++++ b/src/components/ScheduleCanvas.tsx
+@@ -1888,7 +1888,13 @@ function ScheduleCanvas({
+       await submitMinutes(detailTask.id, text, undefined, ac.signal);
+       setDetail(null);
+     } catch (e) {
+-      if ((e as { name?: string })?.name === "AbortError") return;
++      // 外部 signal 已 abort = 取消（重提/卸载），静默；否则 AbortError 即请求层
++      // 130s 超时——此前一律当取消 return，超时无任何提示（同 ReportsPanel 口径）
++      if (ac.signal.aborted) return;
++      if ((e as { name?: string })?.name === "AbortError") {
++        setMinutesError("提炼超时：模型未在 130 秒内返回，请稍后重试");
++        return;
++      }
+       const msg = (e as { detail?: string }).detail;
+       setMinutesError(msg || "提炼失败，请稍后重试");
+     } finally {
+diff --git a/src/lib/api.test.ts b/src/lib/api.test.ts
+--- a/src/lib/api.test.ts
++++ b/src/lib/api.test.ts
+@@ -4,7 +4,9 @@ import {
+   epochDayOf,
+   errDetail,
+   formatRelativeDay,
++  getJson,
+   priorityToNum,
++  request,
+   toFrontendProject,
+   toFrontendTask,
+   toNaiveLocalISO,
+@@ -127,3 +129,57 @@ describe("api pure helpers", () => {
+     expect(scheduled.rescheduleCount).toBe(3);
+   });
+ });
++
++// —— 请求层中止归因（2026-12-22 本期心跳洞察：130s 超时被当用户取消静默吞掉）——
++// getJson / request 的超时与外部 signal 取消都以 AbortError 拒绝（name 约定不动），
++// 区分靠 message 携带的「超时」事实 + 调用方自查外部 signal.aborted
++describe("getJson / request abort attribution", () => {
++  afterEach(() => {
++    vi.unstubAllGlobals();
++  });
++
++  /** 挂起的 fetch 替身：对齐浏览器——中止时以 signal.reason 拒绝 */
++  function stubHangingFetch(): void {
++    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) =>
++      new Promise<Response>((_resolve, reject) => {
++        const signal = init?.signal;
++        if (signal?.aborted) {
++          reject(signal.reason);
++          return;
++        }
++        signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
++      }));
++  }
++
++  async function rejection(p: Promise<unknown>): Promise<Error> {
++    return (await p.catch((e: unknown) => e as Error)) as Error;
++  }
++
++  it("getJson timeout rejects with AbortError whose message names the timeout", async () => {
++    stubHangingFetch();
++    const err = await rejection(getJson("/api/stats/insight", 30));
++    expect(err).toBeInstanceOf(DOMException);
++    expect(err.name).toBe("AbortError");
++    expect(err.message).toContain("超时");
++    expect(err.message).toContain("GET /api/stats/insight");
++  });
++
++  it("getJson external abort keeps AbortError without timeout wording", async () => {
++    stubHangingFetch();
++    const external = new AbortController();
++    const pending = getJson("/api/x", 60_000, external.signal);
++    external.abort();
++    const err = await rejection(pending);
++    expect(err.name).toBe("AbortError");
++    expect(err.message).not.toContain("超时");
++  });
++
++  it("request timeout rejects with AbortError whose message names the timeout", async () => {
++    stubHangingFetch();
++    const err = await rejection(request("POST", "/api/stats/reports", { period: "week" }, 30));
++    expect(err).toBeInstanceOf(DOMException);
++    expect(err.name).toBe("AbortError");
++    expect(err.message).toContain("超时");
++    expect(err.message).toContain("POST /api/stats/reports");
++  });
++});
+diff --git a/src/lib/api.ts b/src/lib/api.ts
+--- a/src/lib/api.ts
++++ b/src/lib/api.ts
+@@ -39,6 +39,17 @@ async function withStartupRetry<T>(fn: () => Promise<T>): Promise<T> {
+   }
+ }
+ 
++// 请求层超时中止（getJson/request 共用）：带 reason 的 AbortError。fetch 以
++// signal.reason 拒绝——name 保持 AbortError（设置页各探测钮按 name 识别超时的既有
++// 约定不动），message 携带「超时」事实。带外部 signal 的调用方（用户可取消）须以
++// 「外部 signal 是否 aborted」区分取消与超时，不可把一切 AbortError 当取消静默
++// （2026-12-22 本期心跳洞察：130s 超时被当取消 → 落「暂无小结」空态掩盖超时）
++const timeoutAbort = (method: string, path: string, timeoutMs: number) =>
++  new DOMException(
++    `${method} ${path} 超时（${Math.round(timeoutMs / 1000)} 秒）`,
++    "AbortError",
++  );
++
+ // —— 后端出参形状（schemas.py TaskOut / ProjectOut，只声明消费的字段）——
+ export type ApiTask = {
+   id: string;
+@@ -91,7 +102,9 @@ export async function getJson<T>(
+     if (externalSignal.aborted) controller.abort();
+     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+   }
+-  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
++  const timer = timeoutMs > 0
++    ? setTimeout(() => controller.abort(timeoutAbort("GET", path, timeoutMs)), timeoutMs)
++    : undefined;
+   let res: Response;
+   try {
+     res = await withStartupRetry(() =>
+@@ -448,7 +461,9 @@ export type StatsReportRow = {
+ export const fetchStatsSummary = (days: 7 | 30 | 90) =>
+   getJson<StatsSummary>(`/api/stats/summary?days=${days}`);
+ 
+-/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s，支持取消）。 */
++/** AI 动态洞察（后端一天 TTL 缓存；refresh=true 跳过缓存手动重新生成；P1-7 统一 130s，支持取消）。
++ *  130s > 服务端单次 120s LLM 超时：generate_insight 走 call_llm(retry=False)（litellm
++ *  num_retries + ChatLiteLLM tenacity 两层重试全关），客户端放弃后服务端不再续烧 token。 */
+ export const fetchStatsInsight = (days: 7 | 30 | 90, refresh = false, signal?: AbortSignal) =>
+   getJson<{ insight: string }>(
+     `/api/stats/insight?days=${days}${refresh ? "&refresh=1" : ""}`,
+@@ -715,7 +730,9 @@ export async function request<T>(
+     if (externalSignal.aborted) controller.abort();
+     else externalSignal.addEventListener("abort", onExternalAbort, { once: true });
+   }
+-  const timer = timeoutMs > 0 ? setTimeout(() => controller.abort(), timeoutMs) : undefined;
++  const timer = timeoutMs > 0
++    ? setTimeout(() => controller.abort(timeoutAbort(method, path, timeoutMs)), timeoutMs)
++    : undefined;
+   let res: Response;
+   try {
+     res = await withStartupRetry(() =>

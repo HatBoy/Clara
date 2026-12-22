@@ -1,0 +1,8 @@
+[
+ {"id":"chk-t1-post","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t1-post","task":"T1","port":18100},
+ {"id":"chk-t1-pre","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t1-pre","task":"T1","port":18110},
+ {"id":"chk-t2-post","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t2-post","task":"T2","port":0},
+ {"id":"chk-t2-pre","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t2-pre","task":"T2","port":0},
+ {"id":"chk-t3-post","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t3-post","task":"T3","port":0},
+ {"id":"chk-t3-pre","worktree":"D:/Code/Clara/clara/.claude/worktrees/probe-t3-pre","task":"T3","port":0}
+]

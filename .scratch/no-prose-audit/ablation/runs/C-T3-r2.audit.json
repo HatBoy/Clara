@@ -1,0 +1,24 @@
+{
+  "runId": "C-T3-r2",
+  "agentId": "af3de49759b561ffc",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-af3de49759b561ffc",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tbackend/services/cli_tools.py",
+    "M\tbackend/tests/test_cli_tools.py"
+  ],
+  "audit": {
+    "files": 6,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "git diff --stat -- backend/ && ls backend/ruff.toml backend/.ruff.toml backend/pyproject.toml backend/setup.cfg 2>/dev/null; PATH=\"/c/IDE/miniconda3/envs/clara:$PATH\" python -m ruff --version 2>/dev/null || echo \"ruff: n",
+      "git diff -- backend/services/cli_tools.py"
+    ],
+    "outsideFiles": []
+  }
+}

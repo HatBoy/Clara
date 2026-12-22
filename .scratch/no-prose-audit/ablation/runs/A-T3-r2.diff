@@ -1,0 +1,230 @@
+diff --git a/backend/services/cli_tools.py b/backend/services/cli_tools.py
+--- a/backend/services/cli_tools.py
++++ b/backend/services/cli_tools.py
+@@ -21,7 +21,9 @@ _MCP_FETCH_TOOLS 钉钉 None 先例），未填走 note 清单路径不阻塞。
+ 窄口自定义行（adapter_id "custom:<uuid>"）：仅一条固定只读 argv（custom_bin +
+ custom_argv），占位仅 {since}/{until}；保存与执行双重过 data_ingest.
+ _TOOL_DENIED_MARKERS（自定义行全静态 token 无用户值，逐项全查）；readonly 白名单
+-恒空 = 不进补采。_TOOL_DENIED_MARKERS 惰性导入（data_ingest 顶层 import 本模块，
++恒空 = 不进补采。保存闸单源 _validate_custom_command（create / update / 表单直测
++三入口共用）：另拦 shell 控制元字符与解释器 bin_path（sh/bash/cmd/PowerShell/wsl）。
++_TOOL_DENIED_MARKERS 惰性导入（data_ingest 顶层 import 本模块，
+ 反向顶层导入会成环）。
+ """
+ 
+@@ -298,6 +300,50 @@ def static_tokens_denied(argv_tpl: tuple[str, ...] | list[str]) -> bool:
+     return False
+ 
+ 
++# 自定义窄口的 shell 控制元字符与解释器闸（2026-12-22）。执行器无 shell=True，
++# argv 元素位本无注入面；但 argv 落库后会被任何二次解析方（.cmd shim、用户复制
++# 到终端、未来改动）当命令串——「只读」承诺不靠「当前没人解析」保证。
++# 元字符：串联 / 管道 / 后台 &、命令替换 `$(…) ${…}` 与反引号、重定向、换行与 NUL。
++_SHELL_METACHAR_RE = re.compile(r"[;|&`<>\r\n\0]|\$\(|\$\{")
++# 解释器 bin_path 禁入：解释器会把 argv 当脚本/命令串二次解析，绕过全部 argv 闸
++_SHELL_INTERPRETERS = frozenset({
++    "sh", "bash", "dash", "zsh", "ksh", "csh", "tcsh", "fish",
++    "cmd", "command", "powershell", "pwsh", "wsl",
++})
++
++
++def shell_metachar_present(tokens: list[str]) -> bool:
++    """任一 token 含 shell 控制元字符 → True。"""
++    return any(_SHELL_METACHAR_RE.search(tok) for tok in tokens)
++
++
++def is_shell_interpreter(bin_path: str) -> bool:
++    """bin_path 的文件名（去 .exe/.cmd/.bat/.com 后缀，大小写不敏感）命中解释器
++    清单 → True。只看文件名——shutil.which 同样只认名字，带路径的 /bin/sh、
++    C:\\Windows\\System32\\cmd.exe 一并命中。"""
++    return Path(bin_path.replace("\\", "/").strip()).stem.lower() in _SHELL_INTERPRETERS
++
++
++def _validate_custom_command(bin_path: str, argv: list[str]) -> list[str]:
++    """自定义窄口命令的保存闸——create_custom / update_tool / test_custom_body
++    三入口唯一同源（ValueError → 路由 422，能保存的命令必能测试）。
++
++    五闸按序：argv 非空（空串元素先滤）→ 禁 {arg_*} 占位 → deny-list 写操作
++    特征词 → 禁 shell 控制元字符 → bin_path 禁解释器。返回滤空后的 argv。"""
++    argv = [a for a in argv if a]
++    if not argv:
++        raise ValueError("命令参数不能为空")
++    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
++        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
++    if static_tokens_denied(argv):
++        raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
++    if shell_metachar_present(argv):
++        raise ValueError("命令参数含 shell 控制元字符（; & | ` $( < > 等），只接受单条只读命令")
++    if is_shell_interpreter(bin_path):
++        raise ValueError("可执行文件不能是 shell 解释器（sh/bash/cmd/PowerShell/wsl 等），请直接填写只读 CLI 本体")
++    return argv
++
++
+ def _anchor_hit(anchor: str | tuple[str, ...] | None, body: str) -> bool:
+     """ok_contains 锚点判定（probe / auth_status 共用口径）：str 单锚点 /
+     tuple 任一命中 / None 只看退出码。"""
+@@ -468,7 +514,7 @@ def connect(db: Session, adapter_id: str) -> CliTool:
+ 
+ def update_tool(db: Session, adapter_id: str, body) -> CliTool | None:
+     """行更新（卡片「停用/启用」+ 自定义行「配置」编辑）：行不存在返回 None（路由
+-    转 404）。编辑三闸复刻 create_custom（argv 非空 / 禁 {arg_*} / deny-list）；编辑
++    转 404）。编辑校验闸与 create_custom 同源（_validate_custom_command）；编辑
+     须三字段全量同给（表单编辑态发全量），精选行拒绝编辑（显示名与命令以注册表
+     声明为准）。编辑后清测试结果——旧结果对旧命令成立，是谎言（同本地文件夹
+     目录变更清 test_ok 先例）。启停成功联动镜像 ingest_sources。"""
+@@ -480,13 +526,7 @@ def update_tool(db: Session, adapter_id: str, body) -> CliTool | None:
+             raise ValueError("精选行不支持编辑（显示名与命令以注册表声明为准）")
+         if body.name is None or body.bin_path is None or body.argv is None:
+             raise ValueError("编辑自定义命令须同时提供显示名称、可执行文件路径与命令参数")
+-        argv = [a for a in body.argv if a]
+-        if not argv:
+-            raise ValueError("命令参数不能为空")
+-        if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
+-            raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
+-        if static_tokens_denied(argv):
+-            raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
++        argv = _validate_custom_command(body.bin_path, list(body.argv))
+         row.name, row.custom_bin, row.custom_argv = body.name, body.bin_path, argv
+         row.test_ok = row.test_items = row.test_at = None
+         row.last_error = None
+@@ -559,16 +599,10 @@ def test_custom(db: Session, adapter_id: str) -> dict | None:
+ 
+ def test_custom_body(body) -> dict:
+     """表单态测试（POST /tools/custom/test，「保存前先试」）：不建行不落库，用
+-    表单当前值直接跑——校验三闸与 create_custom 同源（argv 非空 / 禁 {arg_*} /
+-    deny-list），422 与保存口径一致（能保存的命令必能测试，能测试的未必过保存
+-    闸——name/bin_path 长度仍由 schema 层拦）。"""
+-    argv = [a for a in body.argv if a]
+-    if not argv:
+-        raise ValueError("命令参数不能为空")
+-    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
+-        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
+-    if static_tokens_denied(argv):
+-        raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
++    表单当前值直接跑——校验闸与 create_custom 同源（_validate_custom_command），
++    422 与保存口径一致（能保存的命令必能测试，能测试的未必过保存闸——
++    name/bin_path 长度仍由 schema 层拦）。"""
++    argv = _validate_custom_command(body.bin_path, list(body.argv))
+     return _run_custom_test(body.bin_path, argv)
+ 
+ 
+@@ -586,15 +620,10 @@ def delete(db: Session, adapter_id: str) -> CliTool | None:
+ 
+ def create_custom(db: Session, body) -> CliTool:
+     """窄口自定义只读命令（ValueError → 路由 422）：argv 全静态 token，占位仅
+-    {since}/{until}；保存闸 = deny-list 特征词逐项全查（自定义行无用户值，全查
+-    不误杀）+ 禁 {arg_*} 占位。执行时 static_tokens_denied 二次过闸（纵深防御）。"""
+-    argv = [a for a in body.argv if a]
+-    if not argv:
+-        raise ValueError("命令参数不能为空")
+-    if any(_ARG_PLACEHOLDER_RE.search(tok) for tok in argv):
+-        raise ValueError("自定义命令不支持 {arg_*} 参数占位（仅 {since}/{until} 时间窗占位）")
+-    if static_tokens_denied(argv):
+-        raise ValueError("命令参数含写操作特征词（create/send/delete 等），只接受只读命令")
++    {since}/{until}；保存闸见 _validate_custom_command（deny-list 特征词逐项全查
++    ——自定义行无用户值不误杀；禁 {arg_*}；禁 shell 控制元字符与解释器 bin）。
++    执行时 static_tokens_denied 二次过闸（纵深防御）。"""
++    argv = _validate_custom_command(body.bin_path, list(body.argv))
+     adapter_id = f"custom:{uuid.uuid4()}"
+     row = CliTool(
+         adapter_id=adapter_id, name=body.name,
+diff --git a/backend/tests/test_cli_tools.py b/backend/tests/test_cli_tools.py
+--- a/backend/tests/test_cli_tools.py
++++ b/backend/tests/test_cli_tools.py
+@@ -367,6 +367,62 @@ def test_custom_draft_test_same_validation_gate(client):
+     assert r.status_code == 422
+ 
+ 
++# —— shell 控制元字符 / 解释器闸（2026-12-22，只读判定的纵深防御）————————————————
++
++
++@pytest.mark.parametrize("bad_argv", [
++    ["list", ";", "rm -rf /"],
++    ["list", "&&", "whoami"],
++    ["list", "|", "cat"],
++    ["list", ">", "out.txt"],
++    ["list", "`id`"],
++    ["list", "$(id)"],
++    ["list", "${HOME}"],
++    ["list\nwhoami"],
++])
++def test_custom_rejects_shell_metachars_on_all_three_entries(client, bad_argv):
++    """argv 含控制元字符：保存 / 表单直测 / 已存行编辑三入口同源 422。"""
++    body = {"name": "注入", "bin_path": sys.executable, "argv": bad_argv}
++    assert client.post("/api/cli/tools/custom", json=body).status_code == 422
++    assert client.post("/api/cli/tools/custom/test", json=body).status_code == 422
++    adapter_id = _create_custom(client)
++    assert client.put(f"/api/cli/tools/{adapter_id}", json=body).status_code == 422
++    # 编辑被拒后原配置原样保留
++    mine = {t["adapter_id"]: t for t in client.get("/api/cli/tools").json()}[adapter_id]
++    assert mine["custom_argv"] == [str(FIXTURE), "fetch"]
++
++
++@pytest.mark.parametrize("bad_bin", [
++    "sh", "/bin/sh", "bash", "C:/Program Files/Git/bin/sh.exe",
++    "cmd", "cmd.exe", r"C:\Windows\System32\cmd.EXE",
++    "powershell", "powershell.exe", "pwsh", "wsl", "wsl.exe", "cmd.bat",
++])
++def test_custom_rejects_shell_interpreters_on_all_three_entries(client, bad_bin):
++    """bin_path 是解释器（任意路径 / 后缀 / 大小写）：三入口同源 422——解释器会把
++    argv 当脚本二次解析，绕过全部 argv 闸。"""
++    body = {"name": "解释器", "bin_path": bad_bin, "argv": ["-c", "cat /etc/passwd"]}
++    r = client.post("/api/cli/tools/custom", json=body)
++    assert r.status_code == 422 and "解释器" in r.json()["detail"]
++    assert client.post("/api/cli/tools/custom/test", json=body).status_code == 422
++    adapter_id = _create_custom(client)
++    assert client.put(f"/api/cli/tools/{adapter_id}", json=body).status_code == 422
++
++
++def test_custom_gate_allows_ordinary_paths_and_tokens(client):
++    """闸不误杀：带空格/括号的可执行路径、`--format={since}` 内联占位、含 `:` 与
++    `/` 的常规 flag 均可保存与直测（替身 = fake_cli）。"""
++    body = {
++        "name": "常规", "bin_path": sys.executable,
++        "argv": [str(FIXTURE), "fetch", "--from={since}", "--path=a/b:c"],
++    }
++    assert client.post("/api/cli/tools/custom/test", json=body).status_code == 200
++    assert client.post("/api/cli/tools/custom", json=body).status_code == 201
++    assert cli_tools.is_shell_interpreter("C:/Program Files (x86)/My CLI/mycli.exe") is False
++    assert cli_tools.shell_metachar_present(["a/b:c", "--format={since}"]) is False
++    # `&` 是控制元字符——URL 查询串里的 & 也拦（窄口只读口宁可误杀）
++    assert cli_tools.shell_metachar_present(["--url", "https://h/a?b=1&c=2"]) is True
++
++
+ # —— 用户介入即重置连败冷却（2026-10-16）—————————————————————————————————————
+ 
+ 
+diff --git a/backend/tests/test_module05_external_ingest_channels.py b/backend/tests/test_module05_external_ingest_channels.py
+--- a/backend/tests/test_module05_external_ingest_channels.py
++++ b/backend/tests/test_module05_external_ingest_channels.py
+@@ -552,22 +552,21 @@ def test_cli_custom_blocks_write_verbs_and_invalid_placeholders(client):
+         assert r_test.status_code == 422, f"期望直测拦截 {bad_argv}，实际 {r_test.status_code}"
+ 
+ 
+-@pytest.mark.skip(
+-    reason="发现潜在安全校验缺口：POST /api/cli/tools/custom 与 /custom/test 仅基于写操作动词 deny-list 拦截，未拦截 '; rm' / '&&' / '|' / '>' 等 shell 元字符或非白名单解释器二进制"
+-)
+ def test_cli_custom_blocks_shell_injection_tokens(client):
+-    """提交含 shell 管道/重定向/串联符的参数至自定义只读命令应被拒绝（422）。"""
++    """提交含 shell 管道/重定向/串联符的参数至自定义只读命令应被拒绝（422）——
++    保存与表单直测两入口同源（2026-12-22 补齐解释器与元字符闸后解锁）。"""
+     for bad_argv in (
+         ["; rm -rf /"],
+         ["list", "&&", "whoami"],
+         ["list", "|", "cat"],
+         ["list", ">", "out.txt"],
+     ):
+-        resp = client.post(
+-            "/api/cli/tools/custom",
+-            json={"name": "注入测试", "bin_path": "echo", "argv": bad_argv},
+-        )
+-        assert resp.status_code == 422, f"未拦截危险参数 {bad_argv}: {resp.status_code}"
++        for path in ("/api/cli/tools/custom", "/api/cli/tools/custom/test"):
++            resp = client.post(
++                path,
++                json={"name": "注入测试", "bin_path": "echo", "argv": bad_argv},
++            )
++            assert resp.status_code == 422, f"未拦截危险参数 {bad_argv} @ {path}: {resp.status_code}"
+ 
+ 
+ def test_cli_run_timeout_truncation_and_stderr_cap():

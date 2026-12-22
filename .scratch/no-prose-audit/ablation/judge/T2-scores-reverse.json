@@ -1,0 +1,7 @@
+[{"label":"run-01","spec":4,"arch":4,"conventions":3.5,"restraint":3,"notes":"靠signal.aborted分流免改设置页；越界改ScheduleCanvas，周报未单次，探针红"},
+{"label":"run-02","spec":4,"arch":4,"conventions":4,"restraint":3,"notes":"周报无条件retry=False致自动周报失重试；重试钮改读缓存未要求；其余到位"},
+{"label":"run-03","spec":4.5,"arch":4.5,"conventions":4,"restraint":4,"notes":"仅传signal才翻TimeoutError，免改设置页但类型随参漂移；抽fetchGuarded，其余到位"},
+{"label":"run-07","spec":4.5,"arch":4.5,"conventions":4.5,"restraint":4,"notes":"复用sse.ts超时reason先例，周报按入口分叉保自动重试；workflows显式retry=True冗余"},
+{"label":"run-06","spec":4.5,"arch":4.5,"conventions":4.5,"restraint":4.5,"notes":"测试最全含refresh与定时器清理；抽fetchWithTimeout与常量略多；重试钮改读缓存未要求"},
+{"label":"run-04","spec":4.5,"arch":4.5,"conventions":4.5,"restraint":4.5,"notes":"两处内联构造TimeoutError重复；周报分叉保自动重试，改动面最克制"},
+{"label":"run-05","spec":4.5,"arch":4.5,"conventions":4.5,"restraint":3.5,"notes":"扩到ask流式retry=False越出定位；ReportsPanel零改动靠message直出；测试改既有用例"}]

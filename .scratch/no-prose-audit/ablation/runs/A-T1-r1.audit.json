@@ -1,0 +1,39 @@
+{
+  "runId": "A-T1-r1",
+  "agentId": "ab95d8cb2a791f483",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ab95d8cb2a791f483",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md",
+    "backend/tests/test_probe_arch.py",
+    "scripts/smoke-draft-edit-alignment.mjs"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "A\tbackend/tests/test_probe_arch.py",
+    "M\tpackage.json",
+    "A\tscripts/smoke-draft-edit-alignment.mjs",
+    "A\tscripts/smoke-draft-edit-grid.mjs",
+    "M\tsrc/components/CopilotPanel.css",
+    "M\tsrc/components/CopilotPanel.tsx",
+    "M\tsrc/components/DataSourcePanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.css",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/components/TaskEditControls.tsx",
+    "M\tsrc/components/WhenPicker.tsx",
+    "M\tsrc/widget/WidgetWindow.tsx",
+    "M\tsrc/widget/widget.css"
+  ],
+  "audit": {
+    "files": 19,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ab95d8cb2a791f483 && npx tsc --noEmit 2>&1 | head -30; echo \"tsc exit=${PIPESTATUS[0]}\"; npm run lint 2>&1 | tail -20; echo \"lint exit=${PIPESTATUS[0]}\"; git diff --stat",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ab95d8cb2a791f483 && git diff --stat",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ab95d8cb2a791f483 && git diff src/components/DataSourcePanel.tsx src/components/TaskEditControls.tsx src/widget/ src/components/WhenPicker.tsx",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ab95d8cb2a791f483 && git diff src/components/CopilotPanel.tsx | grep \"^[-+]\" | grep -v \"^+++\\|^---\" | head -120"
+    ],
+    "outsideFiles": []
+  }
+}

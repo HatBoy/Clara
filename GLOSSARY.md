@@ -16,6 +16,7 @@
 - **同步域写事务（writing）**：`sync_engine.writing(db)`——同步域写事务（登记式删除 + 退出逆拓扑统一执行 + commit/rollback）的单源。
 - **任务数据 store（taskStore）**：`src/lib/taskStore.ts`——tasks/projects/loadedFromDay 的两窗单源与统一写命令入口（跨窗一致性靠内嵌 notifyPeer）。
 - **找槽单源（candidate_slots）**：`services/tasks.py`——找槽单源（suggest_slot 是其 k=1 薄包装）；finder 的十约束组装在 `agents/scheduler/finder.pick_candidate`。
+- **本地缓存（Local Cache）**：本机衍生的临时结果存储，可随时重算、带过期时间（TTL / 跨自然日），不纳入多设备同步；区别于永久留档的业务产物（如 `StatsReport`）。
 
 ## 前端
 
@@ -34,6 +35,7 @@
 - **周期复盘报告（StatsReport）**：周/月锚定周期的 AI 报告留档（手动生成
   或周日晚自动），带建议打卡清单（advice_items 四态）与成长对比；统计页
   「周期复盘」区块展示的是它——结构化留档产物，非对话过程。
+- **本期小结（AI 洞察 / Stats Insight）**：统计报告页「概览」顶部按滚动窗口（近 7/30/90 天）生成的三段式 AI 小结，属带过期策略的**本地缓存**产物，非永久留档；与**周期复盘报告**分属不同口径与生命周期。
 - **复盘上下文（build_review_context）**：名字带「复盘」但与复盘引导会话
   无关——洞察/报告/问答三调用点共用的注入构建器（画像/分位基线/上期
   报告结论/偏差聚类/行为模式），统计域 LLM 注入的单源。

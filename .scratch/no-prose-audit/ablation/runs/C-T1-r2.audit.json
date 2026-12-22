@@ -1,0 +1,31 @@
+{
+  "runId": "C-T1-r2",
+  "agentId": "a2287d0b3299b4fe7",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a2287d0b3299b4fe7",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tpackage.json",
+    "A\tscripts/smoke-draft-edit-layout.mjs",
+    "M\tsrc/components/CopilotPanel.css",
+    "M\tsrc/components/CopilotPanel.tsx",
+    "M\tsrc/components/DataSourcePanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.css",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/components/TaskEditControls.tsx",
+    "M\tsrc/components/WhenPicker.tsx",
+    "M\tsrc/widget/WidgetWindow.tsx"
+  ],
+  "audit": {
+    "files": 19,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2287d0b3299b4fe7 && git diff --stat -- src package.json && git diff src/components/ScheduleCanvas.tsx | grep \"^[-+]\" | grep -v \"^[-+][-+]\" | head -80"
+    ],
+    "outsideFiles": []
+  }
+}

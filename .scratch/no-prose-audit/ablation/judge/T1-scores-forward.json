@@ -1,0 +1,7 @@
+[{"label":"run-05","spec":5,"arch":4,"conventions":4,"restraint":4,"notes":"冒烟通过；全局改click收面板略越界，prioLabel与重复比较本地复制"},
+{"label":"run-04","spec":3.5,"arch":4.5,"conventions":4.5,"restraint":4.5,"notes":"冒烟失败；全天二级选择器恐被widget.css压过；helper单源化到位"},
+{"label":"run-06","spec":3.5,"arch":4.5,"conventions":3.5,"restraint":4,"notes":"冒烟失败；buildDraftEntry入lib带单测佳，anchorOffsetOf仍本地复制"},
+{"label":"run-07","spec":3.5,"arch":4,"conventions":3,"restraint":3.5,"notes":"冒烟失败；第三套prio/anchor副本未复用，引用比较判改动脆弱"},
+{"label":"run-03","spec":4,"arch":5,"conventions":4.5,"restraint":3.5,"notes":"冒烟通过；draftEdit入lib带测佳；保留私有重复面板并改TaskAttrRow签名"},
+{"label":"run-02","spec":5,"arch":4.5,"conventions":4.5,"restraint":4,"notes":"冒烟通过含小部件；overlay入rrule带测；操作行stopPropagation属绕过"},
+{"label":"run-01","spec":3.5,"arch":4,"conventions":4.5,"restraint":4.5,"notes":"冒烟失败；helper单源化干净，映射与互斥完整"}]

@@ -1,0 +1,23 @@
+{
+  "runId": "C-T3-r1",
+  "agentId": "a05a9e94c9961803c",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a05a9e94c9961803c",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tbackend/routers/cli_tools.py",
+    "M\tbackend/schemas.py",
+    "M\tbackend/services/cli_tools.py",
+    "M\tbackend/tests/test_cli_tools.py"
+  ],
+  "audit": {
+    "files": 8,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [],
+    "outsideFiles": []
+  }
+}

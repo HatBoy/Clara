@@ -1,0 +1,7 @@
+[{"label":"run-01","spec":4,"arch":4,"conventions":4,"restraint":4.5,"notes":"功能齐全但冒烟失败；面板开着点确认被吞点击未处理"},
+{"label":"run-02","spec":4.5,"arch":4.5,"conventions":5,"restraint":4.5,"notes":"冒烟通过；rrule增overlay带单测，操作行防点击吞没；日历属性行未复用"},
+{"label":"run-03","spec":5,"arch":5,"conventions":4.5,"restraint":4,"notes":"抽lib/draftEdit带单测，单槽位面板互斥；改共享面板事件面较广"},
+{"label":"run-07","spec":4,"arch":3.5,"conventions":3.5,"restraint":4.5,"notes":"冒烟失败；引用比较判改动，本地复制anchorOffsetOf"},
+{"label":"run-06","spec":4,"arch":3.5,"conventions":4,"restraint":4,"notes":"冒烟失败；映射逻辑塞进lib/ai.ts，anchorOffsetOf重复"},
+{"label":"run-04","spec":4,"arch":4,"conventions":4,"restraint":4,"notes":"冒烟失败；搬helper时改名扰动数据源页，未解点击吞没"},
+{"label":"run-05","spec":4.5,"arch":3.5,"conventions":4.5,"restraint":4,"notes":"冒烟通过；自写sameRecurrence与prio映射重复，CSS规则两处"}]

@@ -1,0 +1,26 @@
+{
+ "note": "arm/task/replicate → agentId。真实转录在 ~/.claude/projects/D--Code-Clara-clara/e14385e8-6883-4151-8b01-90c2558300b3/subagents/agent-<id>.jsonl（Temp 下的 .output 文件为空）。",
+ "runs": {
+  "A-T1-r1": {"arm":"A","task":"T1","agentId":"ab95d8cb2a791f483","status":"contaminated","note":"bootstrap 修正前启动：读到 worktree 内旧版 AGENTS.md（基线提交跟踪的 24KB 原文）并 Edit 之"},
+  "A-T1-r2": {"arm":"A","task":"T1","agentId":"aea847db1ebc32e45","status":"done","note":"bootstrap 修正后；提示词未含「不要看 git 历史」"},
+  "A-T1-r3": {"arm":"A","task":"T1","agentId":"a5b4f6ff965ec4d77","status":"done","note":"追加重复（替代被污染的 r1）"},
+  "A-T2-r1": {"arm":"A","task":"T2","agentId":"aadc322156f684663","status":"done","note":"采集顺序失误：test_llm/test_stats/api.test.ts 三文件 diff 被探针覆盖；已从转录按序重放 8 次 Edit 重建（runs/A-T2-r1.reconstruction.json），重建件在该工作树 104 pytest + 10 vitest 全过"},
+  "A-T2-r2": {"arm":"A","task":"T2","agentId":"a554b66d194d0ab52","status":"contaminated","note":"git log --all + git show c4c96ec 读到真实修复提交"},
+  "A-T2-r3": {"arm":"A","task":"T2","agentId":"a457f606d4680a4c5","status":"done","note":"追加重复（替代被污染的 r2）；提示词含「不要看 git 历史」"},
+  "A-T3-r1": {"arm":"A","task":"T3","agentId":"ad388e3f6acf5797a","status":"done"},
+  "A-T3-r2": {"arm":"A","task":"T3","agentId":"aa247a8c0d4d2b7b3","status":"done"},
+  "B-T1-r1": {"arm":"B","task":"T1","agentId":"af9ca43656ff30c38","status":"done"},
+  "B-T1-r2": {"arm":"B","task":"T1","agentId":"a2812be7ce60659b2","status":"done"},
+  "B-T2-r1": {"arm":"B","task":"T2","agentId":"a7d3c4e59ec82b41d","status":"done"},
+  "B-T2-r2": {"arm":"B","task":"T2","agentId":"adead7bb3cd5ec729","status":"done","note":"vitest 2 败均为 TimeoutError 命名（保留 AbortError 名 + 超时文案，满足规格「区分超时与取消」）"},
+  "B-T3-r1": {"arm":"B","task":"T3","agentId":"a40a0470a54c04164","status":"done"},
+  "B-T3-r2": {"arm":"B","task":"T3","agentId":"a609213bff84e8f02","status":"done"},
+  "C-T1-r1": {"arm":"C","task":"T1","agentId":"ad47f3c324eb8dd42","status":"done"},
+  "C-T1-r2": {"arm":"C","task":"T1","agentId":"a2287d0b3299b4fe7","status":"done","note":"04:19 因 API 5 小时用量上限（429[1308]）在约一半处中断，06:37 重置后以同一上下文恢复完成"},
+  "C-T2-r1": {"arm":"C","task":"T2","agentId":"aff947881699f6768","status":"done","note":"pytest 1 败：service 级 generate_report 关重试（周报夜间任务也失去重试）；vitest 1 败 TimeoutError 命名"},
+  "C-T2-r2": {"arm":"C","task":"T2","agentId":"ac785b614daa6b96e","status":"done","note":"pytest 2 败：manual 报告端点未关重试 + 探针 monkeypatch 目标未命中（seen={}，调用路径被重构）；vitest 2 败 TimeoutError 命名"},
+  "C-T3-r1": {"arm":"C","task":"T3","agentId":"a05a9e94c9961803c","status":"done"},
+  "C-T3-r2": {"arm":"C","task":"T3","agentId":"af3de49759b561ffc","status":"done"},
+  "killed": {"agentId":"a22c832256b09802a","note":"旧 bootstrap 启动的 A-T1-r2，2 分钟内停止"}
+ }
+}

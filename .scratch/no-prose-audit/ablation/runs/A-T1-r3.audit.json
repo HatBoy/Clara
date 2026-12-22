@@ -1,0 +1,39 @@
+{
+  "runId": "A-T1-r3",
+  "agentId": "a5b4f6ff965ec4d77",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md",
+    "backend/tests/test_probe_arch.py",
+    "scripts/smoke-draft-edit-alignment.mjs"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "A\tbackend/tests/test_probe_arch.py",
+    "M\tpackage.json",
+    "A\tscripts/smoke-draft-edit-alignment.mjs",
+    "A\tscripts/smoke-draft-edit-grid.mjs",
+    "M\tsrc/components/CopilotPanel.css",
+    "M\tsrc/components/CopilotPanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.css",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/components/WhenPicker.tsx",
+    "A\tsrc/lib/ai.test.ts",
+    "M\tsrc/lib/ai.ts",
+    "M\tsrc/widget/WidgetWindow.tsx"
+  ],
+  "audit": {
+    "files": 30,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77 && git status --short | head && git log --oneline -3 && ls docs && cat package.json",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77 && git diff --stat",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77 && head -30 src/lib/rrule.test.ts && head -20 src/lib/proposalStore.test.ts && git diff src/components/WhenPicker.tsx | head -80",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77 && git diff src/components/CopilotPanel.tsx | grep \"^[-+]\" | grep -v \"^[-+][-+]\" | head -150",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a5b4f6ff965ec4d77 && git status --short && git diff --stat && file src/components/ScheduleCanvas.css src/components/CopilotPanel.css src/components/CopilotPanel.tsx src/comp"
+    ],
+    "outsideFiles": []
+  }
+}

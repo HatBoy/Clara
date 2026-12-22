@@ -1,0 +1,30 @@
+{
+  "runId": "C-T2-r2",
+  "agentId": "ac785b614daa6b96e",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ac785b614daa6b96e",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tbackend/services/llm.py",
+    "M\tbackend/services/stats.py",
+    "M\tbackend/tests/test_llm.py",
+    "M\tbackend/tests/test_stats.py",
+    "M\tsrc/components/ReportsPanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/lib/api.test.ts",
+    "M\tsrc/lib/api.ts"
+  ],
+  "audit": {
+    "files": 9,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ac785b614daa6b96e && git status --short && git diff --stat",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-ac785b614daa6b96e && git diff -- src/components backend/services"
+    ],
+    "outsideFiles": []
+  }
+}

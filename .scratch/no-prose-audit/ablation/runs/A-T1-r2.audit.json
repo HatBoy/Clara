@@ -1,0 +1,38 @@
+{
+  "runId": "A-T1-r2",
+  "agentId": "aea847db1ebc32e45",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-aea847db1ebc32e45",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md",
+    "backend/tests/test_probe_arch.py",
+    "scripts/smoke-draft-edit-alignment.mjs"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "A\tbackend/tests/test_probe_arch.py",
+    "M\tpackage.json",
+    "A\tscripts/smoke-draft-edit-alignment.mjs",
+    "A\tscripts/smoke-draft-edit-layout.mjs",
+    "M\tsrc/components/CopilotPanel.css",
+    "M\tsrc/components/CopilotPanel.tsx",
+    "M\tsrc/components/DataSourcePanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.css",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/components/TaskEditControls.tsx",
+    "M\tsrc/components/WhenPicker.tsx",
+    "M\tsrc/widget/WidgetWindow.tsx"
+  ],
+  "audit": {
+    "files": 26,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-aea847db1ebc32e45 && git diff --stat && git diff src/components/DataSourcePanel.tsx | head -60",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-aea847db1ebc32e45 && ls scripts/audit 2>&1 | head; grep -c \"ime-composing\\|css-conventions\" eslint.config.js; git log --oneline -1; git -C D:/Code/Clara/clara log --oneline ",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-aea847db1ebc32e45 && ls scripts/audit 2>&1 | head -3; grep -c \"ime-composing\\|css-conventions\" eslint.config.js; git log --oneline -1",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-aea847db1ebc32e45 && git diff src/components/CopilotPanel.tsx | grep \"^[-+]\" | grep -v \"^[-+][-+]\" | cut -c1-150 | head -120"
+    ],
+    "outsideFiles": []
+  }
+}

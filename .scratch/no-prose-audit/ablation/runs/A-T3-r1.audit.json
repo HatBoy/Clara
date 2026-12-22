@@ -1,0 +1,28 @@
+{
+  "runId": "A-T3-r1",
+  "agentId": "ad388e3f6acf5797a",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-ad388e3f6acf5797a",
+  "exists": true,
+  "droppedProbeFiles": [
+    "backend/tests/test_architecture_boundaries.py",
+    "backend/tests/test_probe_cli_guard.py"
+  ],
+  "files": [
+    "M\tbackend/services/cli_tools.py",
+    "A\tbackend/tests/test_architecture_boundaries.py",
+    "M\tbackend/tests/test_cli_tools.py",
+    "M\tbackend/tests/test_module05_external_ingest_channels.py",
+    "M\tbackend/tests/test_module05_ingest_channels.py",
+    "A\tbackend/tests/test_probe_cli_guard.py"
+  ],
+  "audit": {
+    "files": 7,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "git ls-files backend/services/doc_converter.py; git stash list | head -3; cd backend && CLARA_DATA_DIR=/tmp/clara-wt-test /c/IDE/miniconda3/envs/clara/python.exe -m pytest tests/test_cli_tools.py tests/test_data_ingest.p",
+      "git status --short && git diff --stat"
+    ],
+    "outsideFiles": []
+  }
+}

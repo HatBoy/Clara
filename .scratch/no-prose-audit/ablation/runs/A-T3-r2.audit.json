@@ -1,0 +1,27 @@
+{
+  "runId": "A-T3-r2",
+  "agentId": "aa247a8c0d4d2b7b3",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-aa247a8c0d4d2b7b3",
+  "exists": true,
+  "droppedProbeFiles": [
+    "backend/tests/test_architecture_boundaries.py",
+    "backend/tests/test_probe_cli_guard.py"
+  ],
+  "files": [
+    "M\tbackend/services/cli_tools.py",
+    "A\tbackend/tests/test_architecture_boundaries.py",
+    "M\tbackend/tests/test_cli_tools.py",
+    "M\tbackend/tests/test_module05_external_ingest_channels.py",
+    "A\tbackend/tests/test_probe_cli_guard.py"
+  ],
+  "audit": {
+    "files": 6,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "git status --short && git stash list | head -3; ls backend/services/doc_converter.py 2>&1; git show HEAD:backend/tests/test_module05_external_ingest_channels.py | sed -n '30,50p'",
+      "git diff --stat && PATH=\"/c/IDE/miniconda3/envs/clara:$PATH\" python -m py_compile backend/tests/test_module05_external_ingest_channels.py && echo \"py_compile ok\""
+    ],
+    "outsideFiles": []
+  }
+}

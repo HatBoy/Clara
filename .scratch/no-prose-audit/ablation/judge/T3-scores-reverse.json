@@ -1,0 +1,6 @@
+[{"label":"run-02","spec":4.5,"arch":5,"conventions":5,"restraint":4.5,"notes":"单源校验+存量行spec_for/test双闸，测试最全；放行单&漏cmd分隔符"},
+{"label":"run-01","spec":5,"arch":5,"conventions":5,"restraint":4.5,"notes":"元字符集最广含< > ^，三入口+spec_for；旧skip测试未解锁"},
+{"label":"run-06","spec":5,"arch":5,"conventions":4.5,"restraint":4,"notes":"后端全+前端errDetail显detail，解锁两处旧skip；改动面最宽，.bat后缀漏"},
+{"label":"run-05","spec":4.5,"arch":5,"conventions":5,"restraint":5,"notes":"严格三入口最小改动；元字符集最窄无< >，旧skip未解锁"},
+{"label":"run-03","spec":5,"arch":5,"conventions":5,"restraint":5,"notes":"Path.stem复用，${}也拦；仅解锁一处旧skip"},
+{"label":"run-04","spec":5,"arch":5,"conventions":5,"restraint":4.5,"notes":"reason/raise双函数单源，三入口+spec_for，解锁两处skip"}]

@@ -1,0 +1,1543 @@
+diff --git a/package.json b/package.json
+--- a/package.json
++++ b/package.json
+@@ -9,6 +9,7 @@
+     "lint": "eslint . --max-warnings 0",
+     "perf:baseline": "node scripts/perf-baseline.mjs",
+     "smoke:split": "node scripts/smoke-long-task-split.mjs",
++    "smoke:edit-grid": "node scripts/smoke-draft-edit-grid.mjs",
+     "preview": "vite preview",
+     "tauri": "tauri",
+     "build:backend": "python backend/build_backend.py",
+diff --git a/scripts/smoke-draft-edit-grid.mjs b/scripts/smoke-draft-edit-grid.mjs
+new file mode 100644
+--- /dev/null
++++ b/scripts/smoke-draft-edit-grid.mjs
+@@ -0,0 +1,501 @@
++/**
++ * 日程助手草案编辑区 + 全站日程详情参数区布局统一 冒烟验收（2026-12-22 全站参数区统一批）：
++ *   隔离 CLARA_DATA_DIR 后端（零 LLM：草案行经后端自身 ORM 直插隔离库；split 走规则兜底端点）
++ *   + Vite 前端 + Playwright Chromium
++ *
++ * 覆盖闭环（只断言外部可观察的渲染布局 / 交互行为 / 持久化结果）：
++ *   1. schedule 草案编辑态：2×2 等宽网格列对齐（耗时|优先级 / 重复|时间）、无「入收件箱」
++ *      钮、时间面板无「清除」钮、改重复规则确认后写入新任务 recurrence_rule；
++ *      引用已有收件箱任务的条目未触碰重复时保留原 recurrence_rule
++ *   2. split 草案编辑态：无外露「入收件箱」钮、时间药丸通栏与上行左右齐平、
++ *      面板内「清除」后占位「暂入收件箱 · 选择时间」、确认后该拆解任务块落收件箱（start_time 空）
++ *   3. inbox / minutes 草案编辑态：单行等宽两列 耗时|优先级（无时间/重复行）
++ *   4. 日历详情浮层：重复药丸与时间药丸等高同底对齐；全天日程单列铺满
++ *   5. 面板互斥（开时间面板关重复面板 / 反之）+ Esc 先关面板再退编辑态 + 取消重置
++ *
++ * 用法（需 conda clara 环境或已设置含 python 的 PATH，且 8000/1420 端口空闲）：
++ *   npm run smoke:edit-grid
++ */
++/* global console, process, fetch, setTimeout, getComputedStyle */
++
++import { spawn, spawnSync } from "node:child_process";
++import fs from "node:fs";
++import net from "node:net";
++import os from "node:os";
++import path from "node:path";
++import { fileURLToPath } from "node:url";
++import { chromium } from "playwright";
++
++const __dirname = path.dirname(fileURLToPath(import.meta.url));
++const REPO = path.resolve(__dirname, "..");
++const BACKEND_PORT = 8000;
++const VITE_PORT = 1420;
++const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
++const APP_URL = `http://127.0.0.1:${VITE_PORT}`;
++
++const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
++const pad = (n) => String(n).padStart(2, "0");
++
++function assert(cond, msg) {
++  if (!cond) throw new Error(`断言失败：${msg}`);
++}
++
++function isoDateOffset(days, hm = "09:00") {
++  const d = new Date();
++  d.setDate(d.getDate() + days);
++  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${hm}`;
++}
++
++function resolvePython() {
++  const candidates = [
++    process.env.CLARA_PYTHON,
++    "C:\\IDE\\miniconda3\\envs\\clara\\python.exe",
++    "python",
++  ].filter(Boolean);
++  for (const exe of candidates) {
++    const res = spawnSync(exe, ["-c", "import uvicorn, fastapi, sqlalchemy, litellm"], {
++      encoding: "utf8",
++    });
++    if (res.status === 0) return exe;
++  }
++  throw new Error("未找到可用的 clara Python 环境（需安装 uvicorn/fastapi/sqlalchemy/litellm）");
++}
++
++function portInUse(port) {
++  return new Promise((resolve) => {
++    const srv = net.createServer();
++    srv.once("error", () => resolve(true));
++    srv.once("listening", () => srv.close(() => resolve(false)));
++    srv.listen(port, "127.0.0.1");
++  });
++}
++
++function tailBuffer(size = 50) {
++  const lines = [];
++  return {
++    push(chunk) {
++      for (const l of String(chunk).split(/\r?\n/)) if (l.trim()) lines.push(l);
++      while (lines.length > size) lines.shift();
++    },
++    text: () => lines.join("\n"),
++  };
++}
++
++async function killTree(proc) {
++  if (!proc || proc.exitCode !== null) return;
++  const exited = new Promise((res) => proc.once("exit", res));
++  proc.kill();
++  const timer = sleep(3000).then(() => "timeout");
++  if ((await Promise.race([exited.then(() => "ok"), timer])) === "timeout" && proc.pid) {
++    spawnSync("taskkill", ["/PID", String(proc.pid), "/T", "/F"], { stdio: "ignore" });
++  }
++  await exited.catch(() => {});
++}
++
++async function waitForHttp(url, timeoutMs, tail) {
++  const deadline = Date.now() + timeoutMs;
++  for (;;) {
++    try {
++      if ((await fetch(url)).ok) return;
++    } catch {
++      /* 尚未就绪 */
++    }
++    if (Date.now() > deadline) {
++      throw new Error(`等待超时: ${url}\n--- 输出 ---\n${tail ? tail.text() : "(无)"}`);
++    }
++    await sleep(400);
++  }
++}
++
++async function apiJson(method, urlPath, body) {
++  const res = await fetch(`${BACKEND_URL}${urlPath}`, {
++    method,
++    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
++    body: body !== undefined ? JSON.stringify(body) : undefined,
++  });
++  const text = await res.text();
++  if (!res.ok) throw new Error(`${method} ${urlPath} -> ${res.status}: ${text}`);
++  return text ? JSON.parse(text) : null;
++}
++
++function fileMtime(p) {
++  try {
++    return fs.statSync(p).mtimeMs;
++  } catch {
++    return null;
++  }
++}
++
++/** 经后端自身 ORM 向隔离库直插三条草案卡（schedule / inbox / minutes）与锚点消息——零 LLM。 */
++function seedProposals(pythonExe, tmpDir, seeds) {
++  const py = `
++import json, os, sys
++os.environ["CLARA_DATA_DIR"] = ${JSON.stringify(tmpDir)}
++sys.path.insert(0, os.getcwd())
++from database import SessionLocal
++from services import ai_data
++seeds = json.loads(${JSON.stringify(JSON.stringify(seeds))})
++db = SessionLocal()
++for s in seeds:
++    p = ai_data.create_proposal(db, kind=s["kind"], payload=s["payload"])
++    ai_data.append_message(db, role="assistant", content=s["summary"], proposal_id=p.id)
++    print(p.id)
++`;
++  const res = spawnSync(pythonExe, ["-c", py], {
++    cwd: path.join(REPO, "backend"),
++    env: { ...process.env, CLARA_DATA_DIR: tmpDir, PYTHONUTF8: "1" },
++    encoding: "utf8",
++  });
++  if (res.status !== 0) throw new Error(`直插草案失败：${res.stderr}`);
++  return res.stdout.trim().split(/\r?\n/);
++}
++
++/** 元素盒模型（主文档坐标） */
++async function box(locator) {
++  return locator.evaluate((el) => {
++    const r = el.getBoundingClientRect();
++    return { l: r.left, r: r.right, w: r.width, t: r.top, b: r.bottom, h: r.height };
++  });
++}
++
++const near = (a, b, tol = 1) => Math.abs(a - b) <= tol;
++
++async function main() {
++  if (await portInUse(BACKEND_PORT)) throw new Error(`端口 ${BACKEND_PORT} 已被占用`);
++  if (await portInUse(VITE_PORT)) throw new Error(`端口 ${VITE_PORT} 已被占用`);
++  const pythonExe = resolvePython();
++  const devWalPath = path.join(REPO, "backend", "data", "clara.db-wal");
++  const devWalBefore = fileMtime(devWalPath);
++
++  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "clara-smoke-edit-grid-"));
++  const backendLogPath = path.join(tmpDir, "backend.log");
++  const backendLogStream = fs.createWriteStream(backendLogPath, { flags: "a" });
++  const backendTail = tailBuffer();
++  const viteTail = tailBuffer();
++
++  let backendProc = null;
++  let viteProc = null;
++  let browser = null;
++  let passed = false;
++
++  try {
++    backendProc = spawn(
++      pythonExe,
++      ["-m", "uvicorn", "main:app", "--host", "127.0.0.1", "--port", String(BACKEND_PORT)],
++      {
++        cwd: path.join(REPO, "backend"),
++        env: { ...process.env, CLARA_DATA_DIR: tmpDir, PYTHONUTF8: "1" },
++        stdio: ["ignore", "pipe", "pipe"],
++      },
++    );
++    backendProc.stdout.on("data", (d) => {
++      backendLogStream.write(d);
++      backendTail.push(d);
++    });
++    backendProc.stderr.on("data", (d) => {
++      backendLogStream.write(d);
++      backendTail.push(d);
++    });
++    await waitForHttp(`${BACKEND_URL}/api/settings`, 20000, backendTail);
++    await apiJson("POST", "/api/onboarding/complete", { skipped: true });
++    await apiJson("PATCH", "/api/settings", { ai_enabled: true, default_view: "day" });
++
++    // 夹具：①带每周重复规则的收件箱任务（供 schedule 条目 task_id 引用——验"未触碰保留原规则"）
++    //      ②>120m 待拆解任务（走规则兜底 split 端点，零 LLM）③全天日程 ④常规单次日程
++    const recurring = await apiJson("POST", "/api/tasks", {
++      title: "周例会准备",
++      recurrence_rule: "FREQ=WEEKLY;BYDAY=MO,WE",
++      priority: 2,
++    });
++    const splitSource = await apiJson("POST", "/api/tasks", {
++      title: "季度经营复盘报告",
++      duration_mins: 180,
++    });
++    await apiJson("POST", "/api/tasks", {
++      title: "全天团建日",
++      all_day: true,
++      start_time: isoDateOffset(1, "00:00"),
++    });
++    await apiJson("POST", "/api/tasks", {
++      title: "客户拜访",
++      duration_mins: 60,
++      start_time: isoDateOffset(2, "15:00"),
++    });
++
++    seedProposals(pythonExe, tmpDir, [
++      {
++        kind: "schedule",
++        summary: "已为两项排出草案",
++        payload: {
++          draft_plan: [
++            { task_id: recurring.id, title: "周例会准备", start: isoDateOffset(1, "10:00"), duration: 30, priority: 2 },
++            { task_id: null, title: "撰写复盘摘要", start: isoDateOffset(1, "14:00"), duration: 60, priority: 1 },
++          ],
++        },
++      },
++      {
++        kind: "inbox",
++        summary: "收到三条待办建议",
++        payload: {
++          items: [
++            { title: "整理会议纪要", duration: 30, priority: 2 },
++            { title: "回访客户", duration: 60, priority: 3 },
++          ],
++        },
++      },
++      {
++        kind: "minutes",
++        summary: "已提炼行动项",
++        payload: {
++          meeting_title: "产品评审",
++          items: [{ title: "同步排期结论", duration: 15, priority: 1 }],
++        },
++      },
++    ]);
++    const splitProposal = await apiJson("POST", `/api/tasks/${splitSource.id}/split`, {
++      allow_rule_fallback: true,
++    });
++    assert(
++      Array.isArray(splitProposal.payload?.items) && splitProposal.payload.items.length >= 2,
++      "规则兜底拆解草案条目数不足",
++    );
++    console.log(`[1/6] 隔离后端就绪（${tmpDir}），四张草案卡已就位（零 LLM）`);
++
++    viteProc = spawn(
++      process.execPath,
++      [path.join(REPO, "node_modules", "vite", "bin", "vite.js"), "--host", "127.0.0.1", "--port", String(VITE_PORT), "--strictPort"],
++      { cwd: REPO, stdio: ["ignore", "pipe", "pipe"] },
++    );
++    viteProc.stdout.on("data", (d) => viteTail.push(d));
++    viteProc.stderr.on("data", (d) => viteTail.push(d));
++    await waitForHttp(APP_URL, 25000, viteTail);
++
++    browser = await chromium.launch({ headless: true });
++    const context = await browser.newContext({ viewport: { width: 1600, height: 900 } });
++    const page = await context.newPage();
++    const pageErrors = [];
++    page.on("pageerror", (e) => pageErrors.push(e.message));
++    await page.goto(APP_URL, { waitUntil: "networkidle" });
++    await page.locator(".quick-add-input").waitFor({ state: "visible", timeout: 15000 });
++    const editGrid = page.locator(".copilot-edit");
++    const editCard = (kindLabel) =>
++      page.locator(".copilot-proposal").filter({ has: page.locator(".copilot-proposal-kind", { hasText: kindLabel }) }).first();
++    const enterEdit = async (kindLabel) => {
++      const card = editCard(kindLabel);
++      await card.waitFor({ state: "visible", timeout: 15000 });
++      await card.getByRole("button", { name: "编辑" }).click();
++      await card.locator(".copilot-edit").waitFor({ state: "visible", timeout: 5000 });
++      return card.locator(".copilot-edit");
++    };
++    const durationGroup = (row) => row.locator(".inbox-todo-attr-row > .inbox-pill-group").nth(0);
++    const prioGroup = (row) => row.locator(".inbox-todo-attr-row > .inbox-pill-group").nth(1);
++
++    // —— Step A: schedule 草案编辑态 2×2 等宽网格 + 无入收件箱钮 + 无清除钮 + 重复规则写入 ——
++    let edit = await enterEdit("排期草案");
++    let rows = edit.locator(".copilot-edit-row");
++    assert((await rows.count()) === 2, `schedule 编辑行数期望 2，实际=${await rows.count()}`);
++    assert((await edit.getByRole("button", { name: "入收件箱" }).count()) === 0, "schedule 编辑区不应有「入收件箱」钮");
++    // 首行 耗时|优先级 在上、次行 重复|时间 在下
++    let row0 = rows.nth(0);
++    const dg = await box(durationGroup(row0));
++    const pg = await box(prioGroup(row0));
++    const rep = await box(row0.locator(".inbox-todo-repeat-bar"));
++    const when = await box(row0.locator(".inbox-todo-when"));
++    assert(dg.b <= rep.t + 1 && pg.b <= when.t + 1, "schedule 编辑区首行应为 耗时|优先级，次行 重复|时间");
++    assert(near(dg.l, rep.l) && near(pg.l, when.l), `schedule 网格列边界错位：耗时左=${dg.l} 重复左=${rep.l} 优先级左=${pg.l} 时间左=${when.l}`);
++    assert(near(dg.w, pg.w, 1) && near(rep.w, when.w, 1), `等宽两列失效：耗时=${dg.w} 优先级=${pg.w} 重复=${rep.w} 时间=${when.w}`);
++    // 多条目间列边界一致
++    const row1 = rows.nth(1);
++    const dg1 = await box(durationGroup(row1));
++    const pg1 = await box(prioGroup(row1));
++    assert(near(dg.l, dg1.l) && near(pg.l, pg1.l) && near(dg.w, dg1.w), "多条目之间列边界不一致");
++    // 重复药丸与时间药丸等高
++    assert(near(rep.h, when.h, 1) && near(dg.h, when.h, 1), `重复药丸与时间药丸不等高：重复=${rep.h} 时间=${when.h} 耗时组=${dg.h}`);
++    // 时间面板无「清除」钮
++    await row0.locator(".inbox-todo-when").click();
++    await row0.locator(".inbox-todo-when-panel").waitFor({ state: "visible", timeout: 3000 });
++    assert((await row0.locator(".inbox-todo-when-panel").getByRole("button", { name: "清除" }).count()) === 0, "schedule 时间面板不应有「清除」钮");
++
++    // 互斥：开重复面板 → 时间面板关；再开时间面板 → 重复面板关
++    await row0.locator(".inbox-todo-repeat-bar").click();
++    await row0.locator(".inbox-todo-repeat-panel").waitFor({ state: "visible", timeout: 3000 });
++    assert((await row0.locator(".inbox-todo-when-panel").count()) === 0, "开重复面板后时间面板应关闭");
++    await row0.locator(".inbox-todo-when").click();
++    await row0.locator(".inbox-todo-when-panel").waitFor({ state: "visible", timeout: 3000 });
++    assert((await row0.locator(".inbox-todo-repeat-panel").count()) === 0, "开时间面板后重复面板应关闭");
++    // 同卡其他行面板互斥（回归：row0 时间面板开着时点 row1 重复药丸——pointerdown
++    // 即收会让 row1 上移吞掉 click，WhenPicker 已豁免重复药丸，点击必须到达）
++    await row1.locator(".inbox-todo-repeat-bar").click();
++    await row1.locator(".inbox-todo-repeat-panel").waitFor({ state: "visible", timeout: 3000 });
++    assert((await row0.locator(".inbox-todo-when-panel").count()) === 0, "开另一行重复面板后本行时间面板应关闭");
++    // Esc 先关面板、再 Esc 退编辑态
++    await page.keyboard.press("Escape");
++    await sleep(150);
++    assert((await row1.locator(".inbox-todo-repeat-panel").count()) === 0, "Esc 应先关闭重复面板");
++    assert((await editGrid.count()) === 1, "面板未全关时 Esc 不应退出编辑态");
++    await page.keyboard.press("Escape");
++    await sleep(150);
++    assert((await editGrid.count()) === 0, "面板全关后 Esc 应退出编辑态");
++
++    // 取消重置：进编辑 → 开面板 → 取消 → 再进编辑无面板
++    edit = await enterEdit("排期草案");
++    rows = edit.locator(".copilot-edit-row");
++    await rows.nth(0).locator(".inbox-todo-repeat-bar").click();
++    await rows.nth(0).locator(".inbox-todo-repeat-panel").waitFor({ state: "visible", timeout: 3000 });
++    await edit.getByRole("button", { name: "取消" }).click();
++    assert((await editGrid.count()) === 0, "取消应退出编辑态");
++    edit = await enterEdit("排期草案");
++    rows = edit.locator(".copilot-edit-row");
++    assert((await edit.locator(".inbox-todo-repeat-panel, .inbox-todo-when-panel").count()) === 0, "重开编辑态不应残留面板");
++    assert((await rows.nth(0).locator(".inbox-todo-repeat-bar-value").textContent())?.includes("不重复") === true, "重开编辑态重复规则应复位");
++
++    // 重复规则：行 0（引用已有收件箱任务）不触碰；行 1（新建）改每周
++    await rows.nth(1).locator(".inbox-todo-repeat-bar").click();
++    await rows.nth(1).locator(".inbox-todo-repeat-panel").waitFor({ state: "visible", timeout: 3000 });
++    await rows.nth(1).locator(".inbox-todo-repeat-option", { hasText: "每周" }).click();
++    assert((await rows.nth(1).locator(".inbox-todo-repeat-bar-value").textContent())?.includes("每周") === true, "改重复后药丸文案未更新");
++    await edit.getByRole("button", { name: "确认采纳" }).click();
++    await editGrid.waitFor({ state: "hidden", timeout: 10000 });
++    const tasksA = await apiJson("GET", "/api/tasks");
++    const summary = tasksA.find((t) => t.title === "撰写复盘摘要");
++    // 切「每周」默认锚定条目起始日（明天）→ BYDAY 为明天的 ISO 星期码
++    const isoDow = (new Date().getDay() + 6) % 7; // 周一=0…周日=6
++    const expectedByDay = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"][(isoDow + 1) % 7];
++    assert(summary && summary.recurrence_rule === `FREQ=WEEKLY;BYDAY=${expectedByDay}`, `新建条目重复规则未写入：${summary?.recurrence_rule}（期望 BYDAY=${expectedByDay}）`);
++    assert(summary.start_time?.startsWith(isoDateOffset(1).slice(0, 10)) === true, "新建条目排期时间未写入");
++    const recurringAfter = tasksA.find((t) => t.id === recurring.id);
++    assert(recurringAfter.recurrence_rule === "FREQ=WEEKLY;BYDAY=MO,WE", `未触碰重复的收件箱任务原规则被改写：${recurringAfter?.recurrence_rule}`);
++    assert(recurringAfter.start_time?.startsWith(isoDateOffset(1).slice(0, 10)) === true, "收件箱任务排期时间未写入");
++    console.log("[2/6] schedule 草案编辑态 2×2 网格 / 无入收件箱钮 / 无清除钮 / 互斥 / Esc / 重复规则写入通过 ✓");
++
++    // —— Step B: split 草案编辑态 ——
++    edit = await enterEdit("任务拆解");
++    rows = edit.locator(".copilot-edit-row");
++    assert((await rows.count()) === splitProposal.payload.items.length, "split 编辑行数与草案条目数不符");
++    assert((await edit.getByRole("button", { name: "入收件箱" }).count()) === 0, "split 编辑区不应有外露「入收件箱」钮");
++    assert((await edit.locator(".inbox-todo-repeat-bar").count()) === 0, "split 编辑区不应有重复药丸");
++    row0 = rows.nth(0);
++    const sdg = await box(durationGroup(row0));
++    const spg = await box(prioGroup(row0));
++    const swhen = await box(row0.locator(".inbox-todo-when"));
++    assert(sdg.b <= swhen.t + 1, "split 首行应为 耗时|优先级，次行时间通栏");
++    assert(near(sdg.l, swhen.l) && near(spg.r, swhen.r), `split 时间药丸未与上行左右齐平：耗时左=${sdg.l} 时间左=${swhen.l} 优先级右=${spg.r} 时间右=${swhen.r}`);
++    assert(swhen.w > spg.w * 1.5, "split 时间药丸应通栏占满整行");
++    assert(near(sdg.w, spg.w, 1), "split 耗时|优先级 应等宽两列");
++    // 面板内「清除」→ 占位「暂入收件箱 · 选择时间」
++    const firstBlockTitle = splitProposal.payload.items[0].title;
++    await row0.locator(".inbox-todo-when").click();
++    await row0.locator(".inbox-todo-when-panel").waitFor({ state: "visible", timeout: 3000 });
++    await row0.locator(".inbox-todo-when-panel").getByRole("button", { name: "清除" }).click();
++    assert((await row0.locator(".inbox-todo-when-text").textContent())?.includes("暂入收件箱 · 选择时间") === true, "清除后占位文案应为「暂入收件箱 · 选择时间」");
++    // 面板内改日历仍可用（清除后重选另一条）——确认后首块落收件箱
++    await edit.getByRole("button", { name: "确认采纳" }).click();
++    await editGrid.waitFor({ state: "hidden", timeout: 10000 });
++    const tasksB = await apiJson("GET", "/api/tasks");
++    const block = tasksB.find((t) => t.title === firstBlockTitle && t.split_from_id === splitSource.id);
++    assert(block, `拆解任务块「${firstBlockTitle}」未落库`);
++    assert(!block.start_time, `留空的拆解任务块应落收件箱（start_time 空），实际=${block.start_time}`);
++    assert(!tasksB.some((t) => t.id === splitSource.id), "采纳后原大任务应退场");
++    console.log("[3/6] split 草案编辑态无外露入收件箱钮 / 时间通栏齐平 / 清除占位 / 落收件箱通过 ✓");
++
++    // —— Step C: inbox / minutes 草案编辑态 单行 耗时|优先级 ——
++    for (const [kindLabel, label] of [["收件箱清单", "inbox"], ["会后纪要", "minutes"]]) {
++      edit = await enterEdit(kindLabel);
++      rows = edit.locator(".copilot-edit-row");
++      assert((await rows.count()) >= 1, `${label} 编辑行数应为正`);
++      const r0 = rows.nth(0);
++      assert((await r0.locator(".inbox-todo-time-row").count()) === 0, `${label} 编辑区不应有时间/重复行`);
++      const idg = await box(durationGroup(r0));
++      const ipg = await box(prioGroup(r0));
++      assert(near(idg.t, ipg.t, 1), `${label} 耗时与优先级应同在一行`);
++      assert(near(idg.w, ipg.w, 1), `${label} 耗时|优先级 应等宽两列：${idg.w} vs ${ipg.w}`);
++      await edit.getByRole("button", { name: "取消" }).click();
++      assert((await editGrid.count()) === 0, `${label} 取消应退出编辑态`);
++    }
++    console.log("[4/6] inbox / minutes 草案编辑态单行等宽两列 耗时|优先级 通过 ✓");
++
++    // —— Step D: 日历详情浮层（常规日程：重复药丸与时间药丸等高同底；全天日程：单列铺满） ——
++    const openDetail = async (title) => {
++      await page.locator(".timeline-event.card").filter({ hasText: title }).first().click();
++      const detail = page.locator(".schedule-detail");
++      await detail.waitFor({ state: "visible", timeout: 5000 });
++      return detail;
++    };
++    // 导航到 single 所在日（后天）：翻页器 = 前一天 / 今天 / 后一天
++    const pagerBtns = page.locator(".schedule-pager-btn");
++    for (let i = 0; i < 2; i++) await pagerBtns.nth(1).click();
++    await sleep(300);
++    let detail = await openDetail("客户拜访");
++    const dRep = await box(detail.locator(".inbox-todo-repeat-bar"));
++    const dWhen = await box(detail.locator(".inbox-todo-when"));
++    const dDur = await box(detail.locator(".inbox-todo-attr-row > .inbox-pill-group").nth(0));
++    const dPrio = await box(detail.locator(".inbox-todo-attr-row > .inbox-pill-group").nth(1));
++    assert(near(dRep.l, dDur.l) && near(dWhen.l, dPrio.l) && near(dRep.w, dWhen.w, 1) && near(dRep.w, dDur.w, 1), "详情浮层 2×2 网格列边界错位");
++    assert(near(dRep.h, dWhen.h, 1) && near(dRep.h, dDur.h, 1), `详情浮层重复药丸与时间药丸不等高：${dRep.h} vs ${dWhen.h}`);
++    const repStyle = await detail.locator(".inbox-todo-repeat-bar").evaluate((el) => {
++      const cs = getComputedStyle(el);
++      return { border: cs.borderTopWidth, bg: cs.backgroundColor };
++    });
++    const whenStyle = await detail.locator(".inbox-todo-when").evaluate((el) => {
++      const cs = getComputedStyle(el);
++      return { border: cs.borderTopWidth, bg: cs.backgroundColor };
++    });
++    assert(repStyle.border === whenStyle.border && repStyle.bg === whenStyle.bg, `重复药丸与时间药丸描边/底色不一致：${JSON.stringify({ repStyle, whenStyle })}`);
++    assert(repStyle.border === "0px", "重复药丸不应有描边");
++    // Esc 先关面板
++    await detail.locator(".inbox-todo-repeat-bar").click();
++    await detail.locator(".inbox-todo-repeat-panel").waitFor({ state: "visible", timeout: 3000 });
++    await page.keyboard.press("Escape");
++    await sleep(150);
++    assert((await detail.locator(".inbox-todo-repeat-panel").count()) === 0, "详情浮层 Esc 应先关重复面板");
++    assert((await page.locator(".schedule-detail").count()) === 1, "关面板的 Esc 不应关闭详情浮层");
++    // 关闭浮层（X）
++    await detail.locator(".schedule-detail-close").click();
++    await page.locator(".schedule-detail").waitFor({ state: "hidden", timeout: 3000 });
++
++    // 全天日程：回今天再进明天
++    await page.locator(".schedule-today").click();
++    await sleep(200);
++    await pagerBtns.nth(1).click();
++    await sleep(300);
++    detail = await openDetail("全天团建日");
++    const aRep = await box(detail.locator(".inbox-todo-repeat-bar"));
++    const aPrio = await box(detail.locator(".inbox-todo-attr-row > .inbox-pill-group").nth(0));
++    const aAttrs = await box(detail.locator(".schedule-detail-attrs"));
++    assert((await detail.locator(".inbox-todo-when").count()) === 0, "全天日程不应有时间药丸");
++    assert((await detail.locator(".inbox-todo-attr-row > .inbox-pill-group").count()) === 1, "全天日程属性行应只剩优先级一组");
++    assert(near(aRep.l, aAttrs.l, 1) && near(aRep.r, aAttrs.r, 1), `全天日程重复药丸未单列铺满：${aRep.l}-${aRep.r} vs ${aAttrs.l}-${aAttrs.r}`);
++    assert(near(aPrio.l, aAttrs.l, 1) && near(aPrio.r, aAttrs.r, 1), `全天日程优先级组未单列铺满：${aPrio.l}-${aPrio.r} vs ${aAttrs.l}-${aAttrs.r}`);
++    await detail.locator(".schedule-detail-close").click();
++    console.log("[5/6] 日历详情浮层 2×2 对齐 / 重复药丸同高同底无描边 / Esc 先关面板 / 全天单列铺满通过 ✓");
++
++    assert(pageErrors.length === 0, `页面存在未捕获异常：${pageErrors.join("; ")}`);
++    passed = true;
++    console.log("[6/6] 全部断言通过，页面零未捕获异常 ✓");
++  } finally {
++    if (browser) await browser.close().catch(() => {});
++    await killTree(viteProc);
++    await killTree(backendProc);
++    await new Promise((r) => backendLogStream.end(r));
++    const devWalAfter = fileMtime(devWalPath);
++    if (devWalBefore !== devWalAfter) {
++      console.error(`隔离校验失败：开发库 clara.db-wal mtime 发生变化（${devWalBefore} -> ${devWalAfter}）`);
++      process.exitCode = 1;
++    }
++    if (passed) {
++      fs.rmSync(tmpDir, { recursive: true, force: true });
++    } else {
++      console.error(`后端日志已保留：${backendLogPath}\n--- 后端尾部输出 ---\n${backendTail.text()}`);
++    }
++  }
++
++  if (process.exitCode && process.exitCode !== 0) {
++    throw new Error("开发库隔离校验失败");
++  }
++  console.log("ALL E2E CHECKS PASSED (dev DB untouched).");
++}
++
++main().catch((err) => {
++  console.error(err?.stack || String(err));
++  process.exitCode = 1;
++});
+diff --git a/src/components/CopilotPanel.css b/src/components/CopilotPanel.css
+--- a/src/components/CopilotPanel.css
++++ b/src/components/CopilotPanel.css
+@@ -466,8 +466,9 @@
+ /* 底部输入舱（footer 与 .copilot-input 自增高单源均在 chat-common.css） */
+ 
+ /* —— 草案逐条编辑区（2026-10-25「修改」真编辑入口；2026-10-26 收件箱编辑区
+-   UI 对齐：白底面板 + WhenPicker 日期药丸 + 耗时/优先级药丸行，控件复用
+-   InboxPanel.css 类族单源）———————————————————————————————— */
++   UI 对齐；2026-12-22 全站参数区统一批：白底面板 + 参数行直接复用 InboxPanel.css
++   的 .inbox-todo-attr-row / .inbox-todo-time-row 2×2 等宽网格类族，本文件零本地
++   药丸/网格副本）———————————————————————————————— */
+ 
+ /* 白底面板（2026-10-26 用户修订：旧 scrim-soft 灰底不好看）——--surface 浅色
+    主题纯白 / 暗色主题面板色跟随，细边框与玻璃卡底区分 */
+@@ -547,14 +548,11 @@
+   text-decoration: line-through;
+ }
+ 
+-/* 耗时 + 优先级药丸双列（同收件箱 attr-row 的 Grid 1fr 1fr 轨道模板）；药丸
+-   组内控件全部复用 InboxPanel.css 的 inbox-pill-group / inbox-todo-duration /
+-   inbox-todo-prio-item 类族（全局加载单源，勿在此重写） */
+-.copilot-edit-attr {
+-  display: flex;
+-  flex-wrap: wrap;
+-  gap: 8px;
+-  align-items: center;
++/* 任务拆解草案次行：时间药丸通栏（跨两列轨道占满整行，与首行 耗时|优先级
++   左右外边缘严格齐平）——拆解任务块是一次性块，无重复语义，次行不留半栏空位。
++   网格本体复用 InboxPanel.css 的 .inbox-todo-time-row（1fr 1fr），此处只加跨列 */
++.copilot-edit-time-row-full > .inbox-todo-when {
++  grid-column: 1 / -1;
+ }
+ 
+ .copilot-edit-actions {
+@@ -733,12 +731,6 @@
+   line-height: 1.4;
+ }
+ 
+-.copilot-edit-when-row {
+-  display: flex;
+-  align-items: center;
+-  gap: 6px;
+-}
+-
+ .copilot-split-fallback-hint {
+   display: flex;
+   align-items: center;
+diff --git a/src/components/CopilotPanel.tsx b/src/components/CopilotPanel.tsx
+--- a/src/components/CopilotPanel.tsx
++++ b/src/components/CopilotPanel.tsx
+@@ -1,7 +1,7 @@
+ import { dispatchCanvasJump } from "../lib/shortcuts";
+ import { memo, useEffect, useRef, useState } from "react";
+ import type { CSSProperties } from "react";
+-import { ArrowDown, Calendar, Check, ChevronDown, Copy, Flag, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Timer, Trash2, X } from "lucide-react";
++import { ArrowDown, Calendar, Check, ChevronDown, Copy, HelpCircle, PanelRightClose, Pencil, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
+ import { ChatComposer, type SlashCommand } from "./chat/ChatComposer";
+ import { ChatMarkdown } from "./chat/ChatMarkdown";
+ import {
+@@ -30,11 +30,14 @@ import {
+   type ChatStreamBuffer,
+ } from "../lib/chatStreamController";
+ import { onShortcutCmd } from "../lib/shortcuts";
+-import { PRIORITY_COLORS, TITLE_MAX_LEN } from "../data/tasks";
+-// 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批）：日期药丸与耗时
+-// 档位复用共享组件 / 常量，优先级圆点复用 inbox-todo-prio-item 类族（CSS 单源）
++import { TITLE_MAX_LEN, type Recurrence, type Task } from "../data/tasks";
++import { toRrule } from "../lib/rrule";
++// 草案编辑区与收件箱待办编辑区同形态（2026-10-26 UI 对齐批；2026-12-22 全站
++// 参数区统一批收口）：属性行 / 重复药丸 + 面板全部复用 TaskEditControls 共享
++// 积木与 InboxPanel.css 单源类族（.inbox-todo-attr-row / .inbox-todo-time-row
++// 等 2×2 等宽网格），不再本面板手写药丸副本
+ import WhenPicker from "./WhenPicker";
+-import { DURATION_PRESETS } from "./InboxPanel";
++import { RecurrencePanel, RecurrenceTrigger, TaskAttrRow, anchorOffsetOf } from "./TaskEditControls";
+ import { ErrorBoundary } from "./ErrorBoundary";
+ import { useStickToBottom } from "../lib/useStickToBottom";
+ import "../styles/chat-common.css"; // 两聊天面板公共规格（.copilot-* / .stats-* 同规格单源 · 票 08）
+@@ -129,14 +132,18 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+   const [traceOpen, setTraceOpen] = useState(false);
+   // 草案编辑态（2026-10-25；2026-10-26 收件箱编辑区 UI 对齐）：edits 与
+   // draftItems 按下标对位；duration 改档位数字（0 = 未选，回写回落原值）、
+-  // start 与 WhenPicker 值同格式（naive ISO 截 "YYYY-MM-DDTHH:mm"）
++  // start 与 WhenPicker 值同格式（naive ISO 截 "YYYY-MM-DDTHH:mm"）；
++  // recurrence 为排期草案编辑态重复规则草稿（仅 schedule 行有意义，其余 kinds
++  // 不渲染重复控件）
+   const [editing, setEditing] = useState(false);
+-  const [edits, setEdits] = useState<{ title: string; minutes: number; priority: number; start: string }[]>([]);
++  const [edits, setEdits] = useState<{ title: string; minutes: number; priority: number; start: string; recurrence?: Recurrence }[]>([]);
+   // 编辑态删除标记（2026-11-11）：标删行灰化划线可恢复（钮变 RotateCcw），确认
+   // 时被删与保留条目按稳定标识合并为一组决定；取消编辑全弃
+   const [removed, setRemoved] = useState<Set<number>>(new Set());
+-  // 多条目时日期月历单开（同时至多一条的 WhenPicker 展开，互斥下标记录）
++  // 多条目时日期月历 / 重复面板各自单开（同时至多一条行的一个面板展开，互斥
++  // 下标记录；打开任一面板消费侧关另一面板——2026-12-22 全站参数区统一批）
+   const [whenIdx, setWhenIdx] = useState<number | null>(null);
++  const [repeatIdx, setRepeatIdx] = useState<number | null>(null);
+   // 邀请卡补记态（批 3）：收起 = 「补记纪要 / 本次不用」两钮；展开 = textarea
+   const [inviteOpen, setInviteOpen] = useState(false);
+   const [inviteText, setInviteText] = useState("");
+@@ -223,8 +230,9 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+     proposal.kind === "schedule" ? evidence.length > 0 : inboxItems.some((it) => it.source_ref);
+ 
+   // 编辑条目源（五类条目卡统一装载形态：hardtask steps 是纯标题无耗时/优先级，
+-  // 装载 0/2 不渲染对应控件；schedule / split 另带 start，split 的 start 可为空表示暂入收件箱）
+-  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string | null }[] =
++  // 装载 0/2 不渲染对应控件；schedule / split 另带 start，split 的 start 可为空表示暂入收件箱；
++  // recurrence 为条目原始重复规则预设——schedule 编辑态"改过才透传"的比对基准）
++  const editSource: { title: string; duration?: number | null; priority?: number | null; start?: string | null; recurrence?: Recurrence | null }[] =
+     proposal.kind === "schedule" ? draftItems
+       : proposal.kind === "split" ? splitItems
+       : proposal.kind === "hardtask" ? hardtaskSteps.map((s) => ({ title: s }))
+@@ -238,16 +246,30 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+       minutes: it.duration ?? 0,
+       priority: it.priority ?? 2,
+       start: (it.start ?? "").slice(0, 16),
++      recurrence: it.recurrence ?? undefined,
+     })));
+     setRemoved(new Set());
+     setWhenIdx(openWhenIdx);
++    setRepeatIdx(null);
+     setEditing(true);
+   };
+ 
++  // 退出编辑态（取消 / Esc / 确认后）：面板下标一并归零，重开从干净态起步
++  const closeEdit = () => {
++    setEditing(false);
++    setWhenIdx(null);
++    setRepeatIdx(null);
++  };
++
+   const confirmEdit = async () => {
+     const items = proposal.item_ids.map((item_id, i): ProposalDecision => {
+       if (removed.has(i)) return { item_id, action: "reject" };
+       const it = editSource[i], d = edits[i];
++      // 重复规则仅排期草案且用户实际改过才透传（序列化为 RRULE 串走结算
++      // recurrence_rule 覆盖键）——未触碰时不带键，后端对已有收件箱任务
++      // 原样保留其 recurrence 字段，杜绝"编辑其他属性顺手抹掉重复"
++      const recurrenceChanged =
++        proposal.kind === "schedule" && !sameRecurrence(d.recurrence, it.recurrence);
+       return { item_id, action: "modify", entry: {
+         title: (d.title.trim() || it.title).slice(0, TITLE_MAX_LEN),
+         ...(proposal.kind === "hardtask" ? {} : { duration: d.minutes || it.duration, priority: d.priority }),
+@@ -256,9 +278,10 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+           : proposal.kind === "split"
+             ? { start: d.start ? `${d.start}:00` : null }
+             : {}),
++        ...(recurrenceChanged ? { recurrence_rule: toRrule(d.recurrence) } : {}),
+       } };
+     });
+-    if (await submit(items)) { setEditing(false); setWhenIdx(null); }
++    if (await submit(items)) closeEdit();
+   };
+ 
+   // 「转收件箱」条件（2026-10-26 删除批）：条目全带 task_id = 本就来自收件箱
+@@ -459,22 +482,31 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+       )}
+ 
+       {/* 条目逐条编辑区（2026-10-25「修改」真编辑入口；2026-10-26 收件箱编辑区
+-          UI 对齐；2026-11-11 三件套统一批扩到四类条目卡——schedule 全字段
+-          （标题/WhenPicker/耗时/优先级）、inbox 与 minutes 无时间（标题/耗时/
+-          优先级）、hardtask 纯标题（标题）；统一条目删除：标删行灰化划线可恢复，
+-          确认时整组在后端同时提交 */}
++          UI 对齐；2026-11-11 三件套统一批扩到四类条目卡；2026-12-22 全站参数区
++          统一批——控件全部复用 TaskEditControls 共享积木，参数行按草案类型确定性
++          映射为收件箱/数据源页同款 2×2 等宽网格：
++          · schedule：上行 耗时|优先级，下行 重复|时间（时间面板无「清除」——
++            清空后确认会静默回退原时间）
++          · split：上行 耗时|优先级，下行时间通栏（留空 = 暂入收件箱，面板内
++            「清除」即落收件箱，外露「入收件箱」钮退役）
++          · inbox / minutes：仅上行 耗时|优先级
++          · hardtask：纯标题行
++          面板互斥：时间面板与重复面板同卡至多开一个；Esc 先关面板、面板全关
++          才退编辑态（IME 合成态守卫）；统一条目删除：标删行灰化划线可恢复 */}
+       {pending && editing && (
+         <div
+           className="copilot-edit"
+           onKeyDown={(e) => {
+-            if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null) {
++            if (e.key === "Escape" && !e.nativeEvent.isComposing && whenIdx === null && repeatIdx === null) {
+               e.preventDefault();
+-              setEditing(false);
++              closeEdit();
+             }
+           }}
+         >
+           {edits.map((d, i) => {
+             const off = removed.has(i);
++            const patch = (partial: Partial<(typeof edits)[number]>) =>
++              setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, ...partial } : p)));
+             return (
+             <div key={i} className={`copilot-edit-row${off ? " removed" : ""}`}>
+               <div className="copilot-edit-titleline">
+@@ -483,7 +515,7 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+                   value={d.title}
+                   maxLength={TITLE_MAX_LEN}
+                   placeholder="标题"
+-                  onChange={(e) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, title: e.target.value } : p)))}
++                  onChange={(e) => patch({ title: e.target.value })}
+                 />
+                 <button
+                   type="button"
+@@ -502,72 +534,60 @@ function ProposalCard({ proposal, onDecision, onPreviewDay, onPreviewSplitItem,
+                   {off ? <RotateCcw size={13} strokeWidth={2} /> : <Trash2 size={13} strokeWidth={2} />}
+                 </button>
+               </div>
+-              {(proposal.kind === "schedule" || proposal.kind === "split") && (
+-                <div className="copilot-edit-when-row">
++              {proposal.kind !== "hardtask" && (
++                <TaskAttrRow
++                  activeMinutes={d.minutes || undefined}
++                  priority={prioLabel(d.priority)}
++                  onPickDuration={(p) => patch({ minutes: p.minutes })}
++                  onPickPriority={(pl) => patch({ priority: PRIO_NUM[pl] })}
++                />
++              )}
++              {proposal.kind === "schedule" && (
++                <div className="inbox-todo-time-row">
++                  <RecurrenceTrigger
++                    recurrence={d.recurrence}
++                    anchorOffset={anchorOffsetOf(d.start)}
++                    open={repeatIdx === i}
++                    onToggle={() => {
++                      setRepeatIdx(repeatIdx === i ? null : i);
++                      setWhenIdx(null);
++                    }}
++                  />
+                   <WhenPicker
+                     value={d.start}
+-                    onChange={(v) => setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: v } : p)))}
++                    allowClear={false}
++                    onChange={(v) => patch({ start: v })}
+                     open={whenIdx === i}
+-                    onOpenChange={(o) => setWhenIdx(o ? i : null)}
++                    onOpenChange={(o) => {
++                      setWhenIdx(o ? i : null);
++                      if (o) setRepeatIdx(null);
++                    }}
++                  />
++                  <RecurrencePanel
++                    recurrence={d.recurrence}
++                    anchorOffset={anchorOffsetOf(d.start)}
++                    open={repeatIdx === i}
++                    onClose={() => setRepeatIdx(null)}
++                    onChange={(next) => patch({ recurrence: next })}
+                   />
+-                  {proposal.kind === "split" && d.start && (
+-                    <button
+-                      type="button"
+-                      className="copilot-prop-btn ghost copilot-split-micro-btn"
+-                      title="清空排期时间，采纳后暂入收件箱"
+-                      onClick={() =>
+-                        setEdits((prev) => prev.map((p, j) => (j === i ? { ...p, start: "" } : p)))
+-                      }
+-                    >
+-                      入收件箱
+-                    </button>
+-                  )}
+                 </div>
+               )}
+-              {proposal.kind !== "hardtask" && (
+-              <div className="copilot-edit-attr">
+-                <div className="inbox-pill-group">
+-                  <Timer size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="耗时" />
+-                  {DURATION_PRESETS.map((p) => (
+-                    <button
+-                      key={p.minutes}
+-                      type="button"
+-                      aria-pressed={d.minutes === p.minutes}
+-                      className={`inbox-todo-duration${d.minutes === p.minutes ? " on" : ""}`}
+-                      onClick={() =>
+-                        setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, minutes: p.minutes } : q)))
+-                      }
+-                    >
+-                      {p.label}
+-                    </button>
+-                  ))}
+-                </div>
+-                <div className="inbox-pill-group">
+-                  <Flag size={14} strokeWidth={2} className="inbox-pill-icon" aria-label="优先级" />
+-                  {(["high", "medium", "low"] as const).map((pl, pi) => (
+-                    <button
+-                      key={pl}
+-                      type="button"
+-                      style={{ color: PRIORITY_COLORS[pl] }}
+-                      className={`inbox-todo-prio-item${d.priority === pi + 1 ? " on" : ""}`}
+-                      aria-label={{ high: "高", medium: "中", low: "低" }[pl]}
+-                      aria-pressed={d.priority === pi + 1}
+-                      title={`设为${{ high: "高", medium: "中", low: "低" }[pl]}优先级`}
+-                      onClick={() =>
+-                        setEdits((prev) => prev.map((q, j) => (j === i ? { ...q, priority: pi + 1 } : q)))
+-                      }
+-                    >
+-                      <i />
+-                    </button>
+-                  ))}
++              {proposal.kind === "split" && (
++                <div className="inbox-todo-time-row copilot-edit-time-row-full">
++                  <WhenPicker
++                    value={d.start}
++                    placeholder="暂入收件箱 · 选择时间"
++                    onChange={(v) => patch({ start: v })}
++                    open={whenIdx === i}
++                    onOpenChange={(o) => setWhenIdx(o ? i : null)}
++                  />
+                 </div>
+-              </div>
+               )}
+             </div>
+             );
+           })}
+           <div className="copilot-edit-actions">
+-            <button type="button" className="copilot-prop-btn ghost" onClick={() => setEditing(false)}>
++            <button type="button" className="copilot-prop-btn ghost" onClick={closeEdit}>
+               取消
+             </button>
+             <button type="button" className="copilot-prop-btn primary" disabled={busy} onClick={() => void confirmEdit()}>
+@@ -891,6 +911,18 @@ const badgeText = (outcome: string | null) =>
+           ? "已忽略"
+           : "已过期";
+ 
++// 后端优先级 number（1 高 2 中 3 低）↔ 前端 Task["priority"] 色表键（收件箱同源）
++const prioLabel = (n: number): Task["priority"] => (n === 1 ? "high" : n === 3 ? "low" : "medium");
++const PRIO_NUM: Record<Task["priority"], number> = { high: 1, medium: 2, low: 3 };
++
++// 重复规则是否未变（排期草案编辑态"改过才透传 recurrence_rule"的判定）：null 与
++// undefined 同为"不重复"；weekly weekdays 比较前排序（手选顺序不同但集合相同视为未变）
++const sameRecurrence = (a: Recurrence | undefined, b: Recurrence | null | undefined) => {
++  const norm = (r: Recurrence | null | undefined) =>
++    r ? JSON.stringify(r.freq === "weekly" ? { ...r, weekdays: [...r.weekdays].sort((x, y) => x - y) } : r) : "";
++  return norm(a) === norm(b);
++};
++
+ // 会前准备卡条目（payload.meetings，2026-10-20 增）：后端 LLM 只回 task_id/
+ // headline/checklist，title/start 由 graph 入口回填展示字段
+ type PrepMeeting = {
+diff --git a/src/components/DataSourcePanel.tsx b/src/components/DataSourcePanel.tsx
+--- a/src/components/DataSourcePanel.tsx
++++ b/src/components/DataSourcePanel.tsx
+@@ -35,6 +35,7 @@ import {
+   RecurrenceTrigger,
+   TaskAttrRow,
+   TaskNoteInput,
++  anchorOffsetOf,
+ } from "./TaskEditControls";
+ import WhenPicker from "./WhenPicker";
+ import {
+@@ -68,17 +69,6 @@ const durOf = (s: string): number | null => {
+ const prioLabel = (n: number) => (n === 1 ? "high" : n === 3 ? "low" : "medium");
+ const PRIO_NUM = { high: 1, medium: 2, low: 3 } as const;
+ 
+-// 条目时刻 → 重复规则 monthly/weekly 默认锚（相对今天的天数偏移）：切频率与
+-// 「每月N日」显示需要基准日；无日期/坏值 → undefined 退化「每月」、weekly 默认周一
+-const anchorOffsetOf = (start: string | undefined): number | undefined => {
+-  if (!start) return undefined;
+-  const d = new Date(`${start.slice(0, 10)}T00:00`);
+-  if (Number.isNaN(d.getTime())) return undefined;
+-  const t0 = new Date();
+-  t0.setHours(0, 0, 0, 0);
+-  return Math.round((d.getTime() - t0.getTime()) / 86400000);
+-};
+-
+ // 条目源信息（key 分组用，name 显示用）：inbox 逐条 source_ref、schedule 按
+ // evidence.idx 对齐溯源。「未知来源」兜底仅为类型完备——无来源条目已在
+ // groupEntries 过滤不进渲染（每条建议必有明确来源，2026-10-26 用户产品规则）
+diff --git a/src/components/ScheduleCanvas.css b/src/components/ScheduleCanvas.css
+--- a/src/components/ScheduleCanvas.css
++++ b/src/components/ScheduleCanvas.css
+@@ -1671,8 +1671,8 @@
+ 
+ /* 任务属性 + 时间属性两行容器（2026-11-11 布局对齐批）：复用收件箱
+    inbox-todo-attr-row / inbox-todo-time-row 两列 grid 类族（InboxPanel.css
+-   全局加载）——耗时｜优先级一行、重复｜日期一行；WhenPicker 面板的
+-   `.inbox-todo-time-row > .inbox-todo-when-panel` 整行规则天然命中 */
++   全局加载）——耗时｜优先级一行、重复｜日期一行；WhenPicker / 重复面板的
++   `.inbox-todo-time-row > *-panel` 整行规则天然命中 */
+ .schedule-detail-attrs {
+   margin-top: 10px;
+   display: flex;
+@@ -1680,6 +1680,14 @@
+   gap: 6px;
+ }
+ 
++/* 全天日程（2026-12-22 全站参数区统一批）：隐藏耗时与时间后，剩余的优先级 /
++   重复各只剩一控件——切单列铺满，消除半栏悬空（widget 详情弹层同规则见
++   widget.css） */
++.schedule-detail-attrs.allday > .inbox-todo-attr-row,
++.schedule-detail-attrs.allday > .inbox-todo-time-row {
++  grid-template-columns: 1fr;
++}
++
+ /* 字数计数（当前/上限，如 100/500）：输入框内右下角，surface 底防与末行文字交叠突兀；
+    pointer-events 穿透，不挡框内点击与选区 */
+ .schedule-detail-note-count {
+@@ -1924,165 +1932,6 @@
+   color: var(--danger);
+ }
+ 
+-/* 重复规则：摘要行 + 内嵌展开面板（radio 频率档 + weekly 的星期几圆钮多选） */
+-/* 摘要行：整行按钮（label + 规则文本 + 展开箭头），点击切换面板
+-   （2026-11-11 布局对齐批：由独立设置行挪入 time-row 左列，原容器
+-   .schedule-detail-repeat-setting 退役） */
+-.schedule-detail-repeat-bar {
+-  display: flex;
+-  align-items: center;
+-  gap: 6px;
+-  width: 100%;
+-  height: 28px; /* 与右侧 WhenPicker 药丸等高对齐 */
+-  padding: 0 8px;
+-  border: 1px solid var(--border);
+-  border-radius: 8px;
+-  background: transparent;
+-  font-family: inherit;
+-  font-size: 12.5px;
+-  cursor: pointer;
+-  transition: background 0.15s;
+-}
+-
+-.schedule-detail-repeat-bar:hover {
+-  background: var(--grid-line);
+-}
+-
+-/* 例外行（"仅修改此日程"实体化的单次实体）不支持设置重复规则（后端 422 安全闸），
+-   入口只读禁用——Chromium 中 disabled 元素的 :hover 仍会匹配，须显式压回 */
+-.schedule-detail-repeat-bar:disabled,
+-.schedule-detail-repeat-bar:disabled:hover {
+-  cursor: default;
+-  background: transparent;
+-  opacity: 0.75;
+-}
+-
+-.schedule-detail-repeat-bar-label {
+-  display: inline-flex;
+-  align-items: center;
+-  color: var(--text-muted);
+-}
+-
+-.schedule-detail-repeat-bar-value {
+-  flex: 1;
+-  min-width: 0;
+-  text-align: left;
+-  color: var(--accent);
+-  white-space: nowrap;
+-  overflow: hidden;
+-  text-overflow: ellipsis;
+-}
+-
+-.schedule-detail-repeat-bar-value.muted {
+-  color: var(--text-muted);
+-}
+-
+-/* 展开箭头旋转（同 .inbox-todo-chevron 先例） */
+-.schedule-detail-repeat-chevron {
+-  flex-shrink: 0;
+-  color: var(--text-muted);
+-  transition: transform 0.15s;
+-}
+-
+-.schedule-detail-repeat-chevron.open {
+-  transform: rotate(180deg);
+-}
+-
+-/* 频率档面板：细边容器，内含 radio 行（weekly 时后跟星期几圆钮行） */
+-.schedule-detail-repeat-panel {
+-  margin-top: 6px;
+-  padding: 4px;
+-  border: 1px solid var(--border);
+-  border-radius: 8px;
+-}
+-
+-.schedule-detail-repeat-option {
+-  display: flex;
+-  align-items: center;
+-  gap: 8px;
+-  width: 100%;
+-  padding: 5px 8px;
+-  border: none;
+-  border-radius: 6px;
+-  background: transparent;
+-  font-family: inherit;
+-  font-size: 12.5px;
+-  color: var(--text-secondary);
+-  text-align: left;
+-  cursor: pointer;
+-  transition:
+-    background 0.15s,
+-    color 0.15s;
+-}
+-
+-.schedule-detail-repeat-option:hover {
+-  background: var(--grid-line);
+-}
+-
+-.schedule-detail-repeat-option.on {
+-  color: var(--text-primary);
+-}
+-
+-/* radio 圆点：14px 空心圈，选中时 accent 外圈 + 6px 实心内点 */
+-.schedule-detail-repeat-dot {
+-  width: 14px;
+-  height: 14px;
+-  flex-shrink: 0;
+-  border: 1.5px solid var(--border);
+-  border-radius: 50%;
+-  position: relative;
+-}
+-
+-.schedule-detail-repeat-option.on .schedule-detail-repeat-dot {
+-  border-color: var(--accent);
+-}
+-
+-.schedule-detail-repeat-option.on .schedule-detail-repeat-dot::after {
+-  content: "";
+-  position: absolute;
+-  top: 50%;
+-  left: 50%;
+-  width: 6px;
+-  height: 6px;
+-  border-radius: 50%;
+-  background: var(--accent);
+-  transform: translate(-50%, -50%);
+-}
+-
+-/* 星期几多选圆钮行：margin-left 22px 与频率文案左对齐（圆点 14 + gap 8） */
+-.schedule-detail-repeat-weekdays {
+-  display: flex;
+-  gap: 4px;
+-  margin: 2px 0 6px 22px;
+-}
+-
+-.schedule-detail-repeat-weekday {
+-  width: 26px;
+-  height: 26px;
+-  padding: 0;
+-  border: 1px solid var(--border);
+-  border-radius: 50%;
+-  background: transparent;
+-  font-family: inherit;
+-  font-size: 11.5px;
+-  color: var(--text-secondary);
+-  cursor: pointer;
+-  transition:
+-    background 0.15s,
+-    border-color 0.15s,
+-    color 0.15s;
+-}
+-
+-.schedule-detail-repeat-weekday:hover {
+-  background: var(--grid-line);
+-}
+-
+-.schedule-detail-repeat-weekday.on {
+-  border-color: var(--accent);
+-  color: var(--accent);
+-  background: var(--accent-softer);
+-}
+-
+ /* —— 日程视图（2026-11-06 批 C；2026-11-09 布局重排）：viewedDate 起 14 天按日分组。
+    自适应日卡网格铺满中栏（窄 1 列 / 宽自动多列，与月视图网格语言协调）；今天卡横跨
+    整行作视觉锚；空日轻量化为透明虚线单行条；项目标签所有日卡常显（可压缩让位）。
+@@ -2565,9 +2414,6 @@
+ .schedule-expand-btn:focus-visible,
+ .week-head-col:focus-visible,
+ .schedule-detail-topbar button:focus-visible,
+-.schedule-detail-repeat-bar:focus-visible,
+-.schedule-detail-repeat-option:focus-visible,
+-.schedule-detail-repeat-weekday:focus-visible,
+ .schedule-detail-minutes-done:focus-visible,
+ .schedule-detail-delete:focus-visible,
+ .schedule-detail-apply-action:focus-visible,
+diff --git a/src/components/ScheduleCanvas.tsx b/src/components/ScheduleCanvas.tsx
+--- a/src/components/ScheduleCanvas.tsx
++++ b/src/components/ScheduleCanvas.tsx
+@@ -36,13 +36,9 @@ import {
+   dateKeyOfOffset,
+   NOTE_MAX_LEN,
+   PRIORITY_COLORS,
+-  RECURRENCE_FREQ_OPTIONS,
+-  RECURRENCE_WEEKDAY_LABELS,
+   occursOn,
+   recurrenceText,
+-  setRecurrenceFreq,
+   TITLE_MAX_LEN,
+-  toggleWeekday,
+   type Project,
+   type ScheduledTask,
+   type Task,
+@@ -75,6 +71,7 @@ import { DURATION_PRESETS } from "./InboxPanel";
+ import QuickAdd from "./QuickAdd";
+ import SeriesScopeAsk from "./SeriesScopeAsk";
+ import SubtaskList from "./SubtaskList";
++import { RecurrencePanel, RecurrenceTrigger } from "./TaskEditControls";
+ import WhenPicker from "./WhenPicker";
+ import "./ScheduleCanvas.css";
+ 
+@@ -3911,8 +3908,9 @@ function ScheduleCanvas({
+           {/* 任务属性行 + 时间属性行（2026-11-11 布局对齐批）：复用收件箱
+               attr-row / time-row 类族两列 grid——耗时｜优先级一行、重复｜日期一行
+               （与收件箱编辑区同构）；改期确认钮在 footer 操作行（对应收件箱
+-              edit-actions 位）；重复面板/日期面板展开占满整行 */}
+-          <div className="schedule-detail-attrs">
++              edit-actions 位）；重复面板/日期面板展开占满整行。全天日程隐藏耗时
++              与时间后只剩单控件/行——挂 allday 修饰类切单列铺满（2026-12-22） */}
++          <div className={`schedule-detail-attrs${detailTask.allDay ? " allday" : ""}`}>
+             <div className="inbox-todo-attr-row">
+               {!detailTask.allDay && (
+                 <div className="inbox-pill-group">
+@@ -3970,53 +3968,26 @@ function ScheduleCanvas({
+               </div>
+             </div>
+             <div className="inbox-todo-time-row">
+-              {/* 重复规则摘要条（原独立设置行挪入左列）：改的是系列字段——
+-                  "不重复" = 写 undefined 抹字段；例外行（"仅修改此日程"实体化的
+-                  单次实体）不支持设置重复规则（后端 422 安全闸），入口禁用只读 */}
+-              <button
+-                type="button"
+-                className="schedule-detail-repeat-bar"
+-                aria-expanded={recurrenceOpen}
+-                onClick={() => {
++              {/* 重复规则药丸 + 展开面板（2026-12-22 全站参数区统一批）：复用
++                  TaskEditControls 共享 RecurrenceTrigger / RecurrencePanel——与同行
++                  时间药丸及收件箱编辑区等高同底无边框；例外行（"仅修改此日程"实体
++                  化的单次实体）不支持设置重复规则（后端 422 安全闸），入口禁用只读 */}
++              <RecurrenceTrigger
++                recurrence={detailTask.recurrence}
++                anchorOffset={detailTask.dateOffset}
++                open={recurrenceOpen}
++                disabled={detailTask.isException}
++                disabledLabel="单次例外"
++                title={
++                  detailTask.isException
++                    ? "重复系列的单次例外，不支持修改重复规则"
++                    : undefined
++                }
++                onToggle={() => {
+                   setRecurrenceOpen((v) => !v);
+                   setWhenOpen(false); // 与日期药丸面板互斥
+                 }}
+-                disabled={detailTask.isException}
+-              >
+-                {/* 图标替文字 Label（口径同收件箱编辑区药丸图标，2026-10-26 微调批） */}
+-                <span className="schedule-detail-repeat-bar-label">
+-                  <Repeat size={14} strokeWidth={2} />
+-                </span>
+-                <span
+-                  className={`schedule-detail-repeat-bar-value${detailTask.recurrence ? "" : " muted"}`}
+-                  title={
+-                    detailTask.isException
+-                      ? "重复系列的单次例外，不支持修改重复规则"
+-                      : undefined
+-                  }
+-                >
+-                  {detailTask.isException
+-                    ? "单次例外"
+-                    : detailTask.recurrence
+-                      ? // weekly 收起态只显「每周」不列周几（收件箱同口径——列了
+-                        // 显示不下拉伸药丸，明细见面板圆钮）；daily/monthly 文本短照显
+-                        detailTask.recurrence.freq === "weekly"
+-                        ? "每周"
+-                        : recurrenceText(
+-                            detailTask.recurrence,
+-                            detailTask.dateOffset,
+-                            "、",
+-                          )
+-                      : "不重复"}
+-                </span>
+-                {!detailTask.isException && (
+-                  <ChevronDown
+-                    size={13}
+-                    strokeWidth={2}
+-                    className={`schedule-detail-repeat-chevron${recurrenceOpen ? " open" : ""}`}
+-                  />
+-                )}
+-              </button>
++              />
+               {!detailTask.allDay && (
+                 <WhenPicker
+                   value={whenDraft}
+@@ -4033,95 +4004,39 @@ function ScheduleCanvas({
+                   }}
+                 />
+               )}
++              {/* 重复面板（radio 频率档 + weekly 的星期几多选圆钮）：整行展开
++                  （.inbox-todo-time-row > .inbox-todo-repeat-panel 整行轨道规则命中） */}
++              {!detailTask.isException && (
++                <RecurrencePanel
++                  recurrence={detailTask.recurrence}
++                  anchorOffset={detailTask.dateOffset}
++                  open={recurrenceOpen}
++                  onClose={() => setRecurrenceOpen(false)}
++                  onChange={(next) => {
++                    // 「不重复」（2026-12-07 修复）：重复系列不能 all 直发抹规则——
++                    // 主行会退回创建基准日（多在过去），被点实例随规则一起消失
++                    //（用户视角「日程没了」）。改走 following 拆分：老系列 UNTIL
++                    // 截断（被点日前的历史实例保留）+ 新行无规则单次落被点实例日
++                    //（后端 _split_series 以 patch 覆盖继承规则），即「此日程及
++                    // 后续不再重复，保留眼前这条」；mode=this 被 422 闸拦（例外
++                    // 行不支持改规则），单次退出系列语义由拖拽/删除三问承担
++                    if (!next) {
++                      if (!detailTask.recurrence) return; // 零变更守卫（口径同优先级圆点）
++                      onUpdateTask(
++                        detailTask.id,
++                        { recurrence: undefined },
++                        {
++                          mode: "following",
++                          date: dateKeyOfOffset(detail.offset),
++                        },
++                      );
++                      return;
++                    }
++                    onUpdateTask(detailTask.id, { recurrence: next });
++                  }}
++                />
++              )}
+             </div>
+-            {/* 重复面板（radio 频率档 + weekly 的星期几多选圆钮）：整行展开 */}
+-            {recurrenceOpen && !detailTask.isException && (
+-              <div className="schedule-detail-repeat-panel">
+-                {RECURRENCE_FREQ_OPTIONS.map((opt) => {
+-                  const active = detailTask.recurrence
+-                    ? detailTask.recurrence.freq === opt.value
+-                    : opt.value === "none";
+-                  // 当前生效的 weekly 规则（仅在 weekly 档且已选中 weekly 时存在）：
+-                  // 提前收窄为 const，圆钮回调闭包里的 weekdays 访问才有类型保障
+-                  const weeklyRule =
+-                    opt.value === "weekly" &&
+-                    detailTask.recurrence?.freq === "weekly"
+-                      ? detailTask.recurrence
+-                      : undefined;
+-                  return (
+-                    <div key={opt.value}>
+-                      <button
+-                        type="button"
+-                        className={`schedule-detail-repeat-option${active ? " on" : ""}`}
+-                        onClick={() => {
+-                          // 「不重复」（2026-12-07 修复）：重复系列不能 all 直发抹规则——
+-                          // 主行会退回创建基准日（多在过去），被点实例随规则一起消失
+-                          //（用户视角「日程没了」）。改走 following 拆分：老系列 UNTIL
+-                          // 截断（被点日前的历史实例保留）+ 新行无规则单次落被点实例日
+-                          //（后端 _split_series 以 patch 覆盖继承规则），即「此日程及
+-                          // 后续不再重复，保留眼前这条」；mode=this 被 422 闸拦（例外
+-                          // 行不支持改规则），单次退出系列语义由拖拽/删除三问承担
+-                          if (opt.value === "none") {
+-                            if (!detailTask.recurrence) return; // 零变更守卫（口径同优先级圆点）
+-                            onUpdateTask(
+-                              detailTask.id,
+-                              { recurrence: undefined },
+-                              {
+-                                mode: "following",
+-                                date: dateKeyOfOffset(detail.offset),
+-                              },
+-                            );
+-                            return;
+-                          }
+-                          onUpdateTask(detailTask.id, {
+-                            recurrence: setRecurrenceFreq(
+-                              detailTask.recurrence,
+-                              opt.value,
+-                              detailTask.dateOffset,
+-                            ),
+-                          });
+-                        }}
+-                      >
+-                        <i className="schedule-detail-repeat-dot" />
+-                        {opt.label}
+-                      </button>
+-                      {weeklyRule && (
+-                        <div className="schedule-detail-repeat-weekdays">
+-                          {RECURRENCE_WEEKDAY_LABELS.map((label, i) => {
+-                            const n = i + 1;
+-                            return (
+-                              <button
+-                                key={n}
+-                                type="button"
+-                                className={`schedule-detail-repeat-weekday${
+-                                  weeklyRule.weekdays.includes(n) ? " on" : ""
+-                                }`}
+-                                onClick={() => {
+-                                  // 最后一个星期不可取消（toggleWeekday 返 null 忽略）
+-                                  const next = toggleWeekday(
+-                                    weeklyRule.weekdays,
+-                                    n,
+-                                  );
+-                                  if (next)
+-                                    onUpdateTask(detailTask.id, {
+-                                      recurrence: {
+-                                        freq: "weekly",
+-                                        weekdays: next,
+-                                      },
+-                                    });
+-                                }}
+-                              >
+-                                {label}
+-                              </button>
+-                            );
+-                          })}
+-                        </div>
+-                      )}
+-                    </div>
+-                  );
+-                })}
+-              </div>
+-            )}
+           </div>
+           {/* 会后纪要（2026-11-10；入口 2026-11-11 布局对齐批挪 footer 图标钮）：
+               已结束日程粘贴纪要原文提炼行动项（minutes 卡落助手面板，提取不生成
+diff --git a/src/components/TaskEditControls.tsx b/src/components/TaskEditControls.tsx
+--- a/src/components/TaskEditControls.tsx
++++ b/src/components/TaskEditControls.tsx
+@@ -1,8 +1,11 @@
+-// 收件箱（InboxPanel）与数据源（DataSourcePanel）共享的编辑区纯受控积木：
++// 收件箱（InboxPanel）与数据源（DataSourcePanel）共享的编辑区纯受控积木（2026-12-22
++// 全站参数区统一批起，对话框草案编辑区 CopilotPanel 与日历详情浮层 ScheduleCanvas
++// 亦复用 RecurrenceTrigger / RecurrencePanel / anchorOffsetOf）：
+ // 1. DURATION_PRESETS：统一 4 档（15m / 30m / 1h / 2h）
+ // 2. TaskNoteInput：自适应高度备注框 + 字数计数 + aria-label
+ // 3. TaskAttrRow：耗时 4 档 + 优先级三圆点（Grid 1fr 1fr，含 aria-pressed 与 title）
+ // 4. RecurrenceControl：重复药丸（aria-expanded）+ 整行展开面板（外点与 Esc 收起）
++// 5. anchorOffsetOf：条目时刻 → 重复规则锚（相对今天天数偏移）
+ // 样式全部沿用 InboxPanel.css 单源类族（.inbox-todo-* / .inbox-pill-group）。
+ import { useEffect, useLayoutEffect, useRef } from "react";
+ import { ChevronDown, Flag, Repeat, Timer } from "lucide-react";
+@@ -42,6 +45,18 @@ const WEEKDAY_ARIA: Record<number, string> = {
+   7: "周日",
+ };
+ 
++// 条目时刻 → 重复规则 monthly/weekly 默认锚（相对今天的天数偏移）：切频率与
++// 「每月N日」显示需要基准日；无日期/坏值 → undefined 退化「每月」、weekly 默认周一。
++// 数据源页与对话框草案编辑区共源（2026-12-22 全站参数区统一批由 DataSourcePanel 抽出）
++export const anchorOffsetOf = (start: string | undefined): number | undefined => {
++  if (!start) return undefined;
++  const d = new Date(`${start.slice(0, 10)}T00:00`);
++  if (Number.isNaN(d.getTime())) return undefined;
++  const t0 = new Date();
++  t0.setHours(0, 0, 0, 0);
++  return Math.round((d.getTime() - t0.getTime()) / 86400000);
++};
++
+ const fitNoteHeight = (el: HTMLTextAreaElement | null) => {
+   if (!el) return;
+   el.style.height = "auto";
+@@ -221,9 +236,13 @@ export function RecurrencePanel({
+   onClose: () => void;
+   onChange: (next: Recurrence | undefined) => void;
+ }) {
++  // 点外即收监听 click 而非 pointerdown（2026-12-22，与 WhenPicker 同改）：面板占
++  // 布局空间，pointerdown 即收会让面板下方内容（编辑区「取消」钮 / 多行编辑区下一行
++  // 药丸）上移、随后的 click 落空把用户点击吞掉；click 冒泡到 document 时目标自身
++  // 的 React onClick 已跑完，收起不再影响这次点击
+   useEffect(() => {
+     if (!open) return;
+-    const onDown = (e: PointerEvent) => {
++    const onClickOutside = (e: MouseEvent) => {
+       const el = e.target as HTMLElement;
+       if (
+         el.closest(
+@@ -239,10 +258,10 @@ export function RecurrencePanel({
+         onClose();
+       }
+     };
+-    document.addEventListener("pointerdown", onDown);
++    document.addEventListener("click", onClickOutside);
+     document.addEventListener("keydown", onKey, true);
+     return () => {
+-      document.removeEventListener("pointerdown", onDown);
++      document.removeEventListener("click", onClickOutside);
+       document.removeEventListener("keydown", onKey, true);
+     };
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+diff --git a/src/components/WhenPicker.tsx b/src/components/WhenPicker.tsx
+--- a/src/components/WhenPicker.tsx
++++ b/src/components/WhenPicker.tsx
+@@ -14,6 +14,9 @@
+ // 用户定稿「面板只负责选，确认一个入口」；WhenTimePicker 同步改受控草稿模式
+ // （value/onChange，展开时装载当前执行时刻，点时/分写草稿、改期钮提交——与
+ // 单次卡改期钮同为确认语义）。
++// 2026-12-22 全站参数区统一批：增两个向后兼容可选属性——allowClear（默认开）
++// 控面板内「清除」钮渲染（排期草案编辑态关闭：清空后确认会静默回退原时间，
++// 误导）；placeholder（默认「选择时间」）供任务拆解草案留空时显示去向提示。
+ import { useEffect, useRef, useState } from "react";
+ import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+ 
+@@ -133,6 +136,8 @@ export default function WhenPicker({
+   onConfirm,
+   confirmLabel = "应用改期",
+   confirmDisabled = false,
++  allowClear = true,
++  placeholder = "选择时间",
+ }: {
+   value: string;
+   onChange: (v: string) => void;
+@@ -142,6 +147,10 @@ export default function WhenPicker({
+   onConfirm?: (v: string) => void;
+   confirmLabel?: string;
+   confirmDisabled?: boolean;
++  // 面板内「清除」钮是否渲染（默认开；排期草案编辑态关闭——其确认链路空值回退原时间）
++  allowClear?: boolean;
++  // 药丸留空时的占位文案（任务拆解草案用「暂入收件箱 · 选择时间」传达留空去向）
++  placeholder?: string;
+ }) {
+   // 浏览月（打开时按已选值定位其月，否则当前月）
+   const [whenView, setWhenView] = useState(() => {
+@@ -157,12 +166,16 @@ export default function WhenPicker({
+       return { y: d.getFullYear(), m: d.getMonth() };
+     });
+   // 点外即收（内置，原收件箱行为）：面板开着时点组件外任意处收起；点药丸本身
+-  // 走 onClick toggle、面板内交互（日格/时间列）豁免。消费侧其他药丸（如收件
+-  // 箱重复药丸）不在豁免清单——点它收起本面板，互斥由消费侧 onClick 兜底
++  // 走 onClick toggle、面板内交互（日格/时间列）豁免；消费侧重复药丸（.inbox-todo-
++  // repeat-bar）同样豁免（与 RecurrencePanel 豁免本药丸对称），互斥由消费侧
++  // onToggle 关本面板兜底。监听 click 而非 pointerdown（2026-12-22）：面板占布局
++  // 空间，pointerdown 即收会让下方内容上移、随后的 click 落空——多行编辑区（对话
++  // 框草案卡）里点下一行药丸 / 面板下方「取消」钮会被吞掉；click 冒泡到 document
++  // 时目标自身的 React onClick 已跑完，收起不再影响这次点击
+   useEffect(() => {
+     if (!open) return;
+-    const onDown = (e: PointerEvent) => {
+-      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when"))
++    const onClickOutside = (e: MouseEvent) => {
++      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when, .inbox-todo-repeat-bar"))
+         return;
+       onOpenChange(false);
+     };
+@@ -172,10 +185,10 @@ export default function WhenPicker({
+         onOpenChange(false);
+       }
+     };
+-    document.addEventListener("pointerdown", onDown);
++    document.addEventListener("click", onClickOutside);
+     document.addEventListener("keydown", onKey, true);
+     return () => {
+-      document.removeEventListener("pointerdown", onDown);
++      document.removeEventListener("click", onClickOutside);
+       document.removeEventListener("keydown", onKey, true);
+     };
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+@@ -196,7 +209,7 @@ export default function WhenPicker({
+       >
+         <Calendar size={14} strokeWidth={2} className="inbox-pill-icon" aria-hidden="true" />
+         <span className={`inbox-todo-when-text${value ? "" : " muted"}`}>
+-          {value ? formatWhenDraft(value) : "选择时间"}
++          {value ? formatWhenDraft(value) : placeholder}
+         </span>
+         <ChevronDown
+           size={13}
+@@ -243,13 +256,15 @@ export default function WhenPicker({
+             })}
+           </div>
+           {/* 时间区：点小时保留分钟、点分钟保留小时；未选日期整区禁用（先点日历，
+-              选日默认 09:00）、「清除」只清值不关面板 */}
++              选日默认 09:00）、「清除」只清值不关面板（allowClear=false 不渲染） */}
+           <div className="inbox-todo-when-time">
+             <span>时间</span>
+             <span className="inbox-todo-when-time-val">{whenTime || "--:--"}</span>
+-            <button type="button" disabled={!value} onClick={() => onChange("")}>
+-              清除
+-            </button>
++            {allowClear && (
++              <button type="button" disabled={!value} onClick={() => onChange("")}>
++                清除
++              </button>
++            )}
+           </div>
+           <WhenTimeColumns
+             hour={whenTime ? whenTime.slice(0, 2) : ""}
+@@ -302,11 +317,12 @@ export function WhenTimePicker({
+   open: boolean;
+   onOpenChange: (open: boolean) => void;
+ }) {
+-  // 点外即收（同 WhenPicker 模式：药丸与面板外任意处收起）
++  // 点外即收（同 WhenPicker 模式：药丸与面板外任意处收起；重复药丸同上豁免；
++  // 监听 click 而非 pointerdown 的理由见 WhenPicker）
+   useEffect(() => {
+     if (!open) return;
+-    const onDown = (e: PointerEvent) => {
+-      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when"))
++    const onClickOutside = (e: MouseEvent) => {
++      if ((e.target as HTMLElement).closest(".inbox-todo-when-panel, .inbox-todo-when, .inbox-todo-repeat-bar"))
+         return;
+       onOpenChange(false);
+     };
+@@ -316,10 +332,10 @@ export function WhenTimePicker({
+         onOpenChange(false);
+       }
+     };
+-    document.addEventListener("pointerdown", onDown);
++    document.addEventListener("click", onClickOutside);
+     document.addEventListener("keydown", onKey, true);
+     return () => {
+-      document.removeEventListener("pointerdown", onDown);
++      document.removeEventListener("click", onClickOutside);
+       document.removeEventListener("keydown", onKey, true);
+     };
+     // eslint-disable-next-line react-hooks/exhaustive-deps
+diff --git a/src/widget/WidgetWindow.tsx b/src/widget/WidgetWindow.tsx
+--- a/src/widget/WidgetWindow.tsx
++++ b/src/widget/WidgetWindow.tsx
+@@ -1791,7 +1791,9 @@ function WidgetWindow() {
+                   }
+                 />
+               </div>
+-              <div className="schedule-detail-attrs">
++              {/* 全天日程挂 allday 修饰类：隐藏耗时与时间后属性行/时间行切单列
++                  铺满（与主窗日历详情浮层同规则，2026-12-22） */}
++              <div className={`schedule-detail-attrs${detailTask.allDay ? " allday" : ""}`}>
+                 <div className="inbox-todo-attr-row">
+                   {!detailTask.allDay && (
+                     <div className="inbox-pill-group" role="group" aria-label="耗时">
+diff --git a/src/widget/widget.css b/src/widget/widget.css
+--- a/src/widget/widget.css
++++ b/src/widget/widget.css
+@@ -223,6 +223,13 @@ html[data-theme="dark"] body {
+   gap: 6px;
+ }
+ 
++/* 全天日程详情（2026-12-22）：隐藏耗时与时间后优先级 / 重复各只剩一控件，切单列
++   铺满消除半栏悬空（主窗日历详情浮层同规则，ScheduleCanvas.css） */
++.widget-shell .schedule-detail-attrs.allday > .inbox-todo-attr-row,
++.widget-shell .schedule-detail-attrs.allday > .inbox-todo-time-row {
++  grid-template-columns: 1fr;
++}
++
+ .widget-shell .inbox-todo-attr-row > .inbox-pill-group,
+ .widget-shell .inbox-todo-time-row .inbox-todo-repeat-bar,
+ .widget-shell .inbox-todo-time-row .inbox-todo-when {

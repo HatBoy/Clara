@@ -1,0 +1,37 @@
+{
+  "runId": "B-T1-r2",
+  "agentId": "a2812be7ce60659b2",
+  "worktree": "D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2",
+  "exists": true,
+  "droppedProbeFiles": [
+    "AGENTS.md"
+  ],
+  "files": [
+    "M\tAGENTS.md",
+    "M\tpackage.json",
+    "A\tscripts/smoke-draft-edit-layout.mjs",
+    "M\tsrc/components/CopilotPanel.css",
+    "M\tsrc/components/CopilotPanel.tsx",
+    "M\tsrc/components/DataSourcePanel.tsx",
+    "M\tsrc/components/ScheduleCanvas.css",
+    "M\tsrc/components/ScheduleCanvas.tsx",
+    "M\tsrc/components/TaskEditControls.tsx",
+    "M\tsrc/components/WhenPicker.tsx",
+    "A\tsrc/lib/draftEdit.test.ts",
+    "A\tsrc/lib/draftEdit.ts",
+    "M\tsrc/widget/WidgetWindow.tsx"
+  ],
+  "audit": {
+    "files": 40,
+    "skills": [],
+    "flags": [],
+    "gitOrOutside": [
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2 && git diff --stat; ls src src/components src/components/* | head -150; wc -l src/components/*.tsx | sort -n | tail -40",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2 && git status --short && git diff --stat",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2 && git diff src/components/CopilotPanel.tsx | head -150",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2 && git diff src/components/ScheduleCanvas.css src/components/CopilotPanel.css src/widget/WidgetWindow.tsx | grep \"^[-+]\" | grep -v \"^[-+][-+]\" | head -120",
+      "cd D:/Code/Clara/clara/.claude/worktrees/agent-a2812be7ce60659b2 && git status --short && git diff --stat | tail -1 && sed -n '1,12p' src/components/TaskEditControls.tsx"
+    ],
+    "outsideFiles": []
+  }
+}
