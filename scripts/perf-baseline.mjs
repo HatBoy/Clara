@@ -11,7 +11,7 @@
  *
  * 用法（须在 conda clara 环境内——后端依赖要能 import）：
  *   npm run perf:baseline [-- --runs N] [-- --keep]
- * 产物：.scratch/ui-convergence/perf/baseline.{md,json}（覆盖式，git diff 即对比）
+ * 产物：.scratch/perf-baseline/baseline.{md,json}（覆盖式，git diff 即对比）
  */
 /* global console, process, fetch, setTimeout */
 
@@ -29,7 +29,7 @@ import { parseTrace } from "./perf/trace.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, "..");
-const OUT_DIR = path.join(REPO, ".scratch", "ui-convergence", "perf");
+const OUT_DIR = path.join(REPO, ".scratch", "perf-baseline");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
