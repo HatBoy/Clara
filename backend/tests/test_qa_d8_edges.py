@@ -146,7 +146,7 @@ def test_edge_memory_rule_max_content(client):
 
     禁止自建 TestClient 覆盖 dependency_overrides——全局单例 app 的 override
     是共享态，坏 lambda 会连坐同进程后续全部 HTTP 用例（本轮实测 187 例连坐，
-    QA 基建坑登记 docs/qa-bug-checklist.md §三）。"""
+    QA 基建坑登记 docs/archive/qa-bug-checklist.md §三）。"""
     resp = client.post("/api/ai/memory-rules", json={
         "category": "排期偏好", "content": "长" * 201})
     assert resp.status_code == 422

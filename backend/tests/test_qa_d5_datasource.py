@@ -149,7 +149,7 @@ def _run_ingest_now(monkeypatch):
 
     workflows.SessionLocal 是模块级 import 绑定（conftest 只替换 database.
     SessionLocal——不跟随），不 patch 会连真 dev 库（本轮实测污染 2 行
-    workflow_runs 认领已清理——QA 基建坑登记 docs/qa-bug-checklist.md）。"""
+    workflow_runs 认领已清理——QA 基建坑登记 docs/archive/qa-bug-checklist.md §三）。"""
     monkeypatch.setattr(workflows, "SessionLocal", TestingSessionLocal, raising=False)
     return asyncio.run(workflows.run_ingest_now(manual=True))
 

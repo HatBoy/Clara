@@ -1,6 +1,6 @@
 """QA 维度一：Track A 排期引擎常识与环境推理（七维度端到端测试批 2026-11-23）。
 
-断言口径经读码核实（见 docs/qa-bug-checklist.md 薄弱环节对账）：
+断言口径经读码核实（见 docs/qa-suite.md「薄弱环节对账」，原 qa-bug-checklist §四已归档）：
 - 医疗上午闸 = MORNING_KEYWORDS 标题子串 + 医疗画像常识「上午」（finder agent
   路径硬闸；明确空腹体检指定下午时单独问询，不覆盖用户钟点）；
 - 频率防呆 = FREQ_GUARD_DAYS {体检365, 洗牙180, 疫苗90} + last_similar_occurrence

@@ -289,7 +289,7 @@ def test_crisis_reorganize_e2e(monkeypatch):
 
 def test_crisis_negative_sentence_still_hits_regex():
     """负向锁定：「不紧急」也命中危机正则（无否定豁免）——误路由已知取舍，
-    修复方向（否定前置豁免）登记 docs/qa-bug-checklist.md 待拍板。"""
+    修复方向（否定前置豁免）登记 docs/archive/qa-bug-checklist.md（§四第 3 项，现并入 docs/qa-suite.md）待拍板。"""
     out = classifier_node({"user_input": "这事不紧急，下周再说", "pending": None})
     assert out["scenario_type"] == "crisis"
 

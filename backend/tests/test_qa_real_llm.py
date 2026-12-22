@@ -351,7 +351,7 @@ def test_real_memory_conflict_heal(client, monkeypatch):
                       and "可安排" not in r.content]
     # 硬契约：无裸矛盾共存（QA 期望的底线）；带例外合并条是理想形态——
     # 真实层首轮实测仲裁判 keep（保守保既有禁排条），「15-16 开放对齐」新
-    # 语义未落地（用户意图丢失）——登记 docs/qa-bug-checklist.md Bug#4
+    # 语义未落地（用户意图丢失）——登记 docs/archive/qa-bug-checklist.md Bug#4
     _hard(bool(merged), "周三有限开放例外语义未落库")
     _hard(not (merged and standalone_ban),
           f"裸矛盾共存（合并条与独立禁排条并存）：{texts}")

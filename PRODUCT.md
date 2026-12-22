@@ -3,7 +3,7 @@
 <!-- impeccable:product-schema 1 -->
 
 > Clara 的产品事实（product truth）。只记确认过的事实与边界；视觉世界、配色、字体、组件、页面概念一律不在此记录（归 DESIGN.md）。
-> 本文由 `/impeccable init` 于 2026-12-16 与用户逐项确认写成；正文用简体中文，章节标题保留英文供 impeccable 工具解析。
+> 本文由 `/impeccable init` 与用户逐项确认写成；正文用简体中文，章节标题保留英文供 impeccable 工具解析。
 > `## Platform` 记为 `web` 只因 impeccable 枚举无 desktop 值——产品形态是桌面应用而非网页，见 Operating Context「形态」条。
 
 ## Platform
@@ -49,16 +49,9 @@ Clara 是本地优先的 AI 日程助手桌面应用。它存在的理由：市�
 
 ## Capabilities and Constraints
 
-### 现状能力（v1.1.0，据 README 与代码；是事实不是承诺）
+### 现状能力（v1.3.0，据 README 与代码；是事实不是承诺）
 
-- 日历核心：日 / 周 / 月三视图，拖拽排期与拉伸（落点冲突实时预览），重复日程（含时区感知），三符号快捷录入（时间 / `#标签` / `@项目`），收件箱与项目，撤销，会议前后虚拟缓冲块，提醒（SSE + 独立窗 + Windows toast 三操作），桌面小部件，16 个可自定义全局快捷键，`Ctrl+K` 统一搜索
-- AI 智能体：自然语言排期（排期子图，十余道硬约束）、幕僚长子图（会前准备 / 高难任务 / 复盘等七场景）、会后纪要 → 行动项（只提炼不代笔，来源可溯源）、流式打字机 + 状态机进度、人格注入
-- 记忆：Tier 1 规则槽 + Tier 2 情节事实（中文 FTS）、行为遥测、夜间反思
-- 统计报告：健康度雷达、总分趋势、KPI、时间去向、AI 洞察（行为模式推断门槛制）、精力画像反哺排期、周期复盘、整页 PNG 导出
-- 数据接入：Composio / MCP + 本地文件夹 / CLI / .ics 四源增量采集，条目级结算
-- 同步备份：WebDAV 行级三路合并、自动备份三槽 7 天滚动、恢复与合并导入、CSV / .ics 导出
-- 远程渠道：飞书 / 钉钉 / 企业微信长连接 + 微信扫码
-- 任务拆解：长任务（>2h）提醒与替换式拆解为可排期任务块
+功能范围以 `README.md` 与 `docs/README.md` 文档索引所列模块为准（版本号单源 `src-tauri/tauri.conf.json`）。
 
 ### 长期红线（用户确认；未来任何设计与功能不得触碰）
 
@@ -85,7 +78,6 @@ Clara 是本地优先的 AI 日程助手桌面应用。它存在的理由：市�
 
 ## Brand Commitments
 
-- **名称**：Clara（包标识 `com.hat.clara`）；MIT 开源，© 2026 HatBoy；仓库 HatBoy/Clara
 - **图标**：`brand/clara-icon.svg` 是矢量源文件与"唯一事实"——白色粗笔画「C」即断口时间环 + 指针 + 中心轴点，落在青 → 靛 → 紫 135° 渐变的圆角 tile 上（`#38BDF8` / `#6366F1` / `#8B5CF6`）；全套平台图标由 `npx tauri icon brand/clara-icon.svg` 重生成，不手改位图；页面侧两个派生副本不在重生成集合内——`public/clara.svg`（矢量副本）与 `public/favicon.ico`（`src-tauri/icons/icon.ico` 的逐字节拷贝，2026-12-21 起三个入口页的位图 favicon），改设计后手动同步
 - **口号**：「做时间的策略师，不做任务的监工」；README 收尾语「时间策略师，已在岗。」
 - **核心隐喻**：「时间幕僚 / 幕僚长」——Clara 是幕僚，用户是做决定的人；不使用监工、KPI、催命类口吻
@@ -94,7 +86,7 @@ Clara 是本地优先的 AI 日程助手桌面应用。它存在的理由：市�
 
 ## Evidence on Hand
 
-- **截图**：`images/1.png`–`8.png`、`images/2.1.png`、`images/dav.png`（10 张，README 已引用；`docs/screenshots/` 目前为空目录）
+- **截图**：`images/1.png`–`8.png`、`images/2.1.png`、`images/dav.png`（10 张，README 已引用）
 - **对比表**：README「为什么选 Clara」——与云端 AI 日历、传统日历逐项对比
 - **质量证据**：`backend/tests/`（1875+ 例确定性基线 + 真实 LLM / WebDAV 门控套件）、`backend/tests/RELEASE_ACCEPTANCE.md`、`docs/qa-suite.md`、`docs/manual-tests.md`
 - **性能证据**：`.scratch/ui-convergence/perf/baseline.{md,json}`（四场景渲染基线，自测口径）
@@ -112,4 +104,3 @@ Clara 是本地优先的 AI 日程助手桌面应用。它存在的理由：市�
 
 - 无既定标准（用户未指定）
 - **现状信号，须保留**：亮 / 暗 / 跟随系统主题（`html[data-theme="dark"]` + `tokens.css` 双套）；`prefers-reduced-motion` 在多个组件样式中已尊重；新增可交互元素补 `:focus-visible` 是全站惯例（见 docs/main-layout.md）
-- **中文输入硬要求**：输入法合成期间的 Enter / Esc 不得误触发提交或关闭（`isComposing` 守卫为全站惯例）
