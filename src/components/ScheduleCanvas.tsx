@@ -16,12 +16,10 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Clock,
   Coffee,
   Repeat,
   Sparkles,
   X,
-  Zap,
 } from "lucide-react";
 import { HolidayUtil, Solar } from "lunar-typescript";
 import {
@@ -60,6 +58,10 @@ import ScheduleDetailPopover, {
   type ScheduleDetailPopoverHandle,
 } from "./ScheduleDetailPopover";
 import SeriesScopeAsk from "./SeriesScopeAsk";
+import TimelineEventCardBody, {
+  eventCardLabel,
+  eventConflictTip,
+} from "./TimelineEventCardBody";
 import "./ScheduleCanvas.css";
 
 // 时间轴节拍：每小时 80px（固定）。区间（START/END）、每日工时（WORK_HOURS）与午休块
@@ -1760,12 +1762,7 @@ function ScheduleCanvas({
     // 拖拽冲突（批 E2 / 2026-11-17 批 2）：红描边 + 冲突数徽标（仅提示不阻止）
     const conflictCount = dragging ? dragConflicts.length : 0;
     const conflict = conflictCount > 0;
-    const conflictTip = conflict
-      ? `与 ${conflictCount} 项日程冲突：${dragConflicts
-          .slice(0, 3)
-          .map((t) => t.title)
-          .join("、")}`
-      : undefined;
+    const conflictTip = eventConflictTip(dragging ? dragConflicts : []);
     // 越界日程（区间收窄后落在时间轴外）几何 clamp 收边：数据不动（改回设置即恢复），
     // 坐标夹进轴内防负 top / 溢出轴底；区间内日程与原公式逐像素一致
     const top = Math.min(Math.max(y(start), 0), axisHeight);
@@ -1777,7 +1774,7 @@ function ScheduleCanvas({
         key={event.id}
         role="button"
         tabIndex={0}
-        aria-label={`${event.title}，${event.allDay ? "全天" : `${fmtTime(start)}${event.end ? `至${fmtTime(end)}` : ""}`}，${{ high: "高", medium: "中", low: "低" }[event.priority]}优先级${event.done ? "，已完成" : ""}`}
+        aria-label={eventCardLabel(event, start, end)}
         className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflict ? " conflict" : ""}${detail?.id === event.id && detail.offset === event.dateOffset ? " detailing" : ""}${ghostReplacingIds.has(event.id) ? " ghost-replacing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${opts.isPast(end) ? " past" : ""}`}
         style={{
           ...(opts.compact
@@ -1802,67 +1799,15 @@ function ScheduleCanvas({
           }
         }}
       >
-        {conflict && (
-          <span className="schedule-conflict-badge">{conflictCount}</span>
-        )}
-        {opts.compact ? (
-          <span className="timeline-event-compact">
-            <span className="timeline-event-compact-time">
-              {event.allDay ? "全天" : fmtTime(start)}
-            </span>
-            <span className="timeline-event-compact-title">{event.title}</span>
-            {event.done && (
-              <Check
-                size={12}
-                strokeWidth={2.5}
-                className="timeline-event-done-mark"
-              />
-            )}
-          </span>
-        ) : (
-          <>
-            <div className="timeline-event-title-row">
-              <span className="timeline-event-title">{event.title}</span>
-              {/* 右侧组：完成绿对号 + 项目 pill——绿勾与项目名同组并排不重叠；
-                  窄卡 pill 隐藏但绿勾保留（完成态信号不受降级） */}
-              <span className="timeline-event-title-right">
-                {splitReplacingId === event.id && (
-                  <span className="timeline-replacing-badge">待替换</span>
-                )}
-                {!event.done && (event.rescheduleCount ?? 0) >= 3 && (
-                  <span
-                    className="timeline-stalled-badge"
-                    title={`已推迟 ${event.rescheduleCount} 次 · 点击打开详情可一键安排 15 分钟破冰`}
-                  >
-                    <Zap size={10} strokeWidth={2} />×{event.rescheduleCount}
-                  </span>
-                )}
-                {event.done && (
-                  <Check
-                    size={13}
-                    strokeWidth={2.5}
-                    className="timeline-event-done-mark"
-                  />
-                )}
-                {event.project && (
-                  <span className="timeline-event-tag">{event.project}</span>
-                )}
-              </span>
-            </div>
-            <span className="timeline-event-meta">
-              <Clock size={12} strokeWidth={2} />
-              {event.end || (dragging && drag!.mode === "resize")
-                ? `${fmtTime(start)} – ${fmtTime(end)}`
-                : fmtTime(start)}
-              {event.recurrence && (
-                <>
-                  <Repeat size={12} strokeWidth={2} />
-                  {recurrenceText(event.recurrence, event.dateOffset)}
-                </>
-              )}
-            </span>
-          </>
-        )}
+        <TimelineEventCardBody
+          event={event}
+          start={start}
+          end={end}
+          resizing={dragging && drag!.mode === "resize"}
+          conflictCount={conflictCount}
+          replacing={splitReplacingId === event.id}
+          compact={opts.compact !== undefined}
+        />
         {!opts.compact && (
           <div
             className="timeline-event-resize"

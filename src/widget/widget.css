@@ -384,6 +384,9 @@ html[data-theme="dark"] body {
 }
 
 .widget-allday-item {
+  display: flex;
+  align-items: center;
+  gap: 4px;
   padding: 5px 8px;
   border: none;
   background: transparent;

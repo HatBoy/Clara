@@ -17,7 +17,6 @@ import {
   ListTree,
   Pin,
   PinOff,
-  Repeat,
   Trash2,
   X,
 } from "lucide-react";
@@ -31,7 +30,6 @@ import {
   dateKeyOfOffset,
   isScheduled,
   occursOn,
-  recurrenceText,
   TITLE_MAX_LEN,
   type ScheduledTask,
   type Task,
@@ -65,6 +63,10 @@ import ScheduleDetailPopover, {
   type DetailScopeMove,
   type ScheduleDetailPopoverHandle,
 } from "../components/ScheduleDetailPopover";
+import TimelineEventCardBody, {
+  eventCardLabel,
+  eventConflictTip,
+} from "../components/TimelineEventCardBody";
 import SeriesScopeAsk, {
   type SeriesScopeMode,
 } from "../components/SeriesScopeAsk";
@@ -808,20 +810,23 @@ function WidgetWindow() {
     const top = Math.min(Math.max(y(start), 0), axisHeight);
     const bottom = Math.min(Math.max(y(end), 0), axisHeight);
     const narrow = lane.columns >= 3;
-    const hasConflict = dragging && dragConflicts.length > 0;
+    const isShort = end - start <= 0.5; // 短卡紧凑单行档（与主窗同阈值）
+    // 拖动落点冲突（仅提示不阻止）：红描边 + 冲突数徽标，title 列冲突日程名——与主窗同口径
+    const conflicts = dragging ? dragConflicts : [];
     return (
       <div
         key={event.id}
         role="button"
         tabIndex={0}
-        aria-label={`${event.title} ${fmtTime(start)}`}
-        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${dragging ? " dragging" : ""}${hasConflict ? " conflict" : ""}${detail?.id === event.id ? " detailing" : ""}${event.done ? " done" : ""}${isPastEvent(end) ? " past" : ""}`}
+        aria-label={eventCardLabel(event, start, end)}
+        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflicts.length > 0 ? " conflict" : ""}${detail?.id === event.id ? " detailing" : ""}${event.done ? " done" : ""}${isPastEvent(end) ? " past" : ""}`}
         style={{
           top: top + 4,
           height: Math.max(0, bottom - top - 8),
           left: laneLeft(lane),
           right: laneRight(lane),
         }}
+        title={eventConflictTip(conflicts)}
         onPointerDown={(e) => onCardPointerDown(e, event)}
         onPointerMove={onCardPointerMove}
         onPointerUp={onCardPointerUp}
@@ -833,37 +838,14 @@ function WidgetWindow() {
           }
         }}
       >
-        {event.done && (
-          <span className="timeline-event-done-badge" aria-hidden="true">
-            <Check size={10} strokeWidth={3} />
-          </span>
-        )}
-        {hasConflict && (
-          <span
-            className="timeline-event-conflict-badge"
-            title={`与 ${dragConflicts.length} 项日程冲突`}
-          >
-            {dragConflicts.length}
-          </span>
-        )}
-        <div className="timeline-event-title-row">
-          <span className="timeline-event-title">{event.title}</span>
-          {event.project && (
-            <span className="timeline-event-tag">{event.project}</span>
-          )}
-        </div>
-        <span className="timeline-event-meta">
-          <Clock size={12} strokeWidth={2} aria-hidden="true" />
-          {event.end || (dragging && drag!.mode === "resize")
-            ? `${fmtTime(start)} – ${fmtTime(end)}`
-            : fmtTime(start)}
-          {event.recurrence && (
-            <>
-              <Repeat size={12} strokeWidth={2} aria-hidden="true" />
-              {recurrenceText(event.recurrence, event.dateOffset)}
-            </>
-          )}
-        </span>
+        <TimelineEventCardBody
+          event={event}
+          start={start}
+          end={end}
+          resizing={dragging && drag!.mode === "resize"}
+          conflictCount={conflicts.length}
+          replacing={false}
+        />
         <div
           className="timeline-event-resize"
           onPointerDown={(e) => onResizePointerDown(e, event)}
@@ -1426,6 +1408,14 @@ function WidgetWindow() {
                         openDetail(ev.id, e.currentTarget.getBoundingClientRect())
                       }
                     >
+                      {/* 完成绿对号与主窗全天条 / 时间轴卡同款（划线 + 降淡由 .done 承担） */}
+                      {ev.done && (
+                        <Check
+                          size={11}
+                          strokeWidth={2.5}
+                          className="timeline-event-done-mark"
+                        />
+                      )}
                       {ev.title}
                     </button>
                   ))}
