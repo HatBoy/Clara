@@ -648,13 +648,16 @@ function WidgetWindow() {
     setDetail({ id, left, top });
   };
 
+  // 编辑提交入口：读 ref 而非渲染闭包（口径同 commitNote / finishDetailTitle）——失焦路径的
+  // closeDetail 来自存活期 effect 的陈旧闭包，对端窗若刚改了同一日程的重复规则，按旧值会误路由
   const queueEdit = (patch: Partial<Task>): boolean => {
-    if (!detailTask) return false;
-    if (detailTask.recurrence) {
+    const task = detailTaskRef.current;
+    if (!task) return false;
+    if (task.recurrence) {
       setPendingEdit((p) => ({ ...(p ?? {}), ...patch }));
       return true;
     }
-    handleUpdateTask(detailTask.id, patch);
+    handleUpdateTask(task.id, patch);
     return false;
   };
 

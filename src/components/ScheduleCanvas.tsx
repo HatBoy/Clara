@@ -1707,14 +1707,16 @@ function ScheduleCanvas({
 
   // 编辑提交入口：重复系列的备注/标题/优先级先进三问缓冲（多字段聚合，等范围选择），
   // 单次日程/例外实体直发——例外实体已是物理行，编辑即改自己，无三问。
-  // 返回是否进了缓冲（closeDetail 据此拦截关闭防丢稿）
+  // 返回是否进了缓冲（closeDetail 据此拦截关闭防丢稿）。读 ref 而非渲染闭包：失焦路径的
+  // closeDetail 来自存活期 effect 的陈旧闭包，对端窗若刚改了同一日程的重复规则，按旧值会误路由
   const queueEdit = (patch: Partial<Task>): boolean => {
-    if (!detailTask) return false;
-    if (detailTask.recurrence) {
+    const task = detailTaskRef.current;
+    if (!task) return false;
+    if (task.recurrence) {
       setPendingEdit((p) => ({ ...(p ?? {}), ...patch }));
       return true;
     }
-    onUpdateTask(detailTask.id, patch);
+    onUpdateTask(task.id, patch);
     return false;
   };
 
@@ -2865,7 +2867,7 @@ function ScheduleCanvas({
   // force 关，未决重复系列编辑一并丢弃（取舍见 closeDetail 注释）；子菜单（项目下拉 / 更多）不单独处理，
   // 浮层关闭后由既有的浮层切换重置 effect 收掉；在途会后纪要提炼不守卫（成功本就关浮层，结果落助手面板）
   // 监听随草稿 state 重建保 closeDetail 闭包新鲜；closeDetail 本身不入依赖——它读取的
-  // 草稿与 pendingEdit 已全在依赖中；滚动路径 force 关闭（浮层不随滚动移动、锚点漂移必须关）
+  // 草稿与 pendingEdit 已全在依赖中，detailTask 经 detailTaskRef 读最新；滚动路径 force 关闭（浮层不随滚动移动、锚点漂移必须关）
   useEffect(() => {
     if (!detail) return;
     const onKey = (e: KeyboardEvent) => {

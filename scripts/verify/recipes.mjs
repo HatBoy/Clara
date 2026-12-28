@@ -600,10 +600,10 @@ async function ensureFocus(ctx, label) {
 /** 按标题精确匹配主窗 / 小部件待办卡（hasText 是子串匹配，「基线待办 1」会命中「基线待办 10」）。 */
 const todoCard = (scope, title) => scope.locator(".inbox-todo").filter({ has: scope.getByText(title, { exact: true }) }).first();
 
-/** 后端「未排期待办」里按标题精确找一条无项目待办（待办卡旅程的目标）。 */
-async function pickFreeTodo(api, titleIncludes = "基线待办") {
+/** 后端「未排期待办」里按标题精确找一条无项目待办（待办卡旅程的目标；种子标题前缀「基线待办」）。 */
+async function pickFreeTodo(api) {
   const todos = await api("GET", "/api/tasks?unscheduled=true");
-  return todos.find((t) => !t.project_id && !t.start_time && !t.recurrence_rule && t.title.startsWith(titleIncludes));
+  return todos.find((t) => !t.project_id && !t.start_time && !t.recurrence_rule && t.title.startsWith("基线待办"));
 }
 
 /** 焦点移给另一窗并核验两侧真实焦点态（被测窗失焦、对侧窗得焦）；否则本步不可判。 */
@@ -613,6 +613,13 @@ async function focusLeaves(ctx, from, to) {
   await focusWindow(ctx.page, to);
   ctx.assert(await waitFocused(source, false, 3_000), `${from} 未失焦——set_focus 未生效，本步不可判`);
   ctx.assert(await waitFocused(sink, true, 3_000), `${to} 未取得焦点——set_focus 未生效，本步不可判`);
+}
+
+/** 写请求计数核验：跨页合计恰 n 次 PATCH 后停计数，返回一条后端核验步骤记录。 */
+function expectWrites(ctx, writes, n, label) {
+  ctx.assert(writes.count() === n, `后端应恰收到 ${n} 次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  return { label, ok: true };
 }
 
 /** 明天的日期片段（种子今天恒空，旅程专用日程经 REST 落在明天）。 */
@@ -777,27 +784,26 @@ async function blurTodoMain(ctx) {
   );
   const retitled = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
   ctx.assert(retitled?.title === newTitle, `标题未持久化：后端 title=${JSON.stringify(retitled?.title)}，期望「${newTitle}」`);
-  ctx.assert(titleWrites.count() === 1, `后端应恰收到一次 PATCH，实际 ${titleWrites.count()}：${titleWrites.urls.join(" | ")}`);
-  titleWrites.stop();
+  steps.push(expectWrites(ctx, titleWrites, 1, "后端核验：标题已落盘 · PATCH ×1"));
   await todoCard(page, newTitle).waitFor({ state: "visible", timeout: 10_000 });
-  steps.push({ label: "后端核验：标题已落盘、列表按新标题渲染 · PATCH ×1", ok: true });
+  steps.push({ label: "列表按新标题渲染", ok: true });
   return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
 }
 
 /** J2：小部件待办卡改备注 → 焦点移给主窗 → 卡收起、备注落盘、恰一次 PATCH。 */
 async function blurTodoWidget(ctx) {
   const { widget, api } = ctx;
-  const w = ctx.on(widget);
+  const widgetCtx = ctx.on(widget);
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
   const target = await pickFreeTodo(api);
   ctx.assert(target, "收件箱无无项目未排期待办");
   const note = `小部件失焦备注-${Date.now().toString(36).slice(-5)}`;
   const card = todoCard(widget, target.title);
-  steps.push(await expandWithNote(w.step, widget, card, note, "blur-todo-widget-expanded"));
+  steps.push(await expandWithNote(widgetCtx.step, widget, card, note, "blur-todo-widget-expanded"));
   const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
   steps.push(
-    await w.step(
+    await widgetCtx.step(
       "焦点移给主窗 → 小部件卡收起",
       () => focusLeaves(ctx, "widget", "main"),
       () => widget.waitForFunction(() => !document.querySelector(".inbox-todo.expanded"), null, { timeout: 10_000 }),
@@ -806,9 +812,7 @@ async function blurTodoWidget(ctx) {
   );
   const saved = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
   ctx.assert(saved?.notes === note, `备注未持久化：后端 notes=${JSON.stringify(saved?.notes)}，期望「${note}」`);
-  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
-  writes.stop();
-  steps.push({ label: "后端核验：备注已落盘 · PATCH ×1", ok: true });
+  steps.push(expectWrites(ctx, writes, 1, "后端核验：备注已落盘 · PATCH ×1"));
   return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
 }
 
@@ -848,9 +852,7 @@ async function blurDetailNote(ctx) {
   const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
   const saved = all.find((t) => t.id === created.id);
   ctx.assert(saved?.notes === note, `备注未持久化：后端 notes=${JSON.stringify(saved?.notes)}，期望「${note}」`);
-  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
-  writes.stop();
-  steps.push({ label: "后端核验：备注已落盘 · PATCH ×1", ok: true });
+  steps.push(expectWrites(ctx, writes, 1, "后端核验：备注已落盘 · PATCH ×1"));
 
   // 项目下拉开着时切出：菜单不单独挂失焦监听，浮层关闭后由既有的浮层切换重置 effect 一并收掉，零写请求
   const menuWrites = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
@@ -871,8 +873,7 @@ async function blurDetailNote(ctx) {
       { evidence: "blur-detail-note-menu-closed" },
     ),
   );
-  ctx.assert(menuWrites.count() === 0, `菜单开合不得产生写请求，实际 ${menuWrites.count()}`);
-  menuWrites.stop();
+  steps.push(expectWrites(ctx, menuWrites, 0, "项目下拉随浮层关闭 · 零写请求"));
   return { steps, sideEffects: { eventId: created.id, patchCount: 1 } };
 }
 
@@ -912,9 +913,7 @@ async function blurDetailRecurring(ctx) {
   const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
   const saved = all.find((t) => t.id === created.id);
   ctx.assert(saved?.priority === "medium", `未选范围的优先级改动不得落库：后端 priority=${saved?.priority}，期望 medium`);
-  ctx.assert(writes.count() === 0, `后端应零写请求，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
-  writes.stop();
-  steps.push({ label: "后端核验：零 PATCH、优先级未变", ok: true });
+  steps.push(expectWrites(ctx, writes, 0, "后端核验：零 PATCH、优先级未变"));
   steps.push(
     await step(
       "重开浮层 → 无残留范围气泡（≥400ms 稳定窗）",
@@ -989,16 +988,14 @@ async function blurScopeAsk(ctx) {
   const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
   const saved = all.find((t) => t.id === created.id);
   ctx.assert(saved?.start_time?.endsWith("T18:00:00"), `未选范围的拖拽不得落库：start_time=${saved?.start_time}`);
-  ctx.assert(writes.count() === 0, `后端应零写请求，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
-  writes.stop();
-  steps.push({ label: "后端核验：零 PATCH、时间未变", ok: true });
+  steps.push(expectWrites(ctx, writes, 0, "后端核验：零 PATCH、时间未变"));
   return { steps, sideEffects: { eventId: created.id, patchCount: 0 } };
 }
 
 /** J6：小部件展开卡改优先级 → 焦点进 tablist 按 → 切「今日」→ 草稿落盘（恰一次 PATCH）。 */
 async function widgetTabFlush(ctx) {
   const { widget, api } = ctx;
-  const w = ctx.on(widget);
+  const widgetCtx = ctx.on(widget);
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
   const target = await pickFreeTodo(api);
@@ -1008,7 +1005,7 @@ async function widgetTabFlush(ctx) {
   const card = todoCard(widget, target.title);
   await card.hover();
   steps.push(
-    await w.step(
+    await widgetCtx.step(
       `展开「${target.title}」→ 优先级改「${want}」（仅草稿）`,
       async () => {
         await card.getByRole("button", { name: "编辑" }).click();
@@ -1021,7 +1018,7 @@ async function widgetTabFlush(ctx) {
   const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
   // 焦点经 DOM focus 进入 tablist（不产生 pointerdown——点击会先走点外收起），再按方向键切 tab
   steps.push(
-    await w.step(
+    await widgetCtx.step(
       "焦点进 tablist 按 → 切到「今日」→ 展开卡随 tab 切换落盘收起",
       async () => {
         await widget.getByRole("tab", { name: /收件箱/ }).focus();
@@ -1041,9 +1038,7 @@ async function widgetTabFlush(ctx) {
   );
   const saved = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
   ctx.assert(saved?.priority === wantKey, `切 tab 后优先级草稿应落盘：后端 priority=${saved?.priority}，期望 ${wantKey}`);
-  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
-  writes.stop();
-  steps.push({ label: "后端核验：优先级已落盘 · PATCH ×1", ok: true });
+  steps.push(expectWrites(ctx, writes, 1, "后端核验：优先级已落盘 · PATCH ×1"));
   return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
 }
 

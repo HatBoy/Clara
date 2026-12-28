@@ -424,7 +424,7 @@ export async function waitWidgetReady(page) {
     null,
     { timeout: 60_000, polling: 250 },
   );
-  await sleep(800);
+  await sleep(800); // 尾部沉淀同 waitReady 口径（几何恢复 + 首轮渲染），非步骤 until
 }
 
 /** 经 Tauri 窗口 API 显示小部件（真源 widget.json 不写——仅验证实例内存态，down 整体清理）。 */

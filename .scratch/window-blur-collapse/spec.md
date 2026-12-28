@@ -129,6 +129,9 @@ Status: ready-for-agent
 
 - 红（`red-8n37/`，应用代码未改）：六条全部按预期失败在「焦点移给另一窗 → 收起/关闭/回原位」步；`widget-tab-flush` 失败在「后端 priority=medium」草稿被丢
 - 绿（`green-vibs/`）：六条全过——备注落盘 PATCH ×1（J1/J2/J3）、标题先提交 PATCH ×1（J1 追加）、重复浮层零 PATCH + 重开无残留（J4）、三问气泡回原位零 PATCH（J5）、切 tab 落盘 PATCH ×1（J6）、项目下拉随浮层关零写请求（J3 追加）、移动主窗 +40px 卡保持展开且主窗仍有焦点（J1 反向）；既有六条非模型旅程回归全过（`noDefaults` 无回归）；整轮控制台零条目；绊线零触碰
+- 静态门：`npm run lint`（`--max-warnings 0`）、`npx tsc --noEmit`、`npm run test`（vitest 20 文件 131 例）全过；code-review 修正（`queueEdit` 改读 `detailTaskRef`、旅程写请求核验收口 `expectWrites`）后复跑 lint / tsc / vitest 全过 + 真机复验 J3 / J4 通过
+
+**观察面（口径内，留意体验）**：spec 语义「任何焦点离开均触发，不区分目标」意味着应用自身弹出的提醒窗（`show()` 夺前台）与小部件自显示同样会收起主窗编辑中的卡——若真机反馈「提醒弹出打断编辑」，走降级预案（Tauri `onFocusChanged` 不可解此题，需另加来源判别）。
 
 **与 spec 的偏差（已验证可行，记录）**：
 
