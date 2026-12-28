@@ -3,8 +3,10 @@
 // 绝不静默改全系列）。ConfirmPopover 不能程序化弹出（内部 state、按钮触发），
 // 拖拽场景由 pointerup/drop 事件驱动，故独立轻组件；视觉复用
 // .schedule-detail-apply 语言（ScheduleCanvas.css 全局加载）。
-// 关闭路由同 ConfirmPopover：取消钮 / 点外（pointerdown）/ Esc；不挂滚动关闭
-// （拖拽落点弹窗的存活窗极短，选完即走）。
+// 关闭路由同 ConfirmPopover：取消钮 / 点外（pointerdown）/ Esc / 窗口失焦；不挂滚动关闭
+// （拖拽落点弹窗的存活窗极短，选完即走）。失焦 = 取消回原位（2026-12-28 用户决策「我离开了 = 编辑
+// 结束」）：一处监听覆盖拖动 / 拉伸 / 浮层改期三个触发源与两窗；由浮层改期触发时浮层自身的失焦
+// 处理器同时运行（无其他未决编辑则浮层也关）。
 import { useEffect, useRef } from "react";
 
 export type SeriesScopeMode = "this" | "following" | "all";
@@ -38,11 +40,14 @@ export default function SeriesScopeAsk({
         onCancel();
       }
     };
+    const onBlur = () => onCancel();
     document.addEventListener("pointerdown", onDown, true);
     document.addEventListener("keydown", onKey, true);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("pointerdown", onDown, true);
       document.removeEventListener("keydown", onKey, true);
+      window.removeEventListener("blur", onBlur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

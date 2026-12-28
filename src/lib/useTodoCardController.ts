@@ -1,7 +1,7 @@
 /**
  * 待办卡片编辑交互控制器（2026-12-21 R3 深化）：
  * 收件箱右栏（InboxPanel）与桌面小部件待办页（WidgetWindow）共用同一套
- * 纯草稿差异计算、切卡自动落盘、点外/IME-Esc 守卫、标题失焦守卫、单卡异步
+ * 纯草稿差异计算、切卡自动落盘、点外/窗口失焦/IME-Esc 守卫、标题失焦守卫、单卡异步
  * 防重入锁与列表键盘导航。
  */
 import { useEffect, useRef, useState } from "react";
@@ -297,6 +297,13 @@ export function useTodoCardController({
   const skipTitleBlur = useRef(false);
   const actionLockRef = useRef(createCardActionLock());
   const [, bumpLockVersion] = useState(0);
+  // 最新任务表镜像（口径同 App settingsRef）：下方存活期 effect 的闭包只随草稿/展开/标题态重建，
+  // tasks 变化不重建。失焦路径里备注 textarea 自身 onBlur 先提交（乐观更新已进 tasks），closeExpanded
+  // 若仍读闭包里的陈旧 tasks，finishNote 会对同一备注再发一次同值 PATCH；点外/Esc 路径先卸载
+  // textarea（Chromium 不触发 blur）本无此问题，统一读 ref 一并加固
+  const tasksRef = useRef(tasks);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供存活期 effect 的陈旧闭包读最新任务表
+  tasksRef.current = tasks;
 
   const isCardBusy = (kind: string, id: string): boolean =>
     actionLockRef.current.has(`${kind}:${id}`);
@@ -453,13 +460,20 @@ export function useTodoCardController({
     }
   };
 
-  // 展开态点卡片外任意处或按 Esc 自动收起并落盘（IME 合成期与标题编辑中守卫）
+  // 展开态点卡片外任意处、按 Esc 或窗口失焦 → 自动收起并落盘。
+  // 失焦 = 「我离开了 = 编辑结束」（2026-12-28 用户决策）：点桌面 / 切应用 / Alt+Tab / 两窗互切，任何
+  // 焦点离开都视同窗内点外，行为完全一致。刻意**不设** Esc 路径的两道守卫——
+  // - 不设 editingId 守卫：浏览器先派发元素 blur 再派发 window blur，标题 input 自身 onBlur 先提交
+  //   标题，再轮到收卡（Esc 拦截是为了让 Esc 只取消标题编辑，失焦没有这层键盘语义）；
+  // - 不设 IME 合成守卫：与点外路径口径一致（点外也不挡合成），合成中文本已进 textarea 值。
+  // 移动窗口（拖标题栏）不触发：窗口几何变化不改变焦点，不走这里。
   useEffect(() => {
     if (expandedId === null) return;
+    const closeTarget = () => closeExpanded(tasksRef.current.find((t) => t.id === expandedId));
     const onPointerDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
       if (!target || !shouldCloseExpandedOnPointerDown(target)) return;
-      closeExpanded(tasks.find((t) => t.id === expandedId));
+      closeTarget();
     };
     const onKeyDown = (e: KeyboardEvent) => {
       if (
@@ -471,15 +485,18 @@ export function useTodoCardController({
       ) {
         return;
       }
-      closeExpanded(tasks.find((t) => t.id === expandedId));
+      closeTarget();
     };
+    const onBlur = () => closeTarget();
     document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("blur", onBlur);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集：草稿/展开/标题编辑态驱动重建
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 依赖为刻意子集：草稿/展开/标题编辑态驱动重建；tasks 经 tasksRef 读最新
   }, [expandedId, noteDraft, draft, editingId]);
 
   return {

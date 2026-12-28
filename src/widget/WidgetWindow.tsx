@@ -209,6 +209,7 @@ function WidgetWindow() {
     setTitleDraft,
     kbFocusId,
     setKbFocusId,
+    closeExpanded,
     resetExpanded,
     toggleExpand,
     startTitleEdit,
@@ -618,6 +619,11 @@ function WidgetWindow() {
     ? projects.find((p) => p.name === detailTask.project)
     : undefined;
   const detailDateText = `今天 周${WEEKDAY_NAMES[now.getDay()]}`;
+  // 最新 detailTask 镜像（口径同 useTodoCardController tasksRef）：下方存活期 effect 的闭包不随 tasks
+  // 重建；失焦路径里备注 textarea 自身 onBlur 先提交，commitNote 若读陈旧 detailTask 会再发同值 PATCH
+  const detailTaskRef = useRef(detailTask);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供存活期 effect 的陈旧闭包读最新日程
+  detailTaskRef.current = detailTask;
 
   const openDetail = (id: string, rect: DOMRect) => {
     const task = [...todayAllEvents, ...todayAllDayEvents].find(
@@ -653,17 +659,19 @@ function WidgetWindow() {
   };
 
   const commitNote = (): boolean => {
-    if (!detailTask) return false;
+    const task = detailTaskRef.current;
+    if (!task) return false;
     const note = noteDraft.trim() || undefined;
-    if (note === detailTask.note) return false;
+    if (note === task.note) return false;
     return queueEdit({ note });
   };
 
   const finishDetailTitle = (commit: boolean): boolean => {
     let queued = false;
-    if (commit && detailTask) {
+    const task = detailTaskRef.current;
+    if (commit && task) {
       const title = titleDraft.trim();
-      if (title && title !== detailTask.title) queued = queueEdit({ title });
+      if (title && title !== task.title) queued = queueEdit({ title });
     }
     skipTitleBlur.current = true;
     setEditingTitle(false);
@@ -959,7 +967,11 @@ function WidgetWindow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  // 浮层存活期全局关闭路由
+  // 浮层存活期全局关闭路由：Esc / 点浮层外 / 中栏滚动 / 窗口失焦。
+  // 失焦 = 「我离开了 = 编辑结束」（2026-12-28 用户决策）：与滚动/切 tab 同走 force 关——先提交标题/
+  // 备注，再无条件关；**重复系列未决编辑（范围气泡）静默丢弃**，刻意不让点外/Esc/X 的防丢稿拦截在这里
+  // 生效：失焦时不该留一个模态提问等人回来，重做成本低。残留 pendingEdit 不额外清理（同滚动路径：气泡受
+  // 浮层存在性守卫不显示，openDetail 复位）。后续勿「修正」成与点外一致
   useEffect(() => {
     if (!detail) return;
     const onKey = (e: KeyboardEvent) => {
@@ -972,22 +984,27 @@ function WidgetWindow() {
       closeDetail(true);
     };
     const onScroll = () => closeDetail(true, true);
+    const onBlur = () => closeDetail(true, true);
     const scroller = scrollRef.current;
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointerDown);
     scroller?.addEventListener("scroll", onScroll);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointerDown);
       scroller?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("blur", onBlur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, noteDraft, titleDraft, editingTitle, pendingEdit]);
 
+  // 切 tab：两页展开态先落盘再收——浮层 force 关（锚点随页失效）；待办卡走 closeExpanded 而非直接
+  // resetExpanded（此前属性草稿静默丢失：鼠标点 tab 钮会先经点外收起掩盖了这条路，键盘 ←/→ 切 tab 必现）
   useEffect(() => {
     closeDetail(true, true);
-    resetExpanded();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    closeExpanded(tasks.find((t) => t.id === expandedId));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 tab 变化触发；tasks/expandedId 取当次渲染值
   }, [tab]);
 
   // —— header 三钮 + 拖动 + 边缘缩放 ——

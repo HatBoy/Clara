@@ -1222,7 +1222,8 @@ function ScheduleCanvas({
   } | null>(null);
   // 重复系列待应用编辑（三问缓冲）：浮层内改备注/标题/优先级先聚合到此，用户在应用
   // 范围气泡选"仅此 / 及后续 / 所有"才真正提交；有未决编辑时点外/Esc/X 被 closeDetail
-  // 拦截不关浮层（防丢稿），仅滚动/切视图（锚点失效）才真正丢弃；单次日程与例外实体
+  // 拦截不关浮层（防丢稿），仅滚动/切视图（锚点失效）与窗口失焦（2026-12-28 用户决策：
+  // 「我离开了 = 编辑结束」，不留模态提问等人）才真正丢弃；单次日程与例外实体
   //（无 recurrence）不经此缓冲直发；重复规则编辑也无单次语义直发
   const [pendingEdit, setPendingEdit] = useState<Partial<Task> | null>(null);
   // 会后纪要录入态（2026-11-10）：已结束日程的浮层内联入口——粘贴纪要原文提交
@@ -1640,6 +1641,11 @@ function ScheduleCanvas({
   const detailProject = detailTask?.project
     ? projects.find((p) => p.name === detailTask.project)
     : undefined;
+  // 最新 detailTask 镜像（口径同 useTodoCardController tasksRef）：下方存活期 effect 的闭包不随 events
+  // 重建；失焦路径里备注 textarea 自身 onBlur 先提交，commitNote 若读陈旧 detailTask 会再发同值 PATCH
+  const detailTaskRef = useRef(detailTask);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供存活期 effect 的陈旧闭包读最新日程
+  detailTaskRef.current = detailTask;
 
   // 浮层时间行用绝对日期 + 周几（周/月视图点开时"哪天"比"今天/明天"信息量大）
   const detailDate = (offset: number) => {
@@ -1714,18 +1720,20 @@ function ScheduleCanvas({
 
   // 备注提交：trim 空归 undefined 抹字段，仅变更才写回（幂等）；重复系列经 queueEdit 进缓冲
   const commitNote = (): boolean => {
-    if (!detailTask) return false;
+    const task = detailTaskRef.current;
+    if (!task) return false;
     const note = noteDraft.trim() || undefined;
-    if (note === detailTask.note) return false;
+    if (note === task.note) return false;
     return queueEdit({ note });
   };
 
   // 标题编辑收尾（口径同收件箱）：commit 时 trim 非空且有变更才写回；重复系列经 queueEdit 进缓冲
   const finishTitle = (commit: boolean): boolean => {
     let queued = false;
-    if (commit && detailTask) {
+    const task = detailTaskRef.current;
+    if (commit && task) {
       const title = titleDraft.trim();
-      if (title && title !== detailTask.title) queued = queueEdit({ title });
+      if (title && title !== task.title) queued = queueEdit({ title });
     }
     skipTitleBlur.current = true;
     setEditingTitle(false);
@@ -1803,7 +1811,9 @@ function ScheduleCanvas({
   // 统一关闭：提交路径先显式落盘草稿——点外/Esc/滚动路径 textarea 是卸载不走 blur，不提交必丢稿。
   // 重复系列有未决编辑（本次刚聚合进缓冲，或缓冲已有存量）时不关闭浮层：点外收起是"保存"的
   // 肌肉记忆（单次日程如此），静默丢弃 = 丢稿——浮层保留、应用范围气泡常显，由用户显式选范围
-  //（或"取消修改"放弃）后再关闭；滚动/切视图锚点失效走 force=true 直接关（罕见场景，丢弃为既定取舍）
+  //（或"取消修改"放弃）后再关闭；滚动/切视图锚点失效走 force=true 直接关（罕见场景，丢弃为既定取舍）。
+  // 窗口失焦同样 force 关并丢弃未决编辑（2026-12-28 用户决策「我离开了 = 编辑结束」，非遗漏）：
+  // 失焦时不该留一个模态提问等人回来，重做成本低——后续勿「修正」成与点外/Esc 一致
   const closeDetail = (commit: boolean, force = false) => {
     if (!detail) return;
     let queued = false;
@@ -2849,8 +2859,11 @@ function ScheduleCanvas({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载一次滚到红线（上行注释）；此后不随任何变化重定位
   }, []);
 
-  // 浮层存活期的全局关闭路由：Esc / 点浮层外 / 中栏滚动（scroll 不冒泡，须直接挂滚动容器）。
+  // 浮层存活期的全局关闭路由：Esc / 点浮层外 / 中栏滚动（scroll 不冒泡，须直接挂滚动容器）/ 窗口失焦。
   // 点外关闭天然覆盖"点另一张卡换目标"（卡片 pointerdown 落点不在浮层内 → 关旧，抬起 <4px → 开新）。
+  // 失焦（点桌面 / 切应用 / Alt+Tab / 两窗互切，任何焦点离开）= 「我离开了 = 编辑结束」：与滚动同走
+  // force 关，未决重复系列编辑一并丢弃（取舍见 closeDetail 注释）；子菜单（项目下拉 / 更多）不单独处理，
+  // 浮层关闭后由既有的浮层切换重置 effect 收掉；在途会后纪要提炼不守卫（成功本就关浮层，结果落助手面板）
   // 监听随草稿 state 重建保 closeDetail 闭包新鲜；closeDetail 本身不入依赖——它读取的
   // 草稿与 pendingEdit 已全在依赖中；滚动路径 force 关闭（浮层不随滚动移动、锚点漂移必须关）
   useEffect(() => {
@@ -2868,14 +2881,17 @@ function ScheduleCanvas({
       if (pendingEdit) return;
       closeDetail(true, true);
     };
+    const onBlur = () => closeDetail(true, true);
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", onPointerDown);
     scrollRef.current?.addEventListener("scroll", onScroll);
+    window.addEventListener("blur", onBlur);
     return () => {
       document.removeEventListener("keydown", onKey);
       document.removeEventListener("pointerdown", onPointerDown);
       // eslint-disable-next-line react-hooks/exhaustive-deps -- 滚动容器为常驻节点：重跑/卸载时 ref 仍指向同一节点（卸载序 cleanup 先于 ref 置空），无需快照
       scrollRef.current?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("blur", onBlur);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detail, noteDraft, titleDraft, editingTitle, pendingEdit]);
