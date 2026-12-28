@@ -38,7 +38,13 @@ import {
   type DraggedTodoWithSuggest,
 } from "../lib/dnd";
 import { dispatchCanvasJump, onCanvasJump, onShortcutCmd } from "../lib/shortcuts";
-import { allDaySpan, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
+import {
+  allDaySpan,
+  fmtTime,
+  HOUR_HEIGHT,
+  WEEKDAY_NAMES,
+} from "../lib/scheduleTime";
+import { useScheduleJump } from "../lib/useScheduleJump";
 import type { GhostBlock } from "../lib/ai";
 import { lunchWindow } from "../lib/scheduleStrategy";
 import type { Settings } from "../lib/settings";
@@ -63,11 +69,6 @@ import {
   useTimelineGuides,
 } from "./TimelineGuides";
 import "./ScheduleCanvas.css";
-
-// 时间轴节拍：每小时 80px（固定）。区间（START/END）、每日工时（WORK_HOURS）与午休块
-// 由设置驱动（settings prop 注入，组件顶部派生），小时刻度取区间内整数点。
-// export 供桌面小部件（widget 窗口）复用同一节拍与下面几个纯函数/算法
-export const HOUR_HEIGHT = 80;
 
 // 小时（小数）→ 负载指示器耗时文本："4h" / "4.5h"（一位小数四舍五入、去尾零——
 // 两位小数过细无决策价值，2026-11-10 用户要求收窄；主窗口与小部件共用单源）
@@ -611,10 +612,15 @@ function ScheduleCanvas({
     dayTimelineSig,
   );
 
-  // 拆解采纳后的跳转短暂高亮态（ADR-0002）
-  const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
+  // 定位链（滚到时刻 + 新卡 2.5s 脉冲）= 与桌面小部件共用 hook；画布独有：幽灵块脉冲（拆解草案
+  // 条目定位用，ADR-0002）挂同一节拍、月视图切回日视图后的待滚动小时
   const [highlightedGhostKey, setHighlightedGhostKey] = useState<string | null>(null);
-  const highlightTimerRef = useRef<number | null>(null);
+  const clearGhostPulse = useCallback(() => setHighlightedGhostKey(null), []);
+  const {
+    scrollToHour,
+    highlightTask,
+    highlightedTaskId,
+  } = useScheduleJump(scrollRef, START, clearGhostPulse);
   const pendingScrollHourRef = useRef<number | null>(null);
   const viewedDateRef = useRef(viewedDate);
   // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供挂载一次的跳转订阅闭包读取当前查看日
@@ -622,12 +628,6 @@ function ScheduleCanvas({
   const viewModeRef = useRef(viewMode);
   // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供跳转回调判断是否正从月视图切日视图
   viewModeRef.current = viewMode;
-  useEffect(
-    () => () => {
-      if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
-    },
-    [],
-  );
 
   // AI 幽灵方块（查看日命中项；参与泳道分列，防与真实卡重叠——同午休建议块口径）
   const dayGhosts = useMemo(
@@ -1374,22 +1374,6 @@ function ScheduleCanvas({
   // 上方翻页按钮分派一致（日 ±1 天 / 周 ±7 天 / 月 ±1 月）。依赖 viewMode 重订阅
   // 保处理器读到最新档位（shiftDay/shiftMonth 走函数式 setViewedDate，旧闭包等价）。
   // 与上方 defaultView 对齐 effect 互不覆盖：那个只在设置项变化时重跑。
-  // 共享时间轴平滑滚屏辅助（搜索跳转与视口外草案定位共用，消除重复 rAF）
-  const scrollToHour = useCallback(
-    (targetHour: number) => {
-      requestAnimationFrame(() => {
-        const el = scrollRef.current;
-        if (!el) return;
-        const yPos = Math.max(
-          0,
-          (targetHour - START) * HOUR_HEIGHT - el.clientHeight * 0.35,
-        );
-        el.scrollTo({ top: yPos, behavior: "smooth" });
-      });
-    },
-    [START],
-  );
-
   useEffect(() => {
     const offs = [
       onShortcutCmd("view-day", () => setViewMode("day")),
@@ -1433,22 +1417,18 @@ function ScheduleCanvas({
           scrollToHour(targetHour);
         }
         if (opts?.taskId || opts?.ghostTitle) {
-          if (highlightTimerRef.current) window.clearTimeout(highlightTimerRef.current);
-          setHighlightedTaskId(opts.taskId ?? null);
+          // 幽灵块脉冲为主窗独有态，与任务卡脉冲共用同一 2.5s 节拍（highlightTask(null) = 只重置节拍）
           setHighlightedGhostKey(
             opts.ghostTitle
               ? `${targetDay - epochDayOf(new Date())}:${opts.ghostTitle}`
               : null,
           );
-          highlightTimerRef.current = window.setTimeout(() => {
-            setHighlightedTaskId(null);
-            setHighlightedGhostKey(null);
-          }, 2500);
+          highlightTask(opts.taskId ?? null);
         }
       }),
     ];
     return () => offs.forEach((off) => off());
-  }, [viewMode, scrollToHour]);
+  }, [viewMode, scrollToHour, highlightTask]);
 
   // 消费月视图跳转后待滚时刻（待日视图时间轴容器挂载后执行）
   useEffect(() => {

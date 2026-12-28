@@ -2,6 +2,10 @@
 // 小部件今日页共用单源（浮层组件不能反向 import 画布——成环）
 import type { ScheduledTask } from "../data/tasks";
 
+// 时间轴节拍：每小时 80px（固定）。区间（START/END）、每日工时与午休块由设置驱动；
+// 主窗画布、小部件今日页与定位链 hook（useScheduleJump）共用同一节拍
+export const HOUR_HEIGHT = 80;
+
 // 周几单字标签（下标 = Date#getDay()）
 export const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 

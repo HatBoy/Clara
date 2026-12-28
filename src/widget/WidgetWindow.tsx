@@ -55,11 +55,15 @@ import ConfirmPopover from "../components/ConfirmPopover";
 import { DayOverloadBar, useDayOverload } from "../components/DayOverloadBar";
 import { FocusGuardNote, useFocusGuard } from "../components/FocusGuard";
 import QuickAdd from "../components/QuickAdd";
-import { allDaySpan, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
+import {
+  allDaySpan,
+  fmtTime,
+  HOUR_HEIGHT,
+  WEEKDAY_NAMES,
+} from "../lib/scheduleTime";
 import {
   assignLanes,
   fmtLoadHours,
-  HOUR_HEIGHT,
   laneLeft,
   laneRight,
   renderHourMarks,
