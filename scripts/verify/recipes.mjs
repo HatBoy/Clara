@@ -3,7 +3,7 @@
  * 与 .claude/skills/verify-clara/features/*.md 一一对应：改旅程须同步改特性文件。
  * ctx 由 verify-clara.mjs 注入：{ page, widget, on, capture, measure, step, assert, api, sleep }。
  */
-/* global document, window, MutationObserver, performance */
+/* global document, window, localStorage, MutationObserver, performance */
 
 import {
   focusWindow,
@@ -1526,6 +1526,344 @@ async function widgetDetailIcebreak(ctx) {
   return { steps, sideEffects: { eventId: created.id, patchCount: 1 } };
 }
 
+// —— 今日页时间轴引导层两面一致（精力轨道 / 透镜 / 午休 / 会议缓冲 / 过载条 / 专注预览条）——
+
+/** 时间轴引导层的 DOM 摘要：精力轨道分段 / 午休建议块 / 会议缓冲虚拟块 / 过载条——两窗同一选择器与
+    几何公式（y = (hour − START) × 80、左 64 / 右 20），摘要可直接 diff。 */
+async function guideSummary(scope) {
+  return scope.evaluate(() => {
+    const box = (el) => ({ top: el.style.top, height: el.style.height, left: el.style.left, right: el.style.right });
+    const suggestion = document.querySelector(".timeline-event.suggestion");
+    return {
+      rail: [...document.querySelectorAll(".schedule-energy-rail")].map((el) => ({ cls: el.className, title: el.getAttribute("title"), ...box(el) })),
+      suggestion: suggestion ? { text: suggestion.textContent.trim(), ...box(suggestion) } : null,
+      buffers: [...document.querySelectorAll(".timeline-event.virtual-block")].map((el) => ({
+        cls: el.className,
+        text: el.querySelector(".virtual-block-title")?.textContent ?? "",
+        close: !!el.querySelector(".virtual-block-close"),
+        ...box(el),
+      })),
+      overload: document.querySelector(".schedule-overload-bar")?.textContent.trim() ?? null,
+    };
+  });
+}
+
+/** 拖拽期透镜（黄金专注区高亮 / 记忆红线）与专注预览条的 DOM 摘要。 */
+async function lensSummary(scope) {
+  return scope.evaluate(() => {
+    const box = (el) => ({ cls: el.className, top: el.style.top, height: el.style.height, text: el.textContent.trim() });
+    return {
+      peak: [...document.querySelectorAll(".schedule-peak-lens")].map(box),
+      boundary: [...document.querySelectorAll(".schedule-boundary-lens")].map(box),
+      note: document.querySelector(".focus-preview-note")?.textContent.trim() ?? null,
+      breaker: document.querySelector(".focus-breaker-bar")?.textContent.trim() ?? null,
+    };
+  });
+}
+
+/** 把标题对应的卡滚进视口并返回卡中心坐标（供 mouse 按下 / 拖动 / 松手）。 */
+async function pressPoint(scope, title) {
+  const card = await revealCard(scope, title);
+  const box = await card.boundingBox();
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+}
+
+/** 原地松手 = 点击 → 浮层弹出 → Esc 收起（零写入）。 */
+async function releaseAsClick(scope) {
+  await scope.mouse.up();
+  const detail = scope.getByRole("dialog", { name: "日程详情" });
+  await detail.waitFor({ state: "visible", timeout: 5_000 });
+  await scope.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden", timeout: 5_000 });
+}
+
+/** 等某张卡拖拽态结束且落在给定时刻（top = (start − 8) × 80 + 4）。 */
+function cardSettledAt(scope, title, startHour) {
+  return scope.waitForFunction(
+    ([t, top]) => {
+      const c = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(t));
+      return !!c && !c.classList.contains("dragging") && c.style.top === top;
+    },
+    [title, `${(startHour - 8) * 80 + 4}px`],
+    { timeout: 10_000 },
+  );
+}
+
+/** 今日页引导层两面一致：精力轨道（自定义模式）/ 午休建议 / 会议缓冲 / 过载条两窗 DOM 摘要逐字段相等；
+    按下高优卡 → 黄金专注区高亮 + 记忆红线透镜；拖动 → 专注预览条文案与后端 focus 预览同式，两窗相等；
+    按下中优卡 → 只有红线透镜；小部件隐藏缓冲块 → 共享 localStorage，主窗重载后同消失。
+    须 16:00 后跑（日程落今天 08:00–15:15，防提醒触发）。 */
+async function widgetTodayParity(ctx) {
+  const { page, widget, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  ctx.assert(new Date().getHours() >= 16, "今日引导层旅程日程落今天 08:00–15:15（防提醒触发），须在 16:00 后运行");
+  const suffix = Date.now().toString(36).slice(-4);
+  const p = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  const todayLabel = `${now.getMonth() + 1}月${now.getDate()}日`;
+  const T = (name) => `引导层·${name}-${suffix}`;
+  const iso = (hm) => `${today}T${hm}:00`;
+  const post = (body) => api("POST", "/api/tasks", { priority: 2, ...body });
+  // 隔离库无历史样本（auto 模式无峰谷）→ 自定义精力段：黄金 09:00–11:00 / 低谷 14:00–16:00（设置默认区间）
+  await api("PATCH", "/api/settings", { energy_mode: "custom" });
+  // 记忆红线：手写规则置信 1.0 即落锚，「每天下午不排会」→ 12:00–18:00 透镜
+  await api("POST", "/api/ai/memory-rules", { category: "会议偏好", content: "每天下午不排会" });
+  // 过载链：3 场会议间隔 15 分钟（<30 判背靠背）；缓冲：会议3 后 10 分钟（→ 前置日程）、周会评审前 5 / 后 10 分钟间隙
+  await post({ title: T("需求评审会议1"), start_time: iso("08:00"), end_time: iso("08:50") });
+  await post({ title: T("需求评审会议2"), start_time: iso("09:05"), end_time: iso("09:55") });
+  const meeting3 = await post({ title: T("需求评审会议3"), start_time: iso("10:10"), end_time: iso("11:00") });
+  await post({ title: T("前置日程"), start_time: iso("11:10"), end_time: iso("11:25") });
+  await post({ title: T("周会评审"), start_time: iso("11:30"), end_time: iso("12:30") });
+  await post({ title: T("后续日程"), start_time: iso("12:40"), end_time: iso("13:00") });
+  const high = await post({ title: T("高优深度工作"), priority: 1, start_time: iso("13:45"), end_time: iso("14:30") });
+  await post({ title: T("中优例行"), start_time: iso("14:45"), end_time: iso("15:15") });
+
+  // 主窗重载吃到新设置 → 今天日视图 → 过载条（180ms 防抖 + 后端）出现后取摘要
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  await gotoDay(ctx, steps, 0, todayLabel);
+  steps.push(
+    await ctx.step(
+      "主窗滚到周会评审 → 会议过载条出现",
+      () => revealCard(page, T("周会评审")),
+      () => page.locator(".schedule-overload-bar").waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "parity-main-guides" },
+    ),
+  );
+  const mainGuides = await guideSummary(page);
+
+  const widgetCtx = await widgetToday(ctx, steps);
+  steps.push(
+    await widgetCtx.step(
+      "小部件滚到周会评审 → 会议过载条出现",
+      () => revealCard(widget, T("周会评审")),
+      () => widget.locator(".schedule-overload-bar").waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "parity-widget-guides" },
+    ),
+  );
+  const widgetGuides = await guideSummary(widget);
+  ctx.assert(widgetGuides.rail.length === 2, `小部件应有黄金 / 低谷两段精力轨道：${JSON.stringify(widgetGuides.rail)}`);
+  ctx.assert(
+    widgetGuides.rail.some((r) => r.cls === "schedule-energy-rail peak" && r.title === "黄金精力段 09:00–11:00（自定义）" && r.top === "80px" && r.height === "160px"),
+    `黄金精力段缺失或几何不对：${JSON.stringify(widgetGuides.rail)}`,
+  );
+  ctx.assert(
+    widgetGuides.rail.some((r) => r.cls === "schedule-energy-rail low" && r.title === "精力低谷段 14:00–16:00（自定义），建议安排低能耗杂务" && r.top === "480px" && r.height === "160px"),
+    `精力低谷段缺失或几何不对：${JSON.stringify(widgetGuides.rail)}`,
+  );
+  ctx.assert(widgetGuides.suggestion?.text === "建议午休时间", `小部件缺午休建议块：${JSON.stringify(widgetGuides.suggestion)}`);
+  ctx.assert(
+    widgetGuides.buffers.length === 3 &&
+      widgetGuides.buffers.some((b) => b.text === "会前缓冲") &&
+      widgetGuides.buffers.filter((b) => b.text === "会后缓冲").length === 2 &&
+      widgetGuides.buffers.every((b) => b.close),
+    `小部件会议缓冲块应为 会后（会议3）/ 会前 / 会后（周会评审）三块且带隐藏钮：${JSON.stringify(widgetGuides.buffers)}`,
+  );
+  ctx.assert(widgetGuides.overload?.includes("3 场"), `小部件过载条应报 3 场：${widgetGuides.overload}`);
+  ctx.assert(
+    JSON.stringify(mainGuides) === JSON.stringify(widgetGuides),
+    `两窗引导层摘要不一致：\n主窗 ${JSON.stringify(mainGuides)}\n小部件 ${JSON.stringify(widgetGuides)}`,
+  );
+  steps.push({ label: "两窗引导层 DOM 摘要逐字段一致（精力轨道 2 段 / 午休建议 / 缓冲块 3 / 过载条）", ok: true, main: mainGuides, widget: widgetGuides });
+
+  // —— 拖拽高优：按下即出黄金专注区高亮 + 记忆红线透镜；拖 2h → 专注预览条文案 = 后端 focus 预览同式 ——
+  const writes = trackWrites(ctx.browser, "PATCH", "/api/tasks/");
+  const pressW = await pressPoint(widget, T("高优深度工作"));
+  steps.push(
+    await widgetCtx.step(
+      "小部件按下高优卡 → 黄金专注区高亮 + 记忆红线透镜浮现（零占位 → 显形）",
+      async () => {
+        await widget.mouse.move(pressW.x, pressW.y);
+        await widget.mouse.down();
+      },
+      () => widget.locator(".schedule-peak-lens").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-widget-drag-lens" },
+    ),
+  );
+  const widgetLens = await lensSummary(widget);
+  ctx.assert(
+    widgetLens.peak.length === 1 && widgetLens.peak[0].text === "黄金专注区 · 09:00–11:00" && widgetLens.peak[0].top === "80px" && widgetLens.peak[0].height === "160px",
+    `黄金专注区高亮缺失或几何不对：${JSON.stringify(widgetLens.peak)}`,
+  );
+  ctx.assert(
+    widgetLens.boundary.length === 1 && widgetLens.boundary[0].text === "记忆红线 · 每天下午不排会" && widgetLens.boundary[0].top === "320px" && widgetLens.boundary[0].height === "480px",
+    `记忆红线透镜缺失或几何不对：${JSON.stringify(widgetLens.boundary)}`,
+  );
+  ctx.assert(widgetLens.note === null && widgetLens.breaker === null, `未移动时不应出专注提示：${JSON.stringify(widgetLens)}`);
+  // 拖拽中滚到顶：黄金专注区高亮（09:00–11:00 黄色虚线框 + 轨道）进入视口截图，再滚回卡片处
+  steps.push(
+    await widgetCtx.step(
+      "小部件拖拽中滚到顶 → 黄金专注区高亮进入视口",
+      () => widget.evaluate(() => void (document.querySelector(".widget-scroll").scrollTop = 0)),
+      () =>
+        widget.waitForFunction(() => {
+          const el = document.querySelector(".widget-scroll");
+          const lens = document.querySelector(".schedule-peak-lens")?.getBoundingClientRect();
+          return !!el && el.scrollTop === 0 && !!lens && lens.top >= el.getBoundingClientRect().top && lens.bottom <= el.getBoundingClientRect().bottom;
+        }, null, { timeout: 5_000 }),
+      { evidence: "parity-widget-drag-peak" },
+    ),
+  );
+  await revealCard(widget, T("高优深度工作"));
+  // 下移 160px = 2h → 15:45–16:30；后端 focus 预览（今天 last_focus 恒 false、无推荐槽）给出最长空档前后值
+  const preview = await api("GET", `/api/strategy/focus?task_id=${high.id}&original=${today}&day=${today}&start=${15 * 60 + 45}&end=${16 * 60 + 30}`);
+  ctx.assert(preview.before !== preview.after && preview.last_focus === false && preview.alternative === null, `旅程数据应使最长空档变化且不触发熔断：${JSON.stringify(preview)}`);
+  const expectNote = `目标日最长连续空档：${preview.before} → ${preview.after} 分钟`;
+  steps.push(
+    await widgetCtx.step(
+      "小部件拖动高优卡下移 2h → 专注预览条（最长空档变化）",
+      () => widget.mouse.move(pressW.x, pressW.y + 160, { steps: 12 }),
+      () => widget.locator(".focus-preview-note").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-widget-drag-note" },
+    ),
+  );
+  const widgetLensMoved = await lensSummary(widget);
+  ctx.assert(widgetLensMoved.note === expectNote, `预览条文案应为「${expectNote}」，实际「${widgetLensMoved.note}」`);
+  ctx.assert(
+    JSON.stringify({ peak: widgetLensMoved.peak, boundary: widgetLensMoved.boundary }) === JSON.stringify({ peak: widgetLens.peak, boundary: widgetLens.boundary }),
+    `拖动中透镜应持续显示：${JSON.stringify(widgetLensMoved)}`,
+  );
+  steps.push(
+    await widgetCtx.step(
+      "小部件松手 → 预览条消失、卡片落 15:45（今天无熔断胶囊）",
+      () => widget.mouse.up(),
+      async () => {
+        await cardSettledAt(widget, T("高优深度工作"), 15.75);
+        await widget.locator(".focus-preview-note").waitFor({ state: "hidden", timeout: 5_000 });
+      },
+      { evidence: "parity-widget-drag-dropped" },
+    ),
+  );
+  ctx.assert((await lensSummary(widget)).breaker === null, "后端 last_focus 只对明日判定，今天松手不应出熔断胶囊");
+
+  // 主窗同一条卡：按下 → 透镜摘要与小部件按下态相等；拖 2h → 预览条同式；松手落 17:45
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  await gotoDay(ctx, steps, 0, todayLabel);
+  ctx.assert((await api("GET", `/api/tasks/${high.id}`)).start_time.endsWith("T15:45:00"), "小部件拖拽应已落库 15:45");
+  const pressM = await pressPoint(page, T("高优深度工作"));
+  steps.push(
+    await ctx.step(
+      "主窗按下同一高优卡 → 透镜浮现",
+      async () => {
+        await page.mouse.move(pressM.x, pressM.y);
+        await page.mouse.down();
+      },
+      () => page.locator(".schedule-peak-lens").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-main-drag-lens" },
+    ),
+  );
+  const mainLens = await lensSummary(page);
+  ctx.assert(JSON.stringify(mainLens) === JSON.stringify(widgetLens), `两窗按下态透镜摘要不一致：\n主窗 ${JSON.stringify(mainLens)}\n小部件 ${JSON.stringify(widgetLens)}`);
+  steps.push(
+    await ctx.step(
+      "主窗拖拽中滚到顶 → 黄金专注区高亮进入视口（同款）",
+      () => page.evaluate(() => void (document.querySelector(".schedule-scroll").scrollTop = 0)),
+      () =>
+        page.waitForFunction(() => {
+          const el = document.querySelector(".schedule-scroll");
+          const lens = document.querySelector(".schedule-peak-lens")?.getBoundingClientRect();
+          return !!el && el.scrollTop === 0 && !!lens && lens.top >= el.getBoundingClientRect().top && lens.bottom <= el.getBoundingClientRect().bottom;
+        }, null, { timeout: 5_000 }),
+      { evidence: "parity-main-drag-peak" },
+    ),
+  );
+  await revealCard(page, T("高优深度工作"));
+  const previewM = await api("GET", `/api/strategy/focus?task_id=${high.id}&original=${today}&day=${today}&start=${17 * 60 + 45}&end=${18 * 60 + 30}`);
+  ctx.assert(previewM.before !== previewM.after, `旅程数据应使最长空档变化：${JSON.stringify(previewM)}`);
+  steps.push(
+    await ctx.step(
+      "主窗拖动高优卡下移 2h → 专注预览条",
+      () => page.mouse.move(pressM.x, pressM.y + 160, { steps: 12 }),
+      () => page.locator(".focus-preview-note").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-main-drag-note" },
+    ),
+  );
+  const mainLensMoved = await lensSummary(page);
+  ctx.assert(mainLensMoved.note === `目标日最长连续空档：${previewM.before} → ${previewM.after} 分钟`, `主窗预览条文案不对：${mainLensMoved.note}`);
+  ctx.assert(
+    JSON.stringify({ peak: mainLensMoved.peak, boundary: mainLensMoved.boundary }) === JSON.stringify({ peak: widgetLensMoved.peak, boundary: widgetLensMoved.boundary }),
+    `两窗拖动中透镜摘要不一致：${JSON.stringify(mainLensMoved)}`,
+  );
+  steps.push(
+    await ctx.step(
+      "主窗松手 → 卡片落 17:45",
+      () => page.mouse.up(),
+      () => cardSettledAt(page, T("高优深度工作"), 17.75),
+      { evidence: "parity-main-drag-dropped" },
+    ),
+  );
+  ctx.assert((await api("GET", `/api/tasks/${high.id}`)).start_time.endsWith("T17:45:00"), "主窗拖拽应已落库 17:45");
+  steps.push(expectWrites(ctx, writes, 2, "后端核验：两窗各恰一次 PATCH（拖拽落库），按下 / 原地松手零写入"));
+
+  // —— 拖拽中优：只有记忆红线透镜，无黄金专注区高亮（两窗相等）；原地松手 = 点击开浮层 → Esc ——
+  const zeroWrites = trackWrites(ctx.browser, "PATCH", "/api/tasks/");
+  const pressLowW = await pressPoint(widget, T("中优例行"));
+  steps.push(
+    await widgetCtx.step(
+      "小部件按下中优卡 → 只有记忆红线透镜，无黄金专注区高亮",
+      async () => {
+        await widget.mouse.move(pressLowW.x, pressLowW.y);
+        await widget.mouse.down();
+      },
+      () => widget.locator(".schedule-boundary-lens").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-widget-drag-low" },
+    ),
+  );
+  const lowW = await lensSummary(widget);
+  ctx.assert(lowW.peak.length === 0 && lowW.boundary.length === 1 && lowW.note === null, `中优拖拽应只有红线透镜：${JSON.stringify(lowW)}`);
+  await releaseAsClick(widget);
+  const pressLowM = await pressPoint(page, T("中优例行"));
+  steps.push(
+    await ctx.step(
+      "主窗按下中优卡 → 同款（无黄金区高亮）",
+      async () => {
+        await page.mouse.move(pressLowM.x, pressLowM.y);
+        await page.mouse.down();
+      },
+      () => page.locator(".schedule-boundary-lens").waitFor({ state: "visible", timeout: 5_000 }),
+      { evidence: "parity-main-drag-low" },
+    ),
+  );
+  const lowM = await lensSummary(page);
+  ctx.assert(JSON.stringify(lowM) === JSON.stringify(lowW), `两窗中优按下态透镜摘要不一致：\n主窗 ${JSON.stringify(lowM)}\n小部件 ${JSON.stringify(lowW)}`);
+  await releaseAsClick(page);
+  steps.push(expectWrites(ctx, zeroWrites, 0, "后端核验：原地松手（点击）两窗零 PATCH"));
+
+  // —— 缓冲块隐藏：小部件点第一块（会议3 的会后缓冲）的隐藏钮 → localStorage 绝对日期键 → 主窗重载后同消失 ——
+  const buffersBefore = (await guideSummary(widget)).buffers.length;
+  steps.push(
+    await widgetCtx.step(
+      "小部件点「隐藏缓冲块」→ 会议3 的会后缓冲消失",
+      () => widget.locator(".virtual-block-close").first().click(),
+      () =>
+        widget.waitForFunction(
+          (n) => document.querySelectorAll(".timeline-event.virtual-block").length === n,
+          buffersBefore - 1,
+          { timeout: 5_000 },
+        ),
+      { evidence: "parity-widget-buffer-hidden" },
+    ),
+  );
+  const hidden = await widget.evaluate(() => JSON.parse(localStorage.getItem("clara.bufferHidden") ?? "[]"));
+  ctx.assert(hidden.includes(`${meeting3.id}:${today}:post`), `隐藏键应为绝对日期键 ${meeting3.id}:${today}:post，实际 ${JSON.stringify(hidden)}`);
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  await gotoDay(ctx, steps, 0, todayLabel);
+  await page.locator(".timeline-event.virtual-block").first().waitFor({ state: "visible", timeout: 10_000 });
+  const mainAfter = await guideSummary(page);
+  const widgetAfter = await guideSummary(widget);
+  ctx.assert(
+    JSON.stringify(mainAfter.buffers) === JSON.stringify(widgetAfter.buffers) &&
+      widgetAfter.buffers.map((b) => b.text).join() === "会前缓冲,会后缓冲",
+    `隐藏后两窗缓冲块应同为 会前 / 会后（周会评审）：主窗 ${JSON.stringify(mainAfter.buffers)} 小部件 ${JSON.stringify(widgetAfter.buffers)}`,
+  );
+  steps.push({ label: "隐藏缓冲块经共享 localStorage 同步：主窗重载后两窗缓冲块摘要一致（会前 / 会后）", ok: true, buffers: widgetAfter.buffers });
+  return { steps, sideEffects: { eventId: high.id, patchCount: 2 } };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -1549,4 +1887,5 @@ export const recipes = {
   "widget-detail-scope-ask-pos": widgetDetailScopeAskPos,
   "detail-recurring-done": detailRecurringDone,
   "widget-detail-icebreak": widgetDetailIcebreak,
+  "widget-today-parity": widgetTodayParity,
 };

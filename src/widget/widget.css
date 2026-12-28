@@ -143,12 +143,14 @@ html[data-theme="dark"] body {
   outline-offset: 2px;
 }
 
-/* 页面区 */
+/* 页面区（position: relative = 今日页拖拽期专注预览条 .focus-preview-note 的定位基准，
+   主窗以 .schedule 为准；relative 不改变 fixed 弹层包含块） */
 .widget-page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+  position: relative;
 }
 
 /* QuickAdd 窄窗边距 */
@@ -452,6 +454,17 @@ html[data-theme="dark"] body {
 /* 透明壳上下文：去掉主窗 now 标签的实色矩形补丁 */
 .widget-shell .timeline-now-label {
   background: transparent;
+}
+
+/* 与主窗共用的提示条在小部件里的几何适配：
+   ① 会议过载条落在顶栏下方，与全天条同边距；② 熔断胶囊 fixed 定位，下移到头部（44px）之下不盖 tab */
+.widget-shell .schedule-overload-bar {
+  margin: 0 10px 4px;
+  flex-shrink: 0;
+}
+
+.widget-shell .focus-breaker-bar {
+  top: 52px;
 }
 
 .widget-timeline-empty {

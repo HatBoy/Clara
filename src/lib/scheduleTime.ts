@@ -20,3 +20,12 @@ export const detailPickValue = (t: ScheduledTask) => {
   d.setDate(d.getDate() + t.dateOffset);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${fmtTime(t.start)}`;
 };
+
+// 相对今天偏移 → 日标签（专注熔断提示文案用：今日 / 明日 / M月D日 周X）
+export const dayLabelOfOffset = (dayOffset: number): string => {
+  if (dayOffset === 1) return "明日";
+  if (dayOffset === 0) return "今日";
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
+};

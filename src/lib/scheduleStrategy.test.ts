@@ -1,7 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ScheduledTask } from "../data/tasks";
 import type { AiMemoryRule } from "./ai";
 import type { EnergyProfile } from "./api";
-import { avoidLensesForDate, energyRailFromProfile } from "./scheduleStrategy";
+import {
+  avoidLensesForDate,
+  energyRailFromProfile,
+  lunchWindow,
+  meetingBuffersFor,
+} from "./scheduleStrategy";
 
 function makeRule(overrides: Partial<AiMemoryRule> = {}): AiMemoryRule {
   return {
@@ -95,5 +101,62 @@ describe("scheduleStrategy", () => {
       { kind: "peak", startHour: 9, endHour: 10, rate: 0.9 },
       { kind: "low", startHour: 14, endHour: 15, rate: 0.3 },
     ]);
+  });
+
+  it("lunchWindow 跟随设置开关", () => {
+    expect(lunchWindow({ lunchEnabled: true, lunchStart: 11.5, lunchEnd: 13.5 })).toEqual({ start: 11.5, end: 13.5 });
+    expect(lunchWindow({ lunchEnabled: false, lunchStart: 11.5, lunchEnd: 13.5 })).toBeNull();
+  });
+});
+
+describe("meetingBuffersFor（会议缓冲虚拟块）", () => {
+  const ev = (id: string, start: number, end: number | undefined, over: Partial<ScheduledTask> = {}): ScheduledTask => ({
+    id,
+    title: "普通日程",
+    priority: "medium",
+    dateOffset: 0,
+    start,
+    ...over,
+    ...(end !== undefined ? { end } : {}),
+  });
+
+  it("重要会议前后间隙不足 10/15 分钟 → 会前/会后缓冲各占满间隙；key 用绝对日期", () => {
+    const blocks = meetingBuffersFor(
+      [ev("a", 9, 9 + 55 / 60), ev("m", 10, 11.5, { title: "周会" }), ev("b", 11.5 + 10 / 60, 12.5)],
+      "2026-12-28",
+      new Set(),
+    );
+    // 会前间隙 5 分钟（<10）→ 缓冲 09:55–10:00；会后间隙 10 分钟（<15）→ 缓冲 11:30–11:40
+    expect(blocks).toEqual([
+      { key: "m:2026-12-28:pre", kind: "pre", start: 9 + 55 / 60, end: 10, title: "会前缓冲" },
+      { key: "m:2026-12-28:post", kind: "post", start: 11.5, end: 11.5 + 10 / 60, title: "会后缓冲" },
+    ]);
+  });
+
+  it("非重要会议不产生缓冲；间隙达到阈值也不产生", () => {
+    // 中优、1h、标题不含会议词 → 非重要；即便前后紧贴也无缓冲
+    expect(meetingBuffersFor([ev("a", 9, 9.9), ev("m", 10, 11), ev("b", 11.1, 12)], "2026-12-28", new Set())).toEqual([]);
+    // 重要会议但会前间隙 15 分钟（≥10）、会后间隙恰 15 分钟（严格小于不成立）→ 不触发
+    expect(
+      meetingBuffersFor(
+        [ev("a", 9, 9.75), ev("m", 10, 11.5, { priority: "high" }), ev("b", 11.75, 12.5)],
+        "2026-12-28",
+        new Set(),
+      ),
+    ).toEqual([]);
+  });
+
+  it("全天日程不参与；输入乱序按开始时刻排；隐藏集按 key 剔除", () => {
+    const events = [
+      ev("m", 10, 11.5, { title: "评审会" }),
+      ev("x", 0, undefined, { allDay: true }),
+      ev("a", 9, 9.9),
+    ];
+    expect(meetingBuffersFor(events, "2026-12-28", new Set())).toEqual([
+      { key: "m:2026-12-28:pre", kind: "pre", start: 9.9, end: 10, title: "会前缓冲" },
+    ]);
+    expect(meetingBuffersFor(events, "2026-12-28", new Set(["m:2026-12-28:pre"]))).toEqual([]);
+    // 别的日期的隐藏键不命中（跨天不失效）
+    expect(meetingBuffersFor(events, "2026-12-28", new Set(["m:2026-12-27:pre"]))).toHaveLength(1);
   });
 });

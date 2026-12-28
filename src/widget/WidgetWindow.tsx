@@ -1,7 +1,9 @@
 // 桌面小部件窗口根组件：双 tab（收件箱 / 今日）的轻量独立窗口。
 // 不跑完整 App——自带最小数据面 + 双窗同步（lib/sync.ts），
 // 渲染层 100% 复用主窗共享组件与类族：QuickAdd、TaskEditControls、SubtaskList、
-// WhenPicker、SeriesScopeAsk、ConfirmPopover、ScheduleCanvas 的节拍/泳道/刻度。
+// WhenPicker、SeriesScopeAsk、ConfirmPopover、ScheduleCanvas 的节拍/泳道/刻度，
+// 今日页时间轴引导层（精力轨道 / 透镜 / 午休 / 会议缓冲 TimelineGuides）、
+// 专注熔断 FocusGuard、会议过载 DayOverloadBar 同样与主窗同一组件（两面一致）。
 // 窗口位置与尺寸自管（localStorage 逻辑坐标与宽高），透明直透壁纸 + CSS tint。
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
@@ -43,12 +45,15 @@ import {
 } from "../lib/api";
 import { splitTask } from "../lib/ai";
 import { applyTheme, DEFAULT_SETTINGS, type Settings } from "../lib/settings";
+import { lunchWindow } from "../lib/scheduleStrategy";
 import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
 import { useTodoCardController } from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
+import { DayOverloadBar, useDayOverload } from "../components/DayOverloadBar";
+import { FocusGuardNote, useFocusGuard } from "../components/FocusGuard";
 import QuickAdd from "../components/QuickAdd";
 import { allDaySpan, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
 import {
@@ -59,6 +64,13 @@ import {
   laneRight,
   renderHourMarks,
 } from "../components/ScheduleCanvas";
+import {
+  LunchSuggestion,
+  MeetingBuffers,
+  TimelineGuides,
+  useMeetingBuffers,
+  useTimelineGuides,
+} from "../components/TimelineGuides";
 import ScheduleDetailPopover, {
   type DetailScopeMove,
   type ScheduleDetailPopoverHandle,
@@ -462,7 +474,10 @@ function WidgetWindow() {
     else if (e.start >= END) afterRangeEvents.push(e);
     else todayInRange.push(e);
   }
-  const lanes = assignLanes(todayInRange);
+  // 午休建议块参与泳道分列（与主窗同式：重叠日程并排，午休关闭时不占列）
+  const lunch = lunchWindow(settings);
+  const lanes = assignLanes([...(lunch ? [lunch] : []), ...todayInRange]);
+  const lunchLane = lunch ? lanes.get(lunch) : undefined;
   const todayCount = todayAllEvents.length + todayAllDayEvents.length;
 
   const prioHours = { high: 0, medium: 0, low: 0 } as Record<
@@ -475,6 +490,27 @@ function WidgetWindow() {
   const loadRate = loadTotal / WORK_HOURS;
   const loadDenom = Math.max(loadTotal, WORK_HOURS);
   const loadTooltip = `高优 ${fmtLoadHours(prioHours.high)} / 已排 ${fmtLoadHours(loadTotal)} / 目标 ${fmtLoadHours(WORK_HOURS)}`;
+
+  // —— 时间轴引导层（与主窗同源 hook / 组件，两面一致）：生物钟精力轨道 + 记忆红线透镜、
+  // 会议缓冲虚拟块（隐藏集 localStorage 与主窗共键）、会议过载检测（签名只随日程变）——
+  const { energyRail, peakRail, lensesFor } = useTimelineGuides(
+    settings,
+    START,
+    END,
+  );
+  const todayLenses = lensesFor(new Date(todayStart), 0);
+  const { blocksFor: virtualBlocksFor, hideBuffer } = useMeetingBuffers(
+    settings.meetingBufferEnabled,
+  );
+  const todayVirtualBlocks = virtualBlocksFor(todayAllEvents, 0);
+  const todaySig = todayAllEvents
+    .map((e) => `${e.id}:${e.title}:${e.start}:${e.end ?? ""}:${e.done ? 1 : 0}`)
+    .join("|");
+  const { chain: overloadChain, dismiss: dismissOverload } = useDayOverload(
+    tab === "today",
+    dateKeyOfOffset(0),
+    todaySig,
+  );
 
   // —— 派生：收件箱列表 ——
   const rawInboxList = tasks.filter(
@@ -673,6 +709,10 @@ function WidgetWindow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drag, tasks]);
 
+  // 专注块熔断（与主窗同源 useFocusGuard）：拖拽期预览提示 + 松手后 8 秒胶囊；
+  // 小部件只呈现今天，起始日 / 落点日恒为今天
+  const focus = useFocusGuard(drag, dragBaseRef, 0, 0);
+
   const onCardPointerDown = (
     e: ReactPointerEvent<HTMLDivElement>,
     event: ScheduledTask,
@@ -782,6 +822,7 @@ function WidgetWindow() {
     }
     setDrag(null);
     handleScheduleChange(src.id, src.dateOffset, current.start, newEnd);
+    focus.noteDropped(src.id);
   };
 
   // 三问气泡选范围后的统一分流（与主窗同式）：all = 保主行基准日重锚定直发；this/following = 落 move.newOffset、
@@ -1337,6 +1378,14 @@ function WidgetWindow() {
         </div>
       ) : (
         <div className="widget-page" role="tabpanel" aria-label="今日">
+          <FocusGuardNote
+            dragging={drag !== null}
+            tip={focus.tip}
+            alert={focus.alert}
+            endHour={END}
+            onScheduleChange={handleScheduleChange}
+            onDismiss={focus.dismiss}
+          />
           <div className="widget-today-bar" title={loadTooltip}>
             <span className="widget-today-date">{todayDateText}</span>
             <div className="schedule-load widget-load" aria-label="今日负载">
@@ -1369,6 +1418,24 @@ function WidgetWindow() {
               </span>
             </div>
           </div>
+
+          {/* 会议过载提示条（与主窗日视图同一组件）：检测在后端，忽略按日记忆；插入缓冲走快捷录入同一条建任务链 */}
+          <DayOverloadBar
+            chain={overloadChain}
+            onInsertBuffer={(chain) => {
+              void handleCreateTask({
+                title: "精力恢复缓冲",
+                priority: "low",
+                minutes: 30,
+                dateOffset: 0,
+                startHour: chain.bufStart,
+                endHour: chain.bufEnd,
+                tokens: [],
+              });
+              dismissOverload();
+            }}
+            onDismiss={dismissOverload}
+          />
 
           {todayAllDayEvents.length > 0 && (
             <div className="widget-allday">
@@ -1455,6 +1522,33 @@ function WidgetWindow() {
           <div className="schedule-scroll widget-scroll" ref={scrollRef}>
             <div className="timeline" style={{ height: axisHeight + 40 }}>
               {renderHourMarks(hours, START)}
+              {/* 引导层与主窗日视图同序同款（TimelineGuides / LunchSuggestion / MeetingBuffers 共用组件）：
+                  精力轨道平时常显；拖拽高优日程时黄金专注区高亮、任意拖拽时记忆红线透镜浮现 */}
+              <TimelineGuides
+                energyRail={energyRail}
+                peakRail={peakRail}
+                lenses={todayLenses}
+                showLenses={drag !== null}
+                showPeak={
+                  todayAllEvents.find((ev) => ev.id === drag?.eventId)?.priority ===
+                  "high"
+                }
+                y={y}
+              />
+              {lunch && lunchLane && (
+                <LunchSuggestion
+                  start={lunch.start}
+                  end={lunch.end}
+                  y={y}
+                  left={laneLeft(lunchLane)}
+                  right={laneRight(lunchLane)}
+                />
+              )}
+              <MeetingBuffers
+                blocks={todayVirtualBlocks}
+                y={y}
+                onHide={hideBuffer}
+              />
               {todayInRange.map((event) =>
                 renderEventCard(event, lanes.get(event)!),
               )}

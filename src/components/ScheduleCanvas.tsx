@@ -16,7 +16,6 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
-  Coffee,
   Repeat,
   Sparkles,
   X,
@@ -30,15 +29,7 @@ import {
   type ScheduledTask,
   type Task,
 } from "../data/tasks";
-import {
-  fetchDayOverload,
-  fetchEnergyProfile,
-  getJson,
-  epochDayOf,
-  scheduleToISO,
-  type DayOverload,
-  type EnergyProfile,
-} from "../lib/api";
+import { epochDayOf, scheduleToISO } from "../lib/api";
 import {
   isTodoDrag,
   parseTodoDrag,
@@ -48,10 +39,12 @@ import {
 } from "../lib/dnd";
 import { dispatchCanvasJump, onCanvasJump, onShortcutCmd } from "../lib/shortcuts";
 import { allDaySpan, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
-import { fetchMemoryRules, type AiMemoryRule, type GhostBlock } from "../lib/ai";
-import { avoidLensesForDate, energyRailFromProfile } from "../lib/scheduleStrategy";
+import type { GhostBlock } from "../lib/ai";
+import { lunchWindow } from "../lib/scheduleStrategy";
 import type { Settings } from "../lib/settings";
 import type { ParsedInput } from "../lib/syntax";
+import { DayOverloadBar, useDayOverload } from "./DayOverloadBar";
+import { FocusGuardNote, useFocusGuard } from "./FocusGuard";
 import QuickAdd from "./QuickAdd";
 import ScheduleDetailPopover, {
   type DetailScopeMove,
@@ -62,6 +55,13 @@ import TimelineEventCardBody, {
   eventCardLabel,
   eventConflictTip,
 } from "./TimelineEventCardBody";
+import {
+  LunchSuggestion,
+  MeetingBuffers,
+  TimelineGuides,
+  useMeetingBuffers,
+  useTimelineGuides,
+} from "./TimelineGuides";
 import "./ScheduleCanvas.css";
 
 // 时间轴节拍：每小时 80px（固定）。区间（START/END）、每日工时（WORK_HOURS）与午休块
@@ -195,33 +195,6 @@ const weekLaneRight = ({
 }) =>
   `calc(100% * ${columns - 1 - column} / ${columns}${column < columns - 1 ? " + 2px" : ""})`;
 
-function dayLabelOfOffset(dayOffset: number): string {
-  if (dayOffset === 1) return "明日";
-  if (dayOffset === 0) return "今日";
-  const d = new Date();
-  d.setDate(d.getDate() + dayOffset);
-  return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
-}
-
-// 统一构造专注块熔断提示载荷（拖拽松手与新建/拖入检测共用）
-function buildFocusAlert(
-  taskId: string,
-  dayOffset: number,
-  durationHours: number,
-  before: number,
-  after: number,
-  alternative: string | null,
-) {
-  const dayLabel = dayLabelOfOffset(dayOffset);
-  return {
-    taskId,
-    dayOffset,
-    durationHours,
-    text: `${dayLabel}最后一段完整专注时间被切碎（最长空档 ${before} → ${after} 分钟）`,
-    alternative,
-  };
-}
-
 // 小时刻度与横向网格线（日/周视图共用：刻度居左，网格线跨事件区）；
 // hours 为区间内整数钟点列，startHour 为区间起点（y 公式的零点）
 export function renderHourMarks(hours: number[], startHour: number) {
@@ -267,18 +240,6 @@ const NowLine = memo(function NowLine({ startHour }: { startHour: number }) {
 });
 
 // 星期与 ISO 周工具（查看日期是组件 state，文本在组件内派生）
-// —— 虚拟块判定（2026-11-17 批 2）：会议缓冲 ——
-const MEETING_TITLE_RE = /会议|评审|汇报|路演|面试|答辩|复盘|review|1:1/i;
-const BUFFER_PRE_MIN = 10;
-const BUFFER_POST_MIN = 15;
-const BUFFER_HIDE_KEY = "clara.bufferHidden";
-
-function isImportantMeeting(t: ScheduledTask): boolean {
-  const dur = (t.end ?? t.start + 1) - t.start;
-  return t.priority === "high" || dur >= 1.5 || MEETING_TITLE_RE.test(t.title);
-}
-
-
 function getISOWeek(date: Date): number {
   const d = new Date(
     Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()),
@@ -366,15 +327,6 @@ function collectAllDayOn(
   }
   return out;
 }
-
-// 虚拟块形状（会议前后缓冲，2026-11-17 批 2；票 04 上提模块级供 useCallback 标注）
-type VirtualBlock = {
-  key: string;
-  kind: "pre" | "post";
-  start: number;
-  end: number;
-  title: string;
-};
 
 function ScheduleCanvas({
   // 外层 style 注入（2026-11 统计页全宽改造）：统计页隐藏画布走 display:none
@@ -514,13 +466,7 @@ function ScheduleCanvas({
   const axisHeight = (END - START) * HOUR_HEIGHT;
   // 午休建议块（设置驱动；关闭时 null——不渲染、不参与泳道分列）；memo 供泳道
   // deps 稳定（票 04：对象字面量每渲染重建会打穿 lanes 缓存）
-  const lunch = useMemo(
-    () =>
-      settings.lunchEnabled
-        ? { start: settings.lunchStart, end: settings.lunchEnd }
-        : null,
-    [settings.lunchEnabled, settings.lunchStart, settings.lunchEnd],
-  );
+  const lunch = useMemo(() => lunchWindow(settings), [settings]);
 
   useEffect(() => {
     const id = setInterval(() => {
@@ -575,81 +521,14 @@ function ScheduleCanvas({
   );
 
   // —— 虚拟块（2026-11-17 批 2）：会议前后缓冲 + 出行前置 ——
-  // 纯渲染不落库：不进收件箱/统计/提醒，不参与拖拽冲突计数；单块可隐藏（localStorage）
-  const [bufferHiddenTick, setBufferHiddenTick] = useState(0);
-  // 隐藏集单次解析缓存（二轮批 1）：旧版每次判定都 JSON.parse，拖拽期间逐帧
-  // 重复解析；tick 只在 hideBuffer 写入后递增触发重算
-  const hiddenBufferKeys = useMemo<Set<string>>(() => {
-    try {
-      const raw = window.localStorage.getItem(BUFFER_HIDE_KEY);
-      const arr = raw ? (JSON.parse(raw) as string[]) : [];
-      return new Set(Array.isArray(arr) ? arr : []);
-    } catch {
-      return new Set();
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [bufferHiddenTick]);
-  const hideBuffer = (key: string) => {
-    try {
-      const raw = window.localStorage.getItem(BUFFER_HIDE_KEY);
-      const arr = raw ? (JSON.parse(raw) as string[]) : [];
-      if (!arr.includes(key)) arr.push(key);
-      window.localStorage.setItem(
-        BUFFER_HIDE_KEY,
-        JSON.stringify(arr.slice(-200)),
-      );
-    } catch {
-      /* 隐私模式不可用：仅本次会话不隐藏 */
-    }
-    setBufferHiddenTick((t) => t + 1);
-  };
+  // 纯渲染不落库：不进收件箱/统计/提醒，不参与拖拽冲突计数；单块可隐藏（localStorage）。
+  // 隐藏集 / 隐藏写入 / 派生在 useMeetingBuffers（与桌面小部件共用），这里只绑定全量口径取数
+  const { blocksFor: virtualBlocksFor, hideBuffer } = useMeetingBuffers(
+    settings.meetingBufferEnabled,
+  );
   const computeVirtualBlocks = useCallback(
-    (offset: number): VirtualBlock[] => {
-      const blocks: VirtualBlock[] = [];
-      const evs = allOccurrencesOn(offset)
-        .filter((e) => !e.allDay)
-        .sort((a, b) => a.start - b.start);
-      if (settings.meetingBufferEnabled) {
-        for (const m of evs.filter(isImportantMeeting)) {
-          const mEnd = m.end ?? m.start + 1;
-          const idx = evs.indexOf(m);
-          const prev = idx > 0 ? evs[idx - 1] : undefined;
-          const next =
-            idx >= 0 && idx < evs.length - 1 ? evs[idx + 1] : undefined;
-          const prevEnd = prev ? (prev.end ?? prev.start + 1) : 0;
-          const gapBefore = prev ? m.start - prevEnd : Infinity;
-          if (prev && gapBefore > 0 && gapBefore < BUFFER_PRE_MIN / 60) {
-            // 隐藏 key 用绝对日期（二轮批 1）：旧版相对今天偏移跨天即失效（今天隐藏
-            // 明天同实例又出现）且死键堆积；旧格式键无人再命中自然淘汰
-            const key = `${m.id}:${dateKeyOfOffset(offset)}:pre`;
-            if (!hiddenBufferKeys.has(key)) {
-              blocks.push({
-                key,
-                kind: "pre",
-                start: Math.max(prevEnd, m.start - BUFFER_PRE_MIN / 60),
-                end: m.start,
-                title: "会前缓冲",
-              });
-            }
-          }
-          const gapAfter = next ? next.start - mEnd : Infinity;
-          if (next && gapAfter > 0 && gapAfter < BUFFER_POST_MIN / 60) {
-            const key = `${m.id}:${dateKeyOfOffset(offset)}:post`;
-            if (!hiddenBufferKeys.has(key)) {
-              blocks.push({
-                key,
-                kind: "post",
-                start: mEnd,
-                end: Math.min(next.start, mEnd + BUFFER_POST_MIN / 60),
-                title: "会后缓冲",
-              });
-            }
-          }
-        }
-      }
-      return blocks;
-    },
-    [allOccurrencesOn, settings.meetingBufferEnabled, hiddenBufferKeys],
+    (offset: number) => virtualBlocksFor(allOccurrencesOn(offset), offset),
+    [virtualBlocksFor, allOccurrencesOn],
   );
   // 渲染口径（四视图卡片消费）：项目筛选态下只含筛选项目
   const occurrencesOn = useCallback(
@@ -695,8 +574,12 @@ function ScheduleCanvas({
     after: boolean;
   }>({ before: false, after: false });
   // —— Batch 4 微创新：提案 1（生物钟精力轨道 + 拖拽红线边界透镜）——
-  const [energyProfile, setEnergyProfile] = useState<EnergyProfile | null>(null);
-  const [memoryRules, setMemoryRules] = useState<AiMemoryRule[]>([]);
+  // 档案拉取 / 轨道分段 / 透镜派生在 useTimelineGuides（与桌面小部件共用）
+  const { energyRail, peakRail, lensesFor } = useTimelineGuides(
+    settings,
+    START,
+    END,
+  );
   const [todoHovering, setTodoHovering] = useState(false);
   // 跨栏拖入预览（F4 + F6）：日/周给虚线占位块与冲突检测，月/议程给目标格高亮
   const [dropPreview, setDropPreview] = useState<{
@@ -705,38 +588,15 @@ function ScheduleCanvas({
     start?: number;
     duration?: number;
   } | null>(null);
-  useEffect(() => {
-    let alive = true;
-    fetchEnergyProfile(30)
-      .then((p) => alive && setEnergyProfile(p))
-      .catch(() => {});
-    fetchMemoryRules()
-      .then((rs) => alive && setMemoryRules(rs))
-      .catch(() => {});
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  // 生物钟精力轨道（受设置开关与自动/自定义模式驱动，纯映射函数见 lib/scheduleStrategy.ts）
-  const energyRail = useMemo(
-    () => energyRailFromProfile(energyProfile, START, END, settings),
-    [energyProfile, START, END, settings],
-  );
-  const peakRail = useMemo(
-    () => energyRail.find((s) => s.kind === "peak") ?? null,
-    [energyRail],
-  );
 
   // 当前查看日命中的已落锚避让窗（仅在拖拽日程或收件箱拖入悬停时显形，完整展开 extra_windows）
   const dayAvoidLenses = useMemo(
-    () => avoidLensesForDate(memoryRules, viewedDate, viewedOffset, START, END),
-    [memoryRules, viewedDate, viewedOffset, START, END],
+    () => lensesFor(viewedDate, viewedOffset),
+    [lensesFor, viewedDate, viewedOffset],
   );
 
-  // —— Batch 4 提案 2：日视图会议过载检测（已下沉后端 GET /api/strategy/overload，前端零业务判断）——
-  const [overloadDismissedDay, setOverloadDismissedDay] = useState<string | null>(null);
-  const [serverOverload, setServerOverload] = useState<DayOverload | null>(null);
+  // —— Batch 4 提案 2：日视图会议过载检测（已下沉后端 GET /api/strategy/overload，前端零业务判断；
+  // 拉取 / 防抖 / 按日忽略在 useDayOverload，与桌面小部件共用）——
   const viewedDayKey = dateKeyOfOffset(viewedOffset);
   const dayTimelineSig = useMemo(
     () =>
@@ -745,39 +605,11 @@ function ScheduleCanvas({
         .join("|"),
     [dayTimeline],
   );
-  useEffect(() => {
-    if (viewMode !== "day" || overloadDismissedDay === viewedDayKey) {
-      setServerOverload(null);
-      return;
-    }
-    let alive = true;
-    const timer = window.setTimeout(() => {
-      fetchDayOverload(viewedDayKey)
-        .then((res) => {
-          if (alive) setServerOverload(res);
-        })
-        .catch(() => {
-          if (alive) setServerOverload(null);
-        });
-    }, 180);
-    return () => {
-      alive = false;
-      window.clearTimeout(timer);
-    };
-  }, [viewMode, viewedDayKey, dayTimelineSig, overloadDismissedDay]);
-
-  const overloadChain =
-    viewMode === "day" &&
-    serverOverload &&
-    serverOverload.day === viewedDayKey &&
-    overloadDismissedDay !== viewedDayKey
-      ? {
-          dayKey: serverOverload.day,
-          reason: serverOverload.reason,
-          bufStart: serverOverload.buf_start_min / 60,
-          bufEnd: serverOverload.buf_end_min / 60,
-        }
-      : null;
+  const { chain: overloadChain, dismiss: dismissOverload } = useDayOverload(
+    viewMode === "day",
+    viewedDayKey,
+    dayTimelineSig,
+  );
 
   // 拆解采纳后的跳转短暂高亮态（ADR-0002）
   const [highlightedTaskId, setHighlightedTaskId] = useState<string | null>(null);
@@ -1315,82 +1147,19 @@ function ScheduleCanvas({
           return drag.start < tEnd && t.start < drag.end;
         });
 
-  const [focusTip, setFocusTip] = useState("");
-  // Batch 4 提案 2：松手后保留 8 秒可交互专注熔断胶囊（带一键移至推荐槽按钮）
-  const [focusAlert, setFocusAlert] = useState<{
-    taskId: string;
-    dayOffset: number;
-    durationHours: number;
-    text: string;
-    alternative: string | null;
-  } | null>(null);
-  useEffect(() => {
-    if (!focusAlert) return;
-    const timer = window.setTimeout(() => setFocusAlert(null), 8000);
-    return () => window.clearTimeout(timer);
-  }, [focusAlert]);
-  const lastFocusMetaRef = useRef<{
-    taskId: string;
-    dayOffset: number;
-    durationHours: number;
-    before: number;
-    after: number;
-    last_focus: boolean;
-    alternative: string | null;
-  } | null>(null);
-
-  useEffect(() => {
-    setFocusTip("");
-    lastFocusMetaRef.current = null;
-    const base = dragBaseRef.current;
-    if (
-      !drag ||
-      !base ||
-      base.allDay ||
-      (!drag.dayShift &&
-        drag.start === base.origStart &&
-        drag.end === base.origEnd)
-    )
-      return;
-    let active = true;
-    const targetOffset = drag.sourceOffset + drag.dayShift;
-    const durHours = Math.max(0.25, drag.end - drag.start);
-    const qs = new URLSearchParams({
-      task_id: drag.eventId,
-      original: dateKeyOfOffset(drag.sourceOffset),
-      day: dateKeyOfOffset(targetOffset),
-      start: String(Math.round(drag.start * 60)),
-      end: String(Math.round(drag.end * 60)),
-    });
-    const timer = window.setTimeout(() => {
-      void getJson<{
-        before: number;
-        after: number;
-        last_focus: boolean;
-        alternative: string | null;
-      }>(`/api/strategy/focus?${qs}`)
-        .then((v) => {
-          if (!active) return;
-          lastFocusMetaRef.current = {
-            taskId: drag.eventId,
-            dayOffset: targetOffset,
-            durationHours: durHours,
-            ...v,
-          };
-          if (v.before !== v.after) {
-            const targetLabel = dayLabelOfOffset(targetOffset);
-            setFocusTip(
-              `目标日最长连续空档：${v.before} → ${v.after} 分钟${v.last_focus ? ` · ${targetLabel}最后一段完整专注时间将消失` : ""}${v.alternative ? `，可改到 ${v.alternative}` : ""}`,
-            );
-          }
-        })
-        .catch(() => {});
-    }, 140);
-    return () => {
-      active = false;
-      window.clearTimeout(timer);
-    };
-  }, [drag]);
+  // Batch 4 提案 2：专注块熔断——拖拽期预览提示 + 松手后 8 秒可交互胶囊（与桌面小部件共用 useFocusGuard）
+  const focus = useFocusGuard(
+    drag,
+    dragBaseRef,
+    drag?.sourceOffset ?? 0,
+    drag ? drag.sourceOffset + drag.dayShift : 0,
+  );
+  const {
+    tip: focusTip,
+    alert: focusAlert,
+    checkCreated: checkFocusBreaker,
+    dismiss: dismissFocus,
+  } = focus;
 
   const onCardPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const base = dragBaseRef.current;
@@ -1464,19 +1233,7 @@ function ScheduleCanvas({
     setDrag(null);
     const targetOffset = dayShift !== 0 ? sourceOffset + dayShift : src.dateOffset;
     onScheduleChange(src.id, targetOffset, start, newEnd);
-    const fm = lastFocusMetaRef.current;
-    if (fm && fm.taskId === src.id && fm.last_focus) {
-      setFocusAlert(
-        buildFocusAlert(
-          src.id,
-          targetOffset,
-          fm.durationHours,
-          fm.before,
-          fm.after,
-          fm.alternative,
-        ),
-      );
-    }
+    focus.noteDropped(src.id);
   };
 
   // 三问气泡选范围后的统一分流（拖拽/拉伸/agenda drop/浮层时间行共用）：
@@ -1534,43 +1291,8 @@ function ScheduleCanvas({
     }));
   };
 
-  // 统一检查新建或拖入排期后的专注块熔断（提案 2：拖拽/新建全覆盖，created=true 让后端 before 排除新建任务本身）
-  const checkFocusBreaker = useCallback(
-    (taskId: string, dayOffset: number, startHour: number, endHour?: number) => {
-      const durHours = Math.max(0.25, (endHour ?? startHour + 1) - startHour);
-      const dayKey = dateKeyOfOffset(dayOffset);
-      const qs = new URLSearchParams({
-        task_id: taskId,
-        original: dayKey,
-        day: dayKey,
-        start: String(Math.round(startHour * 60)),
-        end: String(Math.round((startHour + durHours) * 60)),
-        created: "true",
-      });
-      void getJson<{
-        before: number;
-        after: number;
-        last_focus: boolean;
-        alternative: string | null;
-      }>(`/api/strategy/focus?${qs}`)
-        .then((v) => {
-          if (!v.last_focus) return;
-          setFocusAlert(
-            buildFocusAlert(
-              taskId,
-              dayOffset,
-              durHours,
-              v.before,
-              v.after,
-              v.alternative,
-            ),
-          );
-        })
-        .catch(() => {});
-    },
-    [],
-  );
-
+  // 新建或拖入排期后的专注块熔断（提案 2：拖拽/新建全覆盖）走 focus.checkCreated——
+  // created=true 让后端 before 排除新建任务本身
   // —— 收件箱待办拖入排期 ——
   // dragover：仅收件箱待办的拖拽允许放置（否则外部拖拽也会触发 drop）
   const onTodoDragOver = (e: ReactDragEvent) => {
@@ -1976,55 +1698,22 @@ function ScheduleCanvas({
         >
           {weekOffsets.map((offset, i) => (
             <div key={i} className="week-col">
-              {/* 周视图生物钟精力轨道（2px）与拖拽红线边界透镜 */}
-              {energyRail.map((seg) => (
-                <div
-                  key={`werail-${offset}-${seg.kind}-${seg.startHour}`}
-                  className={`schedule-energy-rail week ${seg.kind}`}
-                  style={{
-                    top: y(seg.startHour),
-                    height: (seg.endHour - seg.startHour) * HOUR_HEIGHT,
-                  }}
-                  title={
-                    seg.kind === "peak"
-                      ? `黄金精力段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ""}`
-                      : `精力低谷段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ""}`
-                  }
-                />
-              ))}
-              {(drag !== null || todoHovering) &&
-                peakRail &&
-                (todoHovering ||
-                  events.find((ev) => ev.id === drag?.eventId)?.priority === "high") && (
-                  <div
-                    className="schedule-peak-lens week"
-                    style={{
-                      top: y(peakRail.startHour),
-                      height: (peakRail.endHour - peakRail.startHour) * HOUR_HEIGHT,
-                    }}
-                    title={`黄金专注区 · ${fmtTime(peakRail.startHour)}–${fmtTime(peakRail.endHour)}`}
-                  />
-                )}
-              {(drag !== null || todoHovering) &&
-                avoidLensesForDate(
-                  memoryRules,
+              {/* 周视图生物钟精力轨道（2px）与拖拽期黄金专注区 / 红线边界透镜 */}
+              <TimelineGuides
+                variant="week"
+                energyRail={energyRail}
+                peakRail={peakRail}
+                lenses={lensesFor(
                   new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + i),
                   offset,
-                  START,
-                  END,
-                ).map(
-                  (lens) => (
-                    <div
-                      key={`wlens-${offset}-${lens.key}`}
-                      className="schedule-boundary-lens week"
-                      style={{
-                        top: y(lens.startHour),
-                        height: Math.max(20, y(lens.endHour) - y(lens.startHour)),
-                      }}
-                      title={`记忆红线 · ${lens.label}`}
-                    />
-                  ),
                 )}
+                showLenses={drag !== null || todoHovering}
+                showPeak={
+                  todoHovering ||
+                  events.find((ev) => ev.id === drag?.eventId)?.priority === "high"
+                }
+                y={y}
+              />
               {weekDayEvents[i].map((event) => {
                 const lane = weekLanes[i].get(event)!;
                 // 跨天拖动中：卡片 DOM 留在源列（保 pointer capture），按整列宽平移视觉跨列；
@@ -2067,21 +1756,7 @@ function ScheduleCanvas({
                   </div>
                 );
               })}
-              {weekVirtualBlocks[i].map((b) => (
-                <div
-                  key={b.key}
-                  className={`timeline-event virtual-block week ${b.kind}`}
-                  style={{
-                    top: y(b.start),
-                    height: Math.max(8, y(b.end) - y(b.start)),
-                    left: 2,
-                    right: 2,
-                  }}
-                  title={b.title}
-                >
-                  <span className="virtual-block-title">{b.title}</span>
-                </div>
-              ))}
+              <MeetingBuffers blocks={weekVirtualBlocks[i]} y={y} variant="week" />
               {dropPreview?.view === "week" &&
                 dropPreview.offset === offset &&
                 typeof dropPreview.start === "number" && (() => {
@@ -2487,45 +2162,14 @@ function ScheduleCanvas({
 
   return (
     <section className="schedule" style={style}>
-      {drag && focusTip && (
-        <div role="status" className="focus-preview-note">
-          {focusTip}
-        </div>
-      )}
-      {!drag && focusAlert && (
-        <div role="status" className="focus-breaker-bar">
-          <span>{focusAlert.text}</span>
-          {focusAlert.alternative && (
-            <button
-              type="button"
-              className="empty-state-btn primary"
-              onClick={() => {
-                const [hh, mm] = focusAlert.alternative!.split(":").map(Number);
-                if (!Number.isNaN(hh) && !Number.isNaN(mm)) {
-                  const sH = hh + mm / 60;
-                  onScheduleChange(
-                    focusAlert.taskId,
-                    focusAlert.dayOffset,
-                    sH,
-                    Math.min(END, sH + focusAlert.durationHours),
-                  );
-                }
-                setFocusAlert(null);
-              }}
-            >
-              移至 {focusAlert.alternative} 保住专注
-            </button>
-          )}
-          <button
-            type="button"
-            className="focus-breaker-close"
-            aria-label="关闭专注提示"
-            onClick={() => setFocusAlert(null)}
-          >
-            <X size={13} strokeWidth={2} />
-          </button>
-        </div>
-      )}
+      <FocusGuardNote
+        dragging={drag !== null}
+        tip={focusTip}
+        alert={focusAlert}
+        endHour={END}
+        onScheduleChange={onScheduleChange}
+        onDismiss={dismissFocus}
+      />
       <header className="schedule-console">
         <div className="schedule-date-row">
           <div className="schedule-date-nav">
@@ -2821,39 +2465,22 @@ function ScheduleCanvas({
             </span>
           </button>
         )}
-        {overloadChain && (
-          <div className="schedule-overload-bar" role="status">
-            <span>{overloadChain.reason}</span>
-            <div className="schedule-overload-actions">
-              <button
-                type="button"
-                className="empty-state-btn"
-                onClick={() => {
-                  void onCreateTask({
-                    title: "精力恢复缓冲",
-                    priority: "low",
-                    minutes: 30,
-                    dateOffset: viewedOffset,
-                    startHour: overloadChain.bufStart,
-                    endHour: overloadChain.bufEnd,
-                    tokens: [],
-                  });
-                  setOverloadDismissedDay(overloadChain.dayKey);
-                }}
-              >
-                插入 30m 缓冲
-              </button>
-              <button
-                type="button"
-                className="schedule-overload-close"
-                aria-label="忽略提示"
-                onClick={() => setOverloadDismissedDay(overloadChain.dayKey)}
-              >
-                <X size={13} strokeWidth={2} />
-              </button>
-            </div>
-          </div>
-        )}
+        <DayOverloadBar
+          chain={overloadChain}
+          onInsertBuffer={(chain) => {
+            void onCreateTask({
+              title: "精力恢复缓冲",
+              priority: "low",
+              minutes: 30,
+              dateOffset: viewedOffset,
+              startHour: chain.bufStart,
+              endHour: chain.bufEnd,
+              tokens: [],
+            });
+            dismissOverload();
+          }}
+          onDismiss={dismissOverload}
+        />
       </header>
 
       <div
@@ -3031,80 +2658,29 @@ function ScheduleCanvas({
             >
               {hourMarks}
 
-              {/* Batch 4 提案 1：时间轴左侧 3px 生物钟精力轨道（受设置开关与自动/自定义驱动） */}
-              {energyRail.map((seg) => (
-                <div
-                  key={`erail-${seg.kind}-${seg.startHour}`}
-                  className={`schedule-energy-rail ${seg.kind}`}
-                  style={{
-                    top: y(seg.startHour),
-                    height: (seg.endHour - seg.startHour) * HOUR_HEIGHT,
-                  }}
-                  title={
-                    seg.kind === "peak"
-                      ? `黄金精力段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ` · 历史完成倾向 ${seg.rate}%`}`
-                      : `精力低谷段 ${fmtTime(seg.startHour)}–${fmtTime(seg.endHour)}${seg.custom ? "（自定义）" : ` · 历史完成倾向 ${seg.rate}%`}，建议安排低能耗杂务`
-                  }
-                />
-              ))}
-
-              {/* Batch 4 提案 1：拖拽期黄金专注区高亮引导（拖拽高优日程或待办时浮现） */}
-              {(drag !== null || todoHovering) &&
-                peakRail &&
-                (todoHovering ||
-                  events.find((ev) => ev.id === drag?.eventId)?.priority === "high") && (
-                  <div
-                    className="schedule-peak-lens"
-                    style={{
-                      top: y(peakRail.startHour),
-                      height: (peakRail.endHour - peakRail.startHour) * HOUR_HEIGHT,
-                    }}
-                  >
-                    <span className="schedule-peak-label">
-                      黄金专注区 · {fmtTime(peakRail.startHour)}–{fmtTime(peakRail.endHour)}
-                    </span>
-                  </div>
-                )}
-
-              {/* Batch 4 提案 1：拖拽期红线边界透镜（平时零占位，拖动时浮现已落锚避让窗） */}
-              {(drag !== null || todoHovering) &&
-                dayAvoidLenses.map((lens) => (
-                  <div
-                    key={`lens-${lens.key}`}
-                    className="schedule-boundary-lens"
-                    style={{
-                      top: y(lens.startHour),
-                      height: Math.max(24, y(lens.endHour) - y(lens.startHour)),
-                    }}
-                  >
-                    <span className="schedule-boundary-label">
-                      记忆红线 · {lens.label}
-                    </span>
-                  </div>
-                ))}
+              {/* Batch 4 提案 1：时间轴左侧 3px 生物钟精力轨道 + 拖拽期黄金专注区高亮 / 红线边界透镜
+                  （平时零占位；拖拽高优日程或待办悬停时黄金区浮现，任意拖拽时记忆红线浮现） */}
+              <TimelineGuides
+                energyRail={energyRail}
+                peakRail={peakRail}
+                lenses={dayAvoidLenses}
+                showLenses={drag !== null || todoHovering}
+                showPeak={
+                  todoHovering ||
+                  events.find((ev) => ev.id === drag?.eventId)?.priority === "high"
+                }
+                y={y}
+              />
 
               {/* 建议块 · 午休（设置驱动，关闭时不渲染；不参与已过灰化，恒为浅绿） */}
               {lunch && lunchLane && (
-                <div
-                  className="timeline-event suggestion"
-                  style={{
-                    top: y(lunch.start),
-                    height: y(lunch.end) - y(lunch.start),
-                    left: laneLeft(lunchLane),
-                    right: laneRight(lunchLane),
-                  }}
-                >
-                  <div className="timeline-suggestion-inner">
-                    <Coffee
-                      size={14}
-                      strokeWidth={2}
-                      className="timeline-suggestion-icon"
-                    />
-                    <span className="timeline-suggestion-text">
-                      建议午休时间
-                    </span>
-                  </div>
-                </div>
+                <LunchSuggestion
+                  start={lunch.start}
+                  end={lunch.end}
+                  y={y}
+                  left={laneLeft(lunchLane)}
+                  right={laneRight(lunchLane)}
+                />
               )}
 
               {/* AI 排期草案幽灵方块（draft 事件驱动；纯 tint 虚线盒不挂 backdrop-filter，
@@ -3132,28 +2708,7 @@ function ScheduleCanvas({
               })}
 
               {/* 虚拟块（2026-11-17 批 2）：会议前后缓冲；位于真实卡下层，与事件区左64/右20严格对齐 */}
-              {dayVirtualBlocks.map((b) => (
-                <div
-                  key={b.key}
-                  className={`timeline-event virtual-block ${b.kind}`}
-                  style={{
-                    top: y(b.start),
-                    height: Math.max(10, y(b.end) - y(b.start)),
-                    left: 64,
-                    right: 20,
-                  }}
-                >
-                  <span className="virtual-block-title">{b.title}</span>
-                  <button
-                    type="button"
-                    className="virtual-block-close"
-                    onClick={() => hideBuffer(b.key)}
-                    aria-label="隐藏缓冲块"
-                  >
-                    <X size={10} strokeWidth={2} />
-                  </button>
-                </div>
-              ))}
+              <MeetingBuffers blocks={dayVirtualBlocks} y={y} onHide={hideBuffer} />
 
               {/* 跨栏拖入落点预览（F4 + F6）：虚线占位块 + 全量冲突红框 */}
               {dropPreview?.view === "day" &&
