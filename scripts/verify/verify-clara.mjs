@@ -66,6 +66,18 @@ import { recipes } from "./recipes.mjs";
 const iso = () => new Date().toISOString();
 const stamp = () => new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
 const writeJson = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2));
+// 验证运行自己会拉起的进程名（up 的子孙树快照 + down 的孤儿清扫白名单）：tauri dev 的 node/cmd/conhost/cargo、
+// 宿主 clara、WebView2、后端 python；名单外的进程即使在树里也不得按 PID 终止
+const VERIFY_OWN_PROCESS_NAMES = new Set([
+  "node.exe",
+  "cmd.exe",
+  "conhost.exe",
+  "cargo.exe",
+  "rustc.exe",
+  "clara.exe",
+  "msedgewebview2.exe",
+  "python.exe",
+]);
 
 async function preflight() {
   for (const [port, who] of [
@@ -530,16 +542,23 @@ async function cmdDown() {
       cleanup.ok = false;
     }
   }
-  // 孤儿清扫：根进程树杀完后，启动时记录的子孙 PID 若仍存活（父先死脱树）逐个按 PID 终止
+  // 孤儿清扫：根进程树杀完后，启动时记录的子孙 PID 若仍存活（父先死脱树）逐个按 PID 终止。
+  // 只认验证运行自己会拉起的进程名——进程表按父 PID 链建树，死祖先的 PID 被系统进程 / 用户浏览器
+  // 复用会把无关进程算成子孙（2026-12-28 实证 csrss / winlogon / dwm / msedge 入树），/T 强杀会误杀
+  // 用户进程；名单外的只记录不终止
   cleanup.swept = [];
+  cleanup.skippedForeign = [];
   for (const { pid, name } of state.pids.tree ?? []) {
-    if (pidAlive(pid)) {
-      cleanup.swept.push(`${name ?? "?"}(${pid})`);
-      await killTreeByPid(pid, name ?? String(pid)).catch((e) => {
-        cleanup.errors.push(String(e.message || e));
-        cleanup.ok = false;
-      });
+    if (!pidAlive(pid)) continue;
+    if (!VERIFY_OWN_PROCESS_NAMES.has(String(name ?? "").toLowerCase())) {
+      cleanup.skippedForeign.push(`${name ?? "?"}(${pid})`);
+      continue;
     }
+    cleanup.swept.push(`${name ?? "?"}(${pid})`);
+    await killTreeByPid(pid, name ?? String(pid)).catch((e) => {
+      cleanup.errors.push(String(e.message || e));
+      cleanup.ok = false;
+    });
   }
   cleanup.portsReleased = !(await portInUse(BACKEND_PORT)) && !(await portInUse(VITE_PORT)) && !(await portInUse(state.cdpPort));
   if (!cleanup.portsReleased) {
