@@ -1378,64 +1378,69 @@ function WidgetWindow() {
         </div>
       ) : (
         <div className="widget-page" role="tabpanel" aria-label="今日">
-          <FocusGuardNote
-            dragging={drag !== null}
-            tip={focus.tip}
-            alert={focus.alert}
-            endHour={END}
-            onScheduleChange={handleScheduleChange}
-            onDismiss={focus.dismiss}
-          />
-          <div className="widget-today-bar" title={loadTooltip}>
-            <span className="widget-today-date">{todayDateText}</span>
-            <div className="schedule-load widget-load" aria-label="今日负载">
-              <div
-                className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
-              >
-                {(["high", "medium", "low"] as const).map((p) => (
+          {/* 今日头部（relative = 拖拽期专注预览条的定位基准，与主窗控制台同义）：顶栏 + 会议过载条 + 专注提示 */}
+          <div className="widget-today-head">
+            <div className="widget-today-bar" title={loadTooltip}>
+              <span className="widget-today-date">{todayDateText}</span>
+              <div className="schedule-load widget-load" aria-label="今日负载">
+                <div
+                  className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
+                >
+                  {(["high", "medium", "low"] as const).map((p) => (
+                    <span
+                      key={p}
+                      className={`schedule-load-seg ${p}`}
+                      style={{ width: `${(prioHours[p] / loadDenom) * 100}%` }}
+                    />
+                  ))}
                   <span
-                    key={p}
-                    className={`schedule-load-seg ${p}`}
-                    style={{ width: `${(prioHours[p] / loadDenom) * 100}%` }}
+                    className="schedule-load-seg free"
+                    style={{
+                      width: `${Math.max(0, 1 - loadTotal / loadDenom) * 100}%`,
+                    }}
                   />
-                ))}
+                </div>
                 <span
-                  className="schedule-load-seg free"
-                  style={{
-                    width: `${Math.max(0, 1 - loadTotal / loadDenom) * 100}%`,
-                  }}
-                />
+                  className={`schedule-load-text${
+                    loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
+                  }`}
+                >
+                  {fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
+                  {loadRate > 1
+                    ? ` 超${fmtLoadHours(loadTotal - WORK_HOURS)}`
+                    : ""}
+                </span>
               </div>
-              <span
-                className={`schedule-load-text${
-                  loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
-                }`}
-              >
-                {fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
-                {loadRate > 1
-                  ? ` 超${fmtLoadHours(loadTotal - WORK_HOURS)}`
-                  : ""}
-              </span>
             </div>
+  
+            {/* 会议过载提示条（与主窗日视图同一组件）：检测在后端，忽略按日记忆；插入缓冲走快捷录入同一条建任务链 */}
+            <DayOverloadBar
+              chain={overloadChain}
+              onInsertBuffer={(chain) => {
+                void handleCreateTask({
+                  title: "精力恢复缓冲",
+                  priority: "low",
+                  minutes: 30,
+                  dateOffset: 0,
+                  startHour: chain.bufStart,
+                  endHour: chain.bufEnd,
+                  tokens: [],
+                });
+                dismissOverload();
+              }}
+              onDismiss={dismissOverload}
+            />
+            {/* 专注提示（拖拽期预览条 / 松手熔断胶囊）：预览条 absolute 悬在头部正下方（顶栏 / 过载条之下），
+                不挤压布局——拖拽中插入流内会让时间轴在指针下跳动 */}
+            <FocusGuardNote
+              dragging={drag !== null}
+              preview={focus.preview}
+              alert={focus.alert}
+              endHour={END}
+              onScheduleChange={handleScheduleChange}
+              onDismiss={focus.dismiss}
+            />
           </div>
-
-          {/* 会议过载提示条（与主窗日视图同一组件）：检测在后端，忽略按日记忆；插入缓冲走快捷录入同一条建任务链 */}
-          <DayOverloadBar
-            chain={overloadChain}
-            onInsertBuffer={(chain) => {
-              void handleCreateTask({
-                title: "精力恢复缓冲",
-                priority: "low",
-                minutes: 30,
-                dateOffset: 0,
-                startHour: chain.bufStart,
-                endHour: chain.bufEnd,
-                tokens: [],
-              });
-              dismissOverload();
-            }}
-            onDismiss={dismissOverload}
-          />
 
           {todayAllDayEvents.length > 0 && (
             <div className="widget-allday">

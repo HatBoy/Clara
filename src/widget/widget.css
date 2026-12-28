@@ -143,14 +143,12 @@ html[data-theme="dark"] body {
   outline-offset: 2px;
 }
 
-/* 页面区（position: relative = 今日页拖拽期专注预览条 .focus-preview-note 的定位基准，
-   主窗以 .schedule 为准；relative 不改变 fixed 弹层包含块） */
+/* 页面区 */
 .widget-page {
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  position: relative;
 }
 
 /* QuickAdd 窄窗边距 */
@@ -288,6 +286,13 @@ html[data-theme="dark"] body {
   text-align: center;
   font-size: 12px;
   color: var(--text-muted);
+}
+
+/* 今日头部（顶栏 + 会议过载条 + 专注提示）：relative = 拖拽期专注预览条的定位基准
+   （主窗以控制台为准；relative 不改 fixed 弹层包含块） */
+.widget-today-head {
+  position: relative;
+  flex-shrink: 0;
 }
 
 /* 今日页顶栏：日期锚点 + 精简负载条 */
@@ -457,10 +462,17 @@ html[data-theme="dark"] body {
 }
 
 /* 与主窗共用的提示条在小部件里的几何适配：
-   ① 会议过载条落在顶栏下方，与全天条同边距；② 熔断胶囊 fixed 定位，下移到头部（44px）之下不盖 tab */
+   ① 会议过载条落在顶栏下方，与全天条同边距；② 拖拽期专注预览条悬在今日头部正下方（顶栏 / 过载条之下），
+   左右与过载条同边距；③ 熔断胶囊 fixed 定位，下移到头部（44px）之下不盖 tab */
 .widget-shell .schedule-overload-bar {
   margin: 0 10px 4px;
   flex-shrink: 0;
+}
+
+.widget-shell .focus-preview-note {
+  left: 10px;
+  right: 10px;
+  top: calc(100% + 4px);
 }
 
 .widget-shell .focus-breaker-bar {

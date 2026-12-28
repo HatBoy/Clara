@@ -9,7 +9,7 @@ import {
   useState,
   type RefObject,
 } from "react";
-import { X } from "lucide-react";
+import { Hourglass, X } from "lucide-react";
 import { dateKeyOfOffset } from "../data/tasks";
 import { getJson } from "../lib/api";
 import { dayLabelOfOffset } from "../lib/scheduleTime";
@@ -27,6 +27,15 @@ export type FocusAlert = {
   durationHours: number;
   text: string;
   alternative: string | null;
+};
+
+/** 拖拽期预览条数据：目标日最长连续空档 挪动前 / 后（分钟），只在两者不等时产出 */
+export type FocusPreview = {
+  targetLabel: string; // 今日 / 明日 / M月D日 周X
+  before: number;
+  after: number;
+  lastFocus: boolean; // 该日最后一段完整专注时间将消失
+  alternative: string | null; // 后端给的保专注推荐槽 HH:MM
 };
 
 const buildFocusAlert = (
@@ -52,7 +61,7 @@ export function useFocusGuard(
   sourceOffset: number,
   targetOffset: number,
 ) {
-  const [tip, setTip] = useState("");
+  const [preview, setPreview] = useState<FocusPreview | null>(null);
   // 松手后保留 8 秒可交互专注熔断胶囊（带一键移至推荐槽按钮）
   const [alert, setAlert] = useState<FocusAlert | null>(null);
   useEffect(() => {
@@ -67,7 +76,7 @@ export function useFocusGuard(
   }) | null>(null);
 
   useEffect(() => {
-    setTip("");
+    setPreview(null);
     lastMetaRef.current = null;
     const base = baseRef.current;
     if (
@@ -99,10 +108,13 @@ export function useFocusGuard(
             ...v,
           };
           if (v.before !== v.after) {
-            const targetLabel = dayLabelOfOffset(targetOffset);
-            setTip(
-              `目标日最长连续空档：${v.before} → ${v.after} 分钟${v.last_focus ? ` · ${targetLabel}最后一段完整专注时间将消失` : ""}${v.alternative ? `，可改到 ${v.alternative}` : ""}`,
-            );
+            setPreview({
+              targetLabel: dayLabelOfOffset(targetOffset),
+              before: v.before,
+              after: v.after,
+              lastFocus: v.last_focus,
+              alternative: v.alternative,
+            });
           }
         })
         .catch(() => {});
@@ -161,21 +173,22 @@ export function useFocusGuard(
   );
 
   const dismiss = useCallback(() => setAlert(null), []);
-  return { tip, alert, noteDropped, checkCreated, dismiss };
+  return { preview, alert, noteDropped, checkCreated, dismiss };
 }
 
-/** 拖拽期预览提示条（dragging 时）/ 松手后熔断胶囊（非拖拽时）；移至推荐槽 = 改排到
- *  alternative 钟点、时长不变（钳到时间轴末端 END） */
+/** 拖拽期预览提示条（dragging 时，琥珀 tint 分段排布：图标 + 「今日最长连续空档」+ 前后分钟数，
+ *  空档缩小时后值琥珀加重；文本节点间留空格让 textContent / 读屏成句）/ 松手后熔断胶囊（非拖拽时）；
+ *  移至推荐槽 = 改排到 alternative 钟点、时长不变（钳到时间轴末端 END） */
 export function FocusGuardNote({
   dragging,
-  tip,
+  preview,
   alert,
   endHour,
   onScheduleChange,
   onDismiss,
 }: {
   dragging: boolean;
-  tip: string;
+  preview: FocusPreview | null;
   alert: FocusAlert | null;
   endHour: number;
   onScheduleChange: (
@@ -187,11 +200,44 @@ export function FocusGuardNote({
   onDismiss: () => void;
 }) {
   if (dragging) {
-    return tip ? (
+    if (!preview) return null;
+    return (
       <div role="status" className="focus-preview-note">
-        {tip}
+        <Hourglass
+          size={13}
+          strokeWidth={2}
+          className="focus-preview-icon"
+          aria-hidden="true"
+        />
+        <span className="focus-preview-label">
+          {preview.targetLabel}最长连续空档
+        </span>{" "}
+        <span className="focus-preview-nums">
+          <span className="focus-preview-before">{preview.before}</span>
+          <span className="focus-preview-arrow"> → </span>
+          <span
+            className={`focus-preview-after${preview.after < preview.before ? " shrink" : ""}`}
+          >
+            {preview.after}
+          </span>{" "}
+          <span className="focus-preview-unit">分钟</span>
+        </span>
+        {/* 段间的 {" "}：flex 容器里的纯空白文本节点不渲染，但让 textContent / 读屏成句 */}
+        {preview.lastFocus && (
+          <>
+            {" "}
+            <span className="focus-preview-warn">
+              · 最后一段完整专注时间将消失
+            </span>
+          </>
+        )}
+        {preview.alternative && (
+          <span className="focus-preview-alt">
+            ，可改到 {preview.alternative}
+          </span>
+        )}
       </div>
-    ) : null;
+    );
   }
   if (!alert) return null;
   return (

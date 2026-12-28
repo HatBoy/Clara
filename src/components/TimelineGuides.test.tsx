@@ -105,20 +105,55 @@ describe("FocusGuardNote（专注预览条 / 熔断胶囊）", () => {
     text: "今日最后一段完整专注时间被切碎（最长空档 120 → 45 分钟）",
     alternative: "15:30",
   };
+  // 静态标记 → 纯文本（去标签；flex 容器里项间的空白文本节点不渲染，但 textContent 保留成句）
+  const text = (html: string) => html.replace(/<[^>]+>/g, "");
 
-  it("拖拽中：有提示才出预览条，否则不渲染；不出熔断胶囊", () => {
-    const tip = renderToStaticMarkup(<FocusGuardNote dragging tip="目标日最长连续空档：120 → 45 分钟" alert={null} endHour={22} onScheduleChange={noop} onDismiss={noop} />);
-    expect(tip).toBe('<div role="status" class="focus-preview-note">目标日最长连续空档：120 → 45 分钟</div>');
-    expect(renderToStaticMarkup(<FocusGuardNote dragging tip="" alert={alert} endHour={22} onScheduleChange={noop} onDismiss={noop} />)).toBe("");
+  it("拖拽中：有预览数据才出预览条（分段：图标 + 日标签 + 前后分钟数），否则不渲染；不出熔断胶囊", () => {
+    const html = renderToStaticMarkup(
+      <FocusGuardNote
+        dragging
+        preview={{ targetLabel: "今日", before: 405, after: 330, lastFocus: false, alternative: null }}
+        alert={null}
+        endHour={22}
+        onScheduleChange={noop}
+        onDismiss={noop}
+      />,
+    );
+    expect(html).toContain('class="focus-preview-note"');
+    expect(html).toMatch(/lucide-hourglass focus-preview-icon"/);
+    expect(text(html)).toBe("今日最长连续空档 405 → 330 分钟");
+    // 空档缩小 → 后值加 shrink（琥珀加重）
+    expect(html).toMatch(/class="focus-preview-after shrink">330</);
+    expect(html).not.toContain("focus-breaker-bar");
+    expect(
+      renderToStaticMarkup(<FocusGuardNote dragging preview={null} alert={alert} endHour={22} onScheduleChange={noop} onDismiss={noop} />),
+    ).toBe("");
+  });
+
+  it("预览条可选段：最后一段完整专注将消失 + 推荐槽；空档变大时后值不加 shrink", () => {
+    const html = renderToStaticMarkup(
+      <FocusGuardNote
+        dragging
+        preview={{ targetLabel: "明日", before: 45, after: 120, lastFocus: true, alternative: "15:30" }}
+        alert={null}
+        endHour={22}
+        onScheduleChange={noop}
+        onDismiss={noop}
+      />,
+    );
+    expect(text(html)).toBe("明日最长连续空档 45 → 120 分钟 · 最后一段完整专注时间将消失，可改到 15:30");
+    expect(html).toContain('class="focus-preview-warn"');
+    expect(html).toContain("可改到 15:30");
+    expect(html).not.toContain("shrink");
   });
 
   it("松手后：熔断胶囊带文案、一键移至推荐槽、关闭钮；无胶囊不渲染", () => {
-    const html = renderToStaticMarkup(<FocusGuardNote dragging={false} tip="" alert={alert} endHour={22} onScheduleChange={noop} onDismiss={noop} />);
+    const html = renderToStaticMarkup(<FocusGuardNote dragging={false} preview={null} alert={alert} endHour={22} onScheduleChange={noop} onDismiss={noop} />);
     expect(html).toContain('class="focus-breaker-bar"');
     expect(html).toContain(alert.text);
     expect(html).toContain("移至 15:30 保住专注");
     expect(html).toContain('aria-label="关闭专注提示"');
-    expect(renderToStaticMarkup(<FocusGuardNote dragging={false} tip="" alert={null} endHour={22} onScheduleChange={noop} onDismiss={noop} />)).toBe("");
+    expect(renderToStaticMarkup(<FocusGuardNote dragging={false} preview={null} alert={null} endHour={22} onScheduleChange={noop} onDismiss={noop} />)).toBe("");
   });
 });
 

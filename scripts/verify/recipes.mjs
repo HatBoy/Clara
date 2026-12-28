@@ -1710,7 +1710,7 @@ async function widgetTodayParity(ctx) {
   // 下移 160px = 2h → 15:45–16:30；后端 focus 预览（今天 last_focus 恒 false、无推荐槽）给出最长空档前后值
   const preview = await api("GET", `/api/strategy/focus?task_id=${high.id}&original=${today}&day=${today}&start=${15 * 60 + 45}&end=${16 * 60 + 30}`);
   ctx.assert(preview.before !== preview.after && preview.last_focus === false && preview.alternative === null, `旅程数据应使最长空档变化且不触发熔断：${JSON.stringify(preview)}`);
-  const expectNote = `目标日最长连续空档：${preview.before} → ${preview.after} 分钟`;
+  const expectNote = `今日最长连续空档 ${preview.before} → ${preview.after} 分钟`;
   steps.push(
     await widgetCtx.step(
       "小部件拖动高优卡下移 2h → 专注预览条（最长空档变化）",
@@ -1782,7 +1782,7 @@ async function widgetTodayParity(ctx) {
     ),
   );
   const mainLensMoved = await lensSummary(page);
-  ctx.assert(mainLensMoved.note === `目标日最长连续空档：${previewM.before} → ${previewM.after} 分钟`, `主窗预览条文案不对：${mainLensMoved.note}`);
+  ctx.assert(mainLensMoved.note === `今日最长连续空档 ${previewM.before} → ${previewM.after} 分钟`, `主窗预览条文案不对：${mainLensMoved.note}`);
   ctx.assert(
     JSON.stringify({ peak: mainLensMoved.peak, boundary: mainLensMoved.boundary }) === JSON.stringify({ peak: widgetLensMoved.peak, boundary: widgetLensMoved.boundary }),
     `两窗拖动中透镜摘要不一致：${JSON.stringify(mainLensMoved)}`,

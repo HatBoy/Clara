@@ -1,6 +1,6 @@
 /* 中栏 · 日程画布（flex:1，设计稿宽 700） */
 .schedule {
-  position: relative; /* 约束 .focus-preview-note 等绝对定位提示条在中栏内（不劫持 fixed 子弹层） */
+  position: relative; /* 约束中栏内绝对定位提示条的基准（不劫持 fixed 子弹层） */
   flex: 1;
   min-width: 0;
   display: flex;
@@ -11,8 +11,9 @@
   border-right: 1px solid var(--border);
 }
 
-/* 顶部控制台 */
+/* 顶部控制台（relative = 拖拽期专注预览条的定位基准：悬在头部正下方，「添加日程」输入框 / 过载条之下） */
 .schedule-console {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -2202,21 +2203,67 @@
   background: var(--virtual-block-hover);
 }
 
+/* 拖拽期专注预览条：悬在控制台正下方——「添加日程」输入框 / 会议过载条之下 8px（头部底距 14px，取 −6），
+   左右与输入框同边（24px）；用户要求（原贴中栏顶缘盖住日期头）。absolute 不挤压布局——拖拽中插入流内会让
+   时间轴在指针下跳动；它悬在时间轴内容之上，故走浮动叶子的 frost（玻璃底 + blur，无 fixed 后代）再叠琥珀 tint
+   保证压在卡片 / 透镜上可读。提醒但不决断 → 琥珀；分段排布：沙漏 + 「今日最长连续空档」+ 前后分钟数
+   （缩小时后值琥珀加重）+ 可选告警 / 推荐槽。小部件锚在今日头部下（widget.css 覆写 inset） */
 .focus-preview-note {
   position: absolute;
   z-index: 20;
-  inset-inline: 20px;
-  top: 12px;
-  padding: 8px 12px;
+  left: 24px;
+  right: 24px;
+  top: calc(100% - 6px);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  padding: 7px 12px;
   border-radius: 10px;
-  border: 1px solid var(--border);
-  color: var(--text-primary);
-  background: var(--glass-pop);
+  border: 1px solid var(--warn-border);
+  background-color: var(--glass-pop);
+  background-image: linear-gradient(var(--warn-tint), var(--warn-tint));
   backdrop-filter: var(--glass-blur-pop);
-  box-shadow: var(--shadow-pop), var(--glass-rim);
+  box-shadow: var(--shadow-detail), var(--glass-rim);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
   pointer-events: none;
-  text-align: center;
-  font-size: 12.5px;
+}
+
+.focus-preview-icon {
+  flex-shrink: 0;
+  color: var(--orange);
+}
+
+.focus-preview-label,
+.focus-preview-unit {
+  color: var(--text-secondary);
+}
+
+.focus-preview-before {
+  color: var(--text-muted);
+}
+
+.focus-preview-arrow {
+  color: var(--text-muted);
+}
+
+.focus-preview-after {
+  font-weight: 600;
+}
+
+.focus-preview-after.shrink {
+  color: var(--orange);
+}
+
+.focus-preview-warn {
+  font-weight: 500;
+  color: var(--orange);
+}
+
+.focus-preview-alt {
+  color: var(--text-secondary);
 }
 
 /* 跨栏拖入落点预览（F4 + F6）：日/周时间轴虚线占位块 + 月/议程目标高亮 */

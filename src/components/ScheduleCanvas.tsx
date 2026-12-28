@@ -1155,7 +1155,7 @@ function ScheduleCanvas({
     drag ? drag.sourceOffset + drag.dayShift : 0,
   );
   const {
-    tip: focusTip,
+    preview: focusPreview,
     alert: focusAlert,
     checkCreated: checkFocusBreaker,
     dismiss: dismissFocus,
@@ -2162,14 +2162,6 @@ function ScheduleCanvas({
 
   return (
     <section className="schedule" style={style}>
-      <FocusGuardNote
-        dragging={drag !== null}
-        tip={focusTip}
-        alert={focusAlert}
-        endHour={END}
-        onScheduleChange={onScheduleChange}
-        onDismiss={dismissFocus}
-      />
       <header className="schedule-console">
         <div className="schedule-date-row">
           <div className="schedule-date-nav">
@@ -2480,6 +2472,16 @@ function ScheduleCanvas({
             dismissOverload();
           }}
           onDismiss={dismissOverload}
+        />
+        {/* 专注提示（拖拽期预览条 / 松手熔断胶囊）挂在控制台末尾：预览条 absolute 悬在头部正下方（用户要求
+            「添加日程」输入框下，有会议过载条时落在其下不叠压）；不挤压布局——拖拽中插入流内会让时间轴在指针下跳动 */}
+        <FocusGuardNote
+          dragging={drag !== null}
+          preview={focusPreview}
+          alert={focusAlert}
+          endHour={END}
+          onScheduleChange={onScheduleChange}
+          onDismiss={dismissFocus}
         />
       </header>
 
