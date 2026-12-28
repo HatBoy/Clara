@@ -356,22 +356,36 @@ async function cmdDoctor() {
 
 function makeCtx(state, att) {
   const { main: page, cdp } = att;
-  const step = async (label, action, until, opts = {}) => {
-    const rec = await measure(page, cdp, state.runDir, label, action, until);
-    if (opts.evidence) rec.evidence = await capture(page, state.runDir, opts.evidence);
-    return { label, ok: true, ...rec };
-  };
   const assert = (cond, msg) => {
     if (!cond) throw new Error(`断言失败：${msg}`);
   };
+  // 旅程抛错时其返回值丢失——所有 step 记录同时按发生顺序存这里，失败结果也能逐条看已过了哪步
+  const recorded = [];
+  // 按页绑定的取证三件套：主窗（ctx.step / measure / capture）与小部件（ctx.on(ctx.widget)）同一口径——
+  // 耗时按页自己的 CDP 会话计，截图落各自页
+  const bind = (target, targetCdp) => {
+    const step = async (label, action, until, opts = {}) => {
+      const rec = await measure(target, targetCdp, state.runDir, label, action, until);
+      if (opts.evidence) rec.evidence = await capture(target, state.runDir, opts.evidence);
+      recorded.push({ label, ok: true, ...rec });
+      return { label, ok: true, ...rec };
+    };
+    return {
+      page: target,
+      step,
+      measure: (label, action, until) => measure(target, targetCdp, state.runDir, label, action, until),
+      capture: (name) => capture(target, state.runDir, name),
+    };
+  };
   return {
-    page,
+    ...bind(page, cdp),
     browser: att.browser,
+    // 小部件 webview Page（widget.html；attach 时不在目标列表则 null，两窗旅程首条断言报出）
+    widget: att.widget,
+    on: (target) => bind(target, target === page ? cdp : att.widgetCdp),
+    recorded,
     state,
     runDir: state.runDir,
-    capture: (name) => capture(page, state.runDir, name),
-    measure: (label, action, until) => measure(page, cdp, state.runDir, label, action, until),
-    step,
     assert,
     api,
     sleep,
@@ -397,13 +411,15 @@ async function cmdRun(file) {
 async function runJourney(state, name, recipe, source) {
   fs.mkdirSync(path.join(state.runDir, "results"), { recursive: true });
   const att = await attach(state);
+  let ctx = null;
   let result = null;
   let error = null;
   try {
     // 每条旅程从干净启动态出发：重载重置视图/日期等组件态，且监听器先于启动脚本就位
     await reloadForBootCapture(att.main);
     await waitReady(att.main, { seeded: state.seeded, strict: false });
-    result = await recipe(makeCtx(state, att));
+    ctx = makeCtx(state, att);
+    result = await recipe(ctx);
   } catch (e) {
     error = e;
     await capture(att.main, state.runDir, `failure-${name}`).catch(() => {});
@@ -416,7 +432,8 @@ async function runJourney(state, name, recipe, source) {
     at: iso(),
     ok: !error && verdict.ok,
     error: error ? String(error.stack || error.message || error) : null,
-    steps: result?.steps ?? [],
+    // 失败时旅程返回值丢失，回落 ctx 侧按序记录的 step（看得到失败前过了哪步）
+    steps: result?.steps ?? ctx?.recorded ?? [],
     sideEffects: result?.sideEffects,
     console: {
       uncaught: verdict.uncaught,

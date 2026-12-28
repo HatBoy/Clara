@@ -1,9 +1,18 @@
 /**
  * verify-clara 特性旅程（每条 = 用户路径 + 可观察结果 + 取证）。
  * 与 .claude/skills/verify-clara/features/*.md 一一对应：改旅程须同步改特性文件。
- * ctx 由 verify-clara.mjs 注入：{ page, capture, measure, step, assert, api, sleep }。
+ * ctx 由 verify-clara.mjs 注入：{ page, widget, on, capture, measure, step, assert, api, sleep }。
  */
 /* global document, window, MutationObserver, performance */
+
+import {
+  focusWindow,
+  showWidget,
+  trackWrites,
+  waitFocused,
+  waitReady,
+  waitWidgetReady,
+} from "./lib.mjs";
 
 const INBOX_BADGE = ".sidebar-nav .sidebar-nav-item:nth-child(2) .sidebar-badge";
 const badgeIs = (page, want) =>
@@ -561,6 +570,483 @@ async function chatPlanDraft({ page, step, assert, api, state, capture }) {
   return { steps, sideEffects: { path: outcome.path, scheduled: applied } };
 }
 
+// —— 窗口失焦收起（2026-12-28 window-blur-collapse）——
+// 「点外收起」的「外」从卡片外扩到窗口外：任何焦点离开（点桌面 / 切应用 / 两窗互切）= 编辑结束。
+// 制造「点桌面」= 经 Tauri set_focus 把系统焦点真实移给另一窗（WM_KILLFOCUS → WebView2 焦点链路 →
+// DOM blur）；Playwright 合成事件不动 OS 焦点。PATCH 次数在接管页的网络边界计（后端无 access log）。
+
+/** 两窗前置：显示小部件（conf 默认隐藏）→ 重载小部件回干净态 → 系统焦点移到 focus 窗口并核实到位。 */
+async function prepareTwoWindows(ctx, focus) {
+  const { page, widget } = ctx;
+  ctx.assert(widget, "小部件 webview（widget.html）不在 CDP 目标列表——两窗旅程须 dev 真机壳");
+  await showWidget(page);
+  await widget.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitWidgetReady(widget);
+  await ensureFocus(ctx, focus);
+}
+
+/** 把系统焦点移到 label 窗口并以 document.hasFocus() 核实（noDefaults 接管下 = 真实 OS 焦点）。 */
+async function ensureFocus(ctx, label) {
+  const target = label === "main" ? ctx.page : ctx.widget;
+  await focusWindow(ctx.page, label);
+  let ok = await waitFocused(target, true);
+  if (!ok) {
+    await target.bringToFront();
+    ok = await waitFocused(target, true);
+  }
+  ctx.assert(ok, `${label} 窗口未取得系统焦点（set_focus 被 Windows 前台锁拦截？）——点一下验证窗口后重跑`);
+}
+
+/** 按标题精确匹配主窗 / 小部件待办卡（hasText 是子串匹配，「基线待办 1」会命中「基线待办 10」）。 */
+const todoCard = (scope, title) => scope.locator(".inbox-todo").filter({ has: scope.getByText(title, { exact: true }) }).first();
+
+/** 后端「未排期待办」里按标题精确找一条无项目待办（待办卡旅程的目标）。 */
+async function pickFreeTodo(api, titleIncludes = "基线待办") {
+  const todos = await api("GET", "/api/tasks?unscheduled=true");
+  return todos.find((t) => !t.project_id && !t.start_time && !t.recurrence_rule && t.title.startsWith(titleIncludes));
+}
+
+/** 焦点移给另一窗并核验两侧真实焦点态（被测窗失焦、对侧窗得焦）；否则本步不可判。 */
+async function focusLeaves(ctx, from, to) {
+  const source = from === "main" ? ctx.page : ctx.widget;
+  const sink = to === "main" ? ctx.page : ctx.widget;
+  await focusWindow(ctx.page, to);
+  ctx.assert(await waitFocused(source, false, 3_000), `${from} 未失焦——set_focus 未生效，本步不可判`);
+  ctx.assert(await waitFocused(sink, true, 3_000), `${to} 未取得焦点——set_focus 未生效，本步不可判`);
+}
+
+/** 明天的日期片段（种子今天恒空，旅程专用日程经 REST 落在明天）。 */
+function tomorrowParts() {
+  const d = new Date();
+  d.setDate(d.getDate() + 1);
+  const pad = (n) => String(n).padStart(2, "0");
+  return { iso: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, label: `${d.getMonth() + 1}月${d.getDate()}日` };
+}
+
+/** 经 REST 在明天 18:00 落一条 1h 日程（可选每日重复），再重载主窗使其进画布；回到主窗焦点。 */
+async function seedTomorrowEvent(ctx, title, { recurrence } = {}) {
+  const { page } = ctx;
+  const { iso } = tomorrowParts();
+  const created = await ctx.api("POST", "/api/tasks", {
+    title,
+    priority: 2,
+    start_time: `${iso}T18:00:00`,
+    end_time: `${iso}T19:00:00`,
+    ...(recurrence ? { recurrence_rule: "FREQ=DAILY" } : {}),
+  });
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  await ensureFocus(ctx, "main");
+  return created;
+}
+
+/** 主窗日视图翻到明天，并把目标卡片滚进滚动容器视口、等滚动落定（scrollTop 连续 300ms 不变）。 */
+async function gotoTomorrow(ctx, steps, title) {
+  const { page, step } = ctx;
+  const { label } = tomorrowParts();
+  steps.push(
+    await step(
+      "翻到明天",
+      () => page.getByRole("button", { name: "后一天" }).click(),
+      () => page.locator(".schedule-date").filter({ hasText: label }).first().waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "blur-tomorrow" },
+    ),
+  );
+  const card = page.locator(".timeline-event.card").filter({ hasText: title }).first();
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  // 挂载/切日不重定位，18:00 卡是否在视口内随钟点漂移——显式滚到卡片是前置动作，不是被验行为
+  await card.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.waitForFunction(
+    (t) => {
+      const el = document.querySelector(".schedule-scroll");
+      const c = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(t));
+      if (!el || !c) return false;
+      const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+      if (el.scrollTop !== w.last) {
+        w.last = el.scrollTop;
+        w.at = performance.now();
+        return false;
+      }
+      return performance.now() - w.at >= 300;
+    },
+    title,
+    { timeout: 10_000 },
+  );
+  return card;
+}
+
+/** 展开一张待办卡并写入备注（主窗 / 小部件同一套句柄），等卡展开且备注框值到位。 */
+async function expandWithNote(step, scope, card, note, evidence) {
+  await card.hover();
+  return step(
+    `展开「${(await card.locator(".inbox-todo-title").textContent())?.trim()}」并改备注`,
+    async () => {
+      await card.getByRole("button", { name: "编辑" }).click();
+      await card.locator(".inbox-todo-note").fill(note);
+    },
+    () =>
+      scope.waitForFunction(
+        ([s, v]) => document.querySelector(s)?.value === v && document.querySelectorAll(".inbox-todo.expanded").length === 1,
+        [".inbox-todo.expanded .inbox-todo-note", note],
+        { timeout: 10_000 },
+      ),
+    { evidence },
+  );
+}
+
+/** J1：主窗待办卡改备注 → 焦点移给小部件 → 卡收起、备注落盘、恰一次 PATCH；反向：移动主窗卡不收起。 */
+async function blurTodoMain(ctx) {
+  const { page, step, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "main");
+  steps.push(
+    await step("导航→收件箱", () => navItem(page, "收件箱").click(), () =>
+      page.locator('[aria-label="收件箱待办列表"]').first().waitFor({ state: "visible", timeout: 10_000 }),
+    ),
+  );
+  const target = await pickFreeTodo(api);
+  ctx.assert(target, "收件箱无无项目未排期待办");
+  const note = `失焦备注-${Date.now().toString(36).slice(-5)}`;
+  const card = todoCard(page, target.title);
+  steps.push(await expandWithNote(step, page, card, note, "blur-todo-main-expanded"));
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
+  steps.push(
+    await step(
+      "焦点移给小部件 → 卡收起",
+      () => focusLeaves(ctx, "main", "widget"),
+      () => page.waitForFunction(() => !document.querySelector(".inbox-todo.expanded"), null, { timeout: 10_000 }),
+      { evidence: "blur-todo-main-collapsed" },
+    ),
+  );
+  const saved = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
+  ctx.assert(saved?.notes === note, `备注未持久化：后端 notes=${JSON.stringify(saved?.notes)}，期望「${note}」`);
+  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: `后端核验：备注已落盘 · PATCH ×1`, ok: true });
+
+  // 反向：窗口几何变化而焦点不变，卡保持展开。真实「拖标题栏」会进 OS 模态移动循环，Playwright 驱动不了，
+  // 以 setPosition 近似（同一 WM 窗口消息族、不触焦点变更）；真实拖拽列 docs/manual-tests.md 人工项
+  await ensureFocus(ctx, "main");
+  await card.hover();
+  await card.getByRole("button", { name: "编辑" }).click();
+  await card.locator(".inbox-todo-note").fill(`${note}-moved`);
+  steps.push(
+    await step(
+      "再次展开后移动主窗（+40px）→ 卡保持展开、主窗仍有焦点",
+      () =>
+        page.evaluate(async () => {
+          const inv = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+          const p = await inv("plugin:window|outer_position", { label: "main" });
+          // 位置枚举外部标签序列化（@tauri-apps/api Position[SERIALIZE_TO_IPC_FN] 同形）
+          await inv("plugin:window|set_position", { label: "main", value: { Physical: { x: p.x + 40, y: p.y } } });
+          window.__qaMoveAt = performance.now();
+        }),
+      () =>
+        page.waitForFunction(
+          () => performance.now() - window.__qaMoveAt >= 500 && !!document.querySelector(".inbox-todo.expanded") && document.hasFocus(),
+          null,
+          { timeout: 5_000 },
+        ),
+      { evidence: "blur-todo-main-moved" },
+    ),
+  );
+  steps.push(await step("收起（显式按钮）", () => card.getByRole("button", { name: "收起" }).click(), () =>
+    page.waitForFunction(() => !document.querySelector(".inbox-todo.expanded"), null, { timeout: 10_000 }),
+  ));
+
+  // 标题内联编辑中切出：input 自身 onBlur 先提交标题，再轮到收卡——刻意不设 editingId 守卫（Esc 路径有）。
+  // 卡按标题定位，编辑后 input 的 value 不是文本内容，改用 .expanded 作用域取 input；收起后再按新标题找卡
+  const newTitle = `失焦标题-${Date.now().toString(36).slice(-5)}`;
+  await card.hover();
+  await card.getByRole("button", { name: "编辑" }).click();
+  await card.locator(".inbox-todo-title").dblclick();
+  await page.locator(".inbox-todo.expanded .inbox-todo-title-input").fill(newTitle);
+  const titleWrites = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
+  steps.push(
+    await step(
+      "标题内联编辑中焦点移给小部件 → 标题先提交、卡收起",
+      () => focusLeaves(ctx, "main", "widget"),
+      () =>
+        page.waitForFunction(
+          () => !document.querySelector(".inbox-todo.expanded") && !document.querySelector(".inbox-todo-title-input"),
+          null,
+          { timeout: 10_000 },
+        ),
+      { evidence: "blur-todo-main-title" },
+    ),
+  );
+  const retitled = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
+  ctx.assert(retitled?.title === newTitle, `标题未持久化：后端 title=${JSON.stringify(retitled?.title)}，期望「${newTitle}」`);
+  ctx.assert(titleWrites.count() === 1, `后端应恰收到一次 PATCH，实际 ${titleWrites.count()}：${titleWrites.urls.join(" | ")}`);
+  titleWrites.stop();
+  await todoCard(page, newTitle).waitFor({ state: "visible", timeout: 10_000 });
+  steps.push({ label: "后端核验：标题已落盘、列表按新标题渲染 · PATCH ×1", ok: true });
+  return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
+}
+
+/** J2：小部件待办卡改备注 → 焦点移给主窗 → 卡收起、备注落盘、恰一次 PATCH。 */
+async function blurTodoWidget(ctx) {
+  const { widget, api } = ctx;
+  const w = ctx.on(widget);
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const target = await pickFreeTodo(api);
+  ctx.assert(target, "收件箱无无项目未排期待办");
+  const note = `小部件失焦备注-${Date.now().toString(36).slice(-5)}`;
+  const card = todoCard(widget, target.title);
+  steps.push(await expandWithNote(w.step, widget, card, note, "blur-todo-widget-expanded"));
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
+  steps.push(
+    await w.step(
+      "焦点移给主窗 → 小部件卡收起",
+      () => focusLeaves(ctx, "widget", "main"),
+      () => widget.waitForFunction(() => !document.querySelector(".inbox-todo.expanded"), null, { timeout: 10_000 }),
+      { evidence: "blur-todo-widget-collapsed" },
+    ),
+  );
+  const saved = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
+  ctx.assert(saved?.notes === note, `备注未持久化：后端 notes=${JSON.stringify(saved?.notes)}，期望「${note}」`);
+  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: "后端核验：备注已落盘 · PATCH ×1", ok: true });
+  return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
+}
+
+/** J3：主窗浮层（非重复）改备注 → 焦点移走 → 关闭、备注落盘、恰一次 PATCH。 */
+async function blurDetailNote(ctx) {
+  const { page, step, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "main");
+  const title = `失焦日程-${Date.now().toString(36).slice(-5)}`;
+  const created = await seedTomorrowEvent(ctx, title);
+  const card = await gotoTomorrow(ctx, steps, title);
+  const detail = page.getByRole("dialog", { name: "日程详情" });
+  const note = `浮层失焦备注-${Date.now().toString(36).slice(-5)}`;
+  steps.push(
+    await step(
+      `点开「${title}」浮层并改备注`,
+      async () => {
+        await card.click();
+        await detail.locator(".schedule-detail-note").fill(note);
+      },
+      async () => {
+        await detail.locator(".schedule-detail-note").waitFor({ state: "visible", timeout: 10_000 });
+        await page.waitForFunction((v) => document.querySelector(".schedule-detail-note")?.value === v, note, { timeout: 10_000 });
+      },
+      { evidence: "blur-detail-note-open" },
+    ),
+  );
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
+  steps.push(
+    await step(
+      "焦点移给小部件 → 浮层关闭",
+      () => focusLeaves(ctx, "main", "widget"),
+      () => detail.waitFor({ state: "hidden", timeout: 10_000 }),
+      { evidence: "blur-detail-note-closed" },
+    ),
+  );
+  const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
+  const saved = all.find((t) => t.id === created.id);
+  ctx.assert(saved?.notes === note, `备注未持久化：后端 notes=${JSON.stringify(saved?.notes)}，期望「${note}」`);
+  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: "后端核验：备注已落盘 · PATCH ×1", ok: true });
+
+  // 项目下拉开着时切出：菜单不单独挂失焦监听，浮层关闭后由既有的浮层切换重置 effect 一并收掉，零写请求
+  const menuWrites = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
+  steps.push(
+    await step(
+      "重开浮层 → 打开项目下拉 → 焦点移给小部件 → 浮层与菜单一并关闭",
+      async () => {
+        await ensureFocus(ctx, "main");
+        await card.click();
+        await detail.locator(".schedule-detail-project-btn").click();
+        await page.locator(".schedule-detail-project-menu").waitFor({ state: "visible", timeout: 10_000 });
+        await focusLeaves(ctx, "main", "widget");
+      },
+      async () => {
+        await detail.waitFor({ state: "hidden", timeout: 10_000 });
+        await page.locator(".schedule-detail-project-menu").waitFor({ state: "hidden", timeout: 10_000 });
+      },
+      { evidence: "blur-detail-note-menu-closed" },
+    ),
+  );
+  ctx.assert(menuWrites.count() === 0, `菜单开合不得产生写请求，实际 ${menuWrites.count()}`);
+  menuWrites.stop();
+  return { steps, sideEffects: { eventId: created.id, patchCount: 1 } };
+}
+
+/** J4：主窗浮层（重复）改优先级出范围气泡 → 焦点移走 → 浮层关、零 PATCH、重开无残留气泡。 */
+async function blurDetailRecurring(ctx) {
+  const { page, step, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "main");
+  const title = `失焦重复-${Date.now().toString(36).slice(-5)}`;
+  const created = await seedTomorrowEvent(ctx, title, { recurrence: true });
+  const card = await gotoTomorrow(ctx, steps, title);
+  const detail = page.getByRole("dialog", { name: "日程详情" });
+  const apply = page.getByRole("dialog", { name: "选择修改应用范围" });
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
+  steps.push(
+    await step(
+      `点开重复日程浮层 → 改优先级 → 弹「修改应用于？」`,
+      async () => {
+        await card.click();
+        await detail.locator(".inbox-todo-prio-item[aria-label='高']").click();
+      },
+      () => apply.waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "blur-detail-recurring-ask" },
+    ),
+  );
+  steps.push(
+    await step(
+      "焦点移给小部件 → 浮层与范围气泡一并关闭",
+      () => focusLeaves(ctx, "main", "widget"),
+      async () => {
+        await detail.waitFor({ state: "hidden", timeout: 10_000 });
+        await apply.waitFor({ state: "hidden", timeout: 10_000 });
+      },
+      { evidence: "blur-detail-recurring-closed" },
+    ),
+  );
+  const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
+  const saved = all.find((t) => t.id === created.id);
+  ctx.assert(saved?.priority === "medium", `未选范围的优先级改动不得落库：后端 priority=${saved?.priority}，期望 medium`);
+  ctx.assert(writes.count() === 0, `后端应零写请求，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: "后端核验：零 PATCH、优先级未变", ok: true });
+  steps.push(
+    await step(
+      "重开浮层 → 无残留范围气泡（≥400ms 稳定窗）",
+      async () => {
+        await page.evaluate(() => {
+          window.__qaReopenAt = performance.now();
+        });
+        await card.click();
+      },
+      () =>
+        page.waitForFunction(
+          () =>
+            !!document.querySelector('.schedule-detail[role="dialog"]') &&
+            performance.now() - window.__qaReopenAt >= 400 &&
+            !document.querySelector(".schedule-detail-apply"),
+          null,
+          { timeout: 10_000 },
+        ),
+      { evidence: "blur-detail-recurring-reopened" },
+    ),
+  );
+  return { steps, sideEffects: { eventId: created.id, patchCount: 0 } };
+}
+
+/** J5：拖重复日程出三问气泡 → 焦点移走 → 气泡消失、卡片回原位、零 PATCH。 */
+async function blurScopeAsk(ctx) {
+  const { page, step, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "main");
+  const title = `失焦拖拽-${Date.now().toString(36).slice(-5)}`;
+  const created = await seedTomorrowEvent(ctx, title, { recurrence: true });
+  const card = await gotoTomorrow(ctx, steps, title);
+  const ask = page.locator(".series-scope-ask");
+  const box = await card.boundingBox();
+  ctx.assert(box, "卡片无盒");
+  const topBefore = await card.evaluate((el) => el.style.top);
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
+  steps.push(
+    await step(
+      "拖动重复日程下移 1h → 弹三问气泡、卡片停在落点",
+      async () => {
+        const x = box.x + box.width / 2;
+        const y = box.y + box.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + 80, { steps: 12 });
+        await page.mouse.up();
+      },
+      () => ask.waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "blur-scope-ask-open" },
+    ),
+  );
+  const topDragged = await card.evaluate((el) => el.style.top);
+  ctx.assert(topDragged !== topBefore, `拖拽预览未生效：top ${topBefore} → ${topDragged}`);
+  steps.push(
+    await step(
+      "焦点移给小部件 → 气泡消失、卡片回原位",
+      () => focusLeaves(ctx, "main", "widget"),
+      () =>
+        page.waitForFunction(
+          ([t, title]) => {
+            if (document.querySelector(".series-scope-ask")) return false;
+            const c = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(title));
+            return !!c && !c.classList.contains("dragging") && c.style.top === t;
+          },
+          [topBefore, title],
+          { timeout: 10_000 },
+        ),
+      { evidence: "blur-scope-ask-cancelled" },
+    ),
+  );
+  const all = await api("GET", `/api/tasks?start=${tomorrowParts().iso}T00:00:00`);
+  const saved = all.find((t) => t.id === created.id);
+  ctx.assert(saved?.start_time?.endsWith("T18:00:00"), `未选范围的拖拽不得落库：start_time=${saved?.start_time}`);
+  ctx.assert(writes.count() === 0, `后端应零写请求，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: "后端核验：零 PATCH、时间未变", ok: true });
+  return { steps, sideEffects: { eventId: created.id, patchCount: 0 } };
+}
+
+/** J6：小部件展开卡改优先级 → 焦点进 tablist 按 → 切「今日」→ 草稿落盘（恰一次 PATCH）。 */
+async function widgetTabFlush(ctx) {
+  const { widget, api } = ctx;
+  const w = ctx.on(widget);
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const target = await pickFreeTodo(api);
+  ctx.assert(target, "收件箱无无项目未排期待办");
+  const want = target.priority === "high" ? "低" : "高"; // 后端 priority 为 high/medium/low 字符串
+  const wantKey = want === "高" ? "high" : "low";
+  const card = todoCard(widget, target.title);
+  await card.hover();
+  steps.push(
+    await w.step(
+      `展开「${target.title}」→ 优先级改「${want}」（仅草稿）`,
+      async () => {
+        await card.getByRole("button", { name: "编辑" }).click();
+        await card.locator(`.inbox-todo-prio-item[aria-label='优先级${want}']`).click();
+      },
+      () => widget.waitForFunction((a) => document.querySelector(`.inbox-todo.expanded .inbox-todo-prio-item[aria-label='${a}']`)?.getAttribute("aria-pressed") === "true", `优先级${want}`, { timeout: 10_000 }),
+      { evidence: "widget-tab-flush-draft" },
+    ),
+  );
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${target.id}`);
+  // 焦点经 DOM focus 进入 tablist（不产生 pointerdown——点击会先走点外收起），再按方向键切 tab
+  steps.push(
+    await w.step(
+      "焦点进 tablist 按 → 切到「今日」→ 展开卡随 tab 切换落盘收起",
+      async () => {
+        await widget.getByRole("tab", { name: /收件箱/ }).focus();
+        await widget.keyboard.press("ArrowRight");
+      },
+      () =>
+        widget.waitForFunction(
+          () => {
+            const on = document.querySelector('.widget-tab[aria-selected="true"]');
+            return !!on && on.textContent.includes("今日") && !document.querySelector(".inbox-todo.expanded");
+          },
+          null,
+          { timeout: 10_000 },
+        ),
+      { evidence: "widget-tab-flush-switched" },
+    ),
+  );
+  const saved = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.id === target.id);
+  ctx.assert(saved?.priority === wantKey, `切 tab 后优先级草稿应落盘：后端 priority=${saved?.priority}，期望 ${wantKey}`);
+  ctx.assert(writes.count() === 1, `后端应恰收到一次 PATCH，实际 ${writes.count()}：${writes.urls.join(" | ")}`);
+  writes.stop();
+  steps.push({ label: "后端核验：优先级已落盘 · PATCH ×1", ok: true });
+  return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -572,4 +1058,10 @@ export const recipes = {
   "copilot-chat": copilotChat,
   "stats-chat": statsChat,
   "chat-plan-draft": chatPlanDraft,
+  "blur-todo-main": blurTodoMain,
+  "blur-todo-widget": blurTodoWidget,
+  "blur-detail-note": blurDetailNote,
+  "blur-detail-recurring": blurDetailRecurring,
+  "blur-scope-ask": blurScopeAsk,
+  "widget-tab-flush": widgetTabFlush,
 };

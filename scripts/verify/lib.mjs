@@ -41,6 +41,9 @@ export const POINTER = path.join(EVIDENCE_ROOT, "current.json");
 export const INBOX_BADGE = ".sidebar-nav .sidebar-nav-item:nth-child(2) .sidebar-badge";
 // 主窗口 webview 的 URL（dev 固定 devUrl；reminder.html / widget.html 为隐藏辅助窗）
 export const MAIN_URL_RE = /^http:\/\/(localhost|127\.0\.0\.1):1420\/?$/;
+// 小部件窗口 webview 的 URL：窗口默认隐藏（conf visible:false）但 webview 常驻、在 CDP 目标列表里，
+// 失焦类旅程经 ctx.widget 接管（先 show 再驱动，见 waitWidgetReady）
+export const WIDGET_URL_RE = /^http:\/\/(localhost|127\.0\.0\.1):1420\/widget\.html\/?$/;
 
 /**
  * 已知良性 console.error（精确子串匹配，计入 benign 不计入失败）。
@@ -269,9 +272,12 @@ export function appendJsonl(file, record) {
 
 // —— 浏览器侧：CDP 接管真实 webview ——
 
-/** 接管主窗口 webview：console/pageerror 落 console.log + 长任务观察器 + CDP 会话。 */
+/** 接管主窗口 webview：console/pageerror 落 console.log + 长任务观察器 + CDP 会话；小部件页一并挑出（可缺省）。 */
 export async function attach(state) {
-  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${state.cdpPort}`);
+  // noDefaults：不套 Playwright 对默认 context 的覆盖——其中 Emulation.setFocusEmulationEnabled 会让页面
+  // 恒视为已聚焦（document.hasFocus 恒 true、OS 焦点离开不派发 DOM blur）。「窗口失焦收起」类旅程必须
+  // 拿真实焦点链路（set_focus → WM_KILLFOCUS → DOM blur）；其余覆盖（acceptDownloads 等）对验证无意义
+  const browser = await chromium.connectOverCDP(`http://127.0.0.1:${state.cdpPort}`, { noDefaults: true });
   const consoleLog = path.join(state.runDir, "console.log");
   const errors = [];
   const record = (type, text, extra = {}) => {
@@ -311,10 +317,21 @@ export async function attach(state) {
   const cdp = await main.context().newCDPSession(main);
   await cdp.send("Performance.enable").catch(() => {});
   await installLongtaskObserver(main);
+  // 小部件页：conf 建窗即建 webview（隐藏），attach 时应已在目标列表；不等待——仅两窗旅程需要，
+  // 缺席由旅程首条断言报出（ctx.widget 为 null）
+  const widget = browser.contexts().flatMap((c) => c.pages()).find((p) => WIDGET_URL_RE.test(p.url())) ?? null;
+  let widgetCdp = null;
+  if (widget) {
+    widgetCdp = await widget.context().newCDPSession(widget);
+    await widgetCdp.send("Performance.enable").catch(() => {});
+    await installLongtaskObserver(widget);
+  }
   return {
     browser,
     main,
+    widget,
     cdp,
+    widgetCdp,
     errors,
     /** 兜底：接管期间新建页面（如刷新后目标重建）也挂监听 */
     detach: async () => {
@@ -386,6 +403,72 @@ export async function waitReady(page, { seeded, strict = true }) {
   );
   // 启动尾部效应（默认视图对齐、洞察类拉取）沉淀，同 perf bootPage 口径
   await sleep(1500);
+}
+
+/**
+ * 小部件页就绪信号（两窗旅程用）：真实 Tauri 宿主内、外壳挂载、双 tab 在场、快捷录入可交互、
+ * 启动两请求（设置 / 未排期待办）已完成。须先 show 再等——隐藏窗口的 WebView2 计时器节流，且
+ * 几何恢复 effect 在挂载后异步 setPosition/setSize，窗口可见后几何才有意义。
+ */
+export async function waitWidgetReady(page) {
+  await page.waitForFunction(
+    () => {
+      if (!("__TAURI_INTERNALS__" in window)) return false;
+      if (!document.querySelector(".widget-shell")) return false;
+      const input = document.querySelector(".quick-add-input");
+      if (!input || input.getBoundingClientRect().width === 0) return false;
+      if (document.querySelectorAll('.widget-tab[role="tab"]').length !== 2) return false;
+      const res = performance.getEntriesByType("resource").map((e) => e.name);
+      return ["/api/settings", "/api/tasks?unscheduled=true"].every((p) => res.some((n) => n.includes(p)));
+    },
+    null,
+    { timeout: 60_000, polling: 250 },
+  );
+  await sleep(800);
+}
+
+/** 经 Tauri 窗口 API 显示小部件（真源 widget.json 不写——仅验证实例内存态，down 整体清理）。 */
+export async function showWidget(page) {
+  await page.evaluate(() => window.__TAURI_INTERNALS__.invoke("plugin:window|show", { label: "widget" }));
+}
+
+/**
+ * 真实焦点转移：经 Tauri `set_focus`（OS 级 SetForegroundWindow → 对侧窗收到 WM_KILLFOCUS → WebView2
+ * 焦点链路 → DOM 元素 blur + window blur）。Playwright 合成点击 / 键盘只到渲染层、不动 OS 焦点，
+ * 不能替代；`dispatchEvent(new Event("blur"))` 也绕过 WebView2 链路，仅作诊断兜底。
+ * 从 page（任意已接管页）发起，移到 label 窗口。
+ */
+export async function focusWindow(page, label) {
+  await page.evaluate((l) => window.__TAURI_INTERNALS__.invoke("plugin:window|set_focus", { label: l }), label);
+}
+
+/** 等到 page 的 document.hasFocus() 等于 want（noDefaults 接管下反映真实 OS 焦点）；超时返回 false。 */
+export async function waitFocused(page, want, timeout = 5_000) {
+  return page
+    .waitForFunction((w) => document.hasFocus() === w, want, { timeout, polling: 100 })
+    .then(() => true)
+    .catch(() => false);
+}
+
+/**
+ * 统计隔离实例各 webview 向后端发出的写请求（method + URL 片段匹配）。后端以 --log-level warning
+ * 运行、无 access log，「恰一次 PATCH」只能在网络边界计数：main / widget / reminder 三页共享后端，
+ * 跨页合计才是后端收到的次数。返回 { count, urls, stop }。
+ */
+export function trackWrites(browser, method, urlIncludes) {
+  const hits = [];
+  const onRequest = (r) => {
+    if (r.method() === method && r.url().includes(urlIncludes)) hits.push(r.url());
+  };
+  const pages = browser.contexts().flatMap((c) => c.pages());
+  for (const p of pages) p.on("request", onRequest);
+  return {
+    count: () => hits.length,
+    urls: hits,
+    stop: () => {
+      for (const p of pages) p.off("request", onRequest);
+    },
+  };
 }
 
 /** 渲染进程健康画像（doctor 用，只读）。 */
