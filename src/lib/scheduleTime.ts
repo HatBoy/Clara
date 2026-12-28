@@ -1,0 +1,22 @@
+// 时间轴时刻格式化与详情浮层改期药丸初值：ScheduleCanvas / ScheduleDetailPopover
+// 共用单源（浮层组件不能反向 import 画布——成环），小部件经画布的再导出同源
+import type { ScheduledTask } from "../data/tasks";
+
+// 周几单字标签（下标 = Date#getDay()）
+export const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
+
+// 小时（小数）→ "HH:MM"
+export const fmtTime = (hour: number) =>
+  `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
+
+// 全天/跨天行的覆盖天数：end 为跨整天数×24（后端归一），空 = 单日
+export const allDaySpan = (e: ScheduledTask) =>
+  e.end ? Math.max(1, Math.round(e.end / 24)) : 1;
+
+// 浮层实例当前排期 → WhenPicker 值（"YYYY-MM-DDTHH:mm"，manualPickToRelative
+// 互逆；同 InboxPanel scheduledPickValue 口径）——打开浮层时装载改期草稿基准
+export const detailPickValue = (t: ScheduledTask) => {
+  const d = new Date();
+  d.setDate(d.getDate() + t.dateOffset);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}T${fmtTime(t.start)}`;
+};

@@ -5,6 +5,7 @@
 // 4. RecurrenceControl：重复药丸（aria-expanded）+ 整行展开面板（外点与 Esc 收起）
 // 样式全部沿用 InboxPanel.css 单源类族（.inbox-todo-* / .inbox-pill-group）。
 import { useEffect, useLayoutEffect, useRef } from "react";
+import type { MouseEvent } from "react";
 import { ChevronDown, Flag, Repeat, Timer } from "lucide-react";
 import {
   NOTE_MAX_LEN,
@@ -92,36 +93,45 @@ export function TaskAttrRow({
   priority,
   onPickDuration,
   onPickPriority,
+  showDuration = true,
 }: {
   activeMinutes: number | undefined;
   priority: Task["priority"];
-  onPickDuration: (preset: (typeof DURATION_PRESETS)[number]) => void;
+  /** 第二参为点击事件：需要按触发钮定位气泡的调用方（日程详情浮层三问）用，其余调用方忽略 */
+  onPickDuration: (
+    preset: (typeof DURATION_PRESETS)[number],
+    e: MouseEvent<HTMLButtonElement>,
+  ) => void;
   onPickPriority: (priority: Task["priority"]) => void;
+  /** 全天日程无钟点耗时语义时不渲染耗时组（日程详情浮层口径），优先级组单列铺满 */
+  showDuration?: boolean;
 }) {
   return (
     <div className="inbox-todo-edit-row inbox-todo-attr-row">
-      <div className="inbox-pill-group" role="group" aria-label="预计耗时">
-        <Timer
-          size={14}
-          strokeWidth={2}
-          className="inbox-pill-icon"
-          aria-hidden="true"
-        />
-        {DURATION_PRESETS.map((p) => {
-          const active = activeMinutes === p.minutes;
-          return (
-            <button
-              key={p.minutes}
-              type="button"
-              aria-pressed={active}
-              className={`inbox-todo-duration${active ? " on" : ""}`}
-              onClick={() => onPickDuration(p)}
-            >
-              {p.label}
-            </button>
-          );
-        })}
-      </div>
+      {showDuration && (
+        <div className="inbox-pill-group" role="group" aria-label="预计耗时">
+          <Timer
+            size={14}
+            strokeWidth={2}
+            className="inbox-pill-icon"
+            aria-hidden="true"
+          />
+          {DURATION_PRESETS.map((p) => {
+            const active = activeMinutes === p.minutes;
+            return (
+              <button
+                key={p.minutes}
+                type="button"
+                aria-pressed={active}
+                className={`inbox-todo-duration${active ? " on" : ""}`}
+                onClick={(e) => onPickDuration(p, e)}
+              >
+                {p.label}
+              </button>
+            );
+          })}
+        </div>
+      )}
       <div className="inbox-pill-group" role="group" aria-label="优先级">
         <Flag
           size={14}

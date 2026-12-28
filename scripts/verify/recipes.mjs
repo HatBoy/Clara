@@ -893,7 +893,7 @@ async function blurDetailRecurring(ctx) {
       `点开重复日程浮层 → 改优先级 → 弹「修改应用于？」`,
       async () => {
         await card.click();
-        await detail.locator(".inbox-todo-prio-item[aria-label='高']").click();
+        await detail.locator(".inbox-todo-prio-item[aria-label='优先级高']").click();
       },
       () => apply.waitFor({ state: "visible", timeout: 10_000 }),
       { evidence: "blur-detail-recurring-ask" },
@@ -1042,6 +1042,227 @@ async function widgetTabFlush(ctx) {
   return { steps, sideEffects: { todoId: target.id, patchCount: 1 } };
 }
 
+// —— 日程详情浮层五态截图（schedule-detail-popover-unify）——
+// 段①「迁出零行为变化」判据：改前改后同一旅程的截图与 DOM 摘要一致；段②两窗对照同一套句柄。
+// 摘要只取外部可观察结果（渲染出的按钮集合 / 可见标签 / title / aria-label / 分组几何），不读内部 state。
+
+/** 浮层 DOM 摘要（主窗 / 小部件同句柄）：按钮集合、文案与几何，供改前改后 / 两窗逐字段对照。 */
+async function detailSummary(scope) {
+  return scope.evaluate(() => {
+    const root = document.querySelector('.schedule-detail[role="dialog"]');
+    if (!root) return null;
+    const btn = (b) =>
+      b
+        ? {
+            cls: b.className,
+            text: (b.textContent || "").trim(),
+            title: b.getAttribute("title"),
+            aria: b.getAttribute("aria-label"),
+            disabled: b.disabled === true,
+            pressed: b.getAttribute("aria-pressed"),
+          }
+        : null;
+    const box = (el) => {
+      const r = el?.getBoundingClientRect();
+      return r ? [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)] : null;
+    };
+    const footer = root.querySelector(".schedule-detail-footer");
+    const note = root.querySelector(".schedule-detail-note");
+    return {
+      topbar: [...root.querySelectorAll(".schedule-detail-topbar button")].map(btn),
+      title: (root.querySelector(".schedule-detail-title")?.textContent || "").trim(),
+      titleTag: root.querySelector(".schedule-detail-title, .schedule-detail-title-input")?.tagName ?? null,
+      meta: (root.querySelector(".schedule-detail-meta > span")?.textContent || "").trim(),
+      projectBtn: btn(root.querySelector(".schedule-detail-project-btn")),
+      icebreak: root.querySelector(".schedule-detail-icebreak")?.textContent?.trim() ?? null,
+      alldayLabel: root.querySelector(".schedule-detail-allday-label")?.textContent ?? null,
+      seriesHint: root.querySelector(".schedule-detail-series-hint")?.textContent ?? null,
+      note: { placeholder: note?.getAttribute("placeholder") ?? null, rows: note?.getAttribute("rows") ?? null, aria: note?.getAttribute("aria-label") ?? null },
+      durationGroup: !!root.querySelector(".inbox-todo-attr-row .inbox-todo-duration"),
+      prio: [...root.querySelectorAll(".inbox-todo-prio-item")].map((b) => b.getAttribute("aria-label")),
+      repeatBar: {
+        text: root.querySelector(".inbox-todo-repeat-bar")?.textContent?.trim() ?? null,
+        title: root.querySelector(".inbox-todo-repeat-bar")?.getAttribute("title") ?? null,
+      },
+      hasWhen: !!root.querySelector(".inbox-todo-when"),
+      footerButtons: footer ? [...footer.querySelectorAll("button")].map(btn) : [],
+      footerBox: box(footer),
+      footerChildren: footer ? [...footer.children].map((c) => ({ cls: c.className, box: box(c) })) : [],
+      rootBox: box(root),
+      maxHeight: root.style.maxHeight,
+    };
+  });
+}
+
+/** 五态日程经 REST 落库：昨天（已结束单次 / 重复实例）+ 明天（未开始单次 / 已完成 / 例外行）。 */
+async function seedDetailStates(ctx) {
+  const suffix = Date.now().toString(36).slice(-4);
+  const day = (k) => {
+    const d = new Date();
+    d.setDate(d.getDate() + k);
+    const p = (n) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  };
+  const T = (name) => `五态·${name}-${suffix}`;
+  const iso = (k, hm) => `${day(k)}T${hm}:00`;
+  const post = (body) => ctx.api("POST", "/api/tasks", { priority: 2, ...body });
+  await post({ title: T("单次已结束"), start_time: iso(-1, "10:00"), end_time: iso(-1, "11:00") });
+  await post({ title: T("重复实例"), start_time: iso(-1, "14:00"), end_time: iso(-1, "15:00"), recurrence_rule: "FREQ=DAILY" });
+  await post({ title: T("单次未开始"), start_time: iso(1, "09:00"), end_time: iso(1, "10:00") });
+  const done = await post({ title: T("已完成"), start_time: iso(1, "11:00"), end_time: iso(1, "12:00") });
+  await ctx.api("PATCH", `/api/tasks/${done.id}`, { done: true });
+  // 例外行：明日发起的每日系列，对明日实例 mode=this 改标题 → 明日 16:00 的卡是实体化的单次例外行
+  const series = await post({ title: T("例外行系列"), start_time: iso(1, "16:00"), end_time: iso(1, "17:00"), recurrence_rule: "FREQ=DAILY" });
+  await ctx.api("PATCH", `/api/tasks/${series.id}?mode=this&date=${day(1)}`, { title: T("例外行") });
+  return { day, titles: { ended: T("单次已结束"), recurring: T("重复实例"), future: T("单次未开始"), done: T("已完成"), exception: T("例外行") } };
+}
+
+/** 主窗日视图回到今天再翻 k 天（k 可负），等日期头到位。 */
+async function gotoDay(ctx, steps, k, label) {
+  const { page } = ctx;
+  await page.getByRole("button", { name: "今天" }).first().click();
+  const name = k > 0 ? "后一天" : "前一天";
+  for (let i = 0; i < Math.abs(k); i++) await page.getByRole("button", { name }).click();
+  await page.locator(".schedule-date").filter({ hasText: label }).first().waitFor({ state: "visible", timeout: 10_000 });
+  steps.push({ label: `翻到 ${label}`, ok: true });
+}
+
+/** 把目标卡片滚进滚动容器视口并等滚动落定（scrollTop 连续 300ms 不变），返回卡片 locator。 */
+async function revealCard(page, title) {
+  const card = page.locator(".timeline-event.card").filter({ hasText: title }).first();
+  await card.waitFor({ state: "visible", timeout: 10_000 });
+  await card.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.waitForFunction(
+    (t) => {
+      const el = document.querySelector(".schedule-scroll");
+      const c = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(t));
+      if (!el || !c) return false;
+      const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+      if (el.scrollTop !== w.last) {
+        w.last = el.scrollTop;
+        w.at = performance.now();
+        return false;
+      }
+      return performance.now() - w.at >= 300;
+    },
+    title,
+    { timeout: 10_000 },
+  );
+  return card;
+}
+
+/** 开一张卡的浮层 → 截图 + DOM 摘要 → Esc 关闭；摘要随步骤记录落 results JSON。 */
+async function shotDetail(ctx, scope, scopeCtx, card, title, state, evidence) {
+  const detail = scope.getByRole("dialog", { name: "日程详情" });
+  const rec = await scopeCtx.step(
+    `点开「${title}」（${state}）`,
+    () => card.click(),
+    () => detail.waitFor({ state: "visible", timeout: 10_000 }),
+    { evidence },
+  );
+  rec.summary = await detailSummary(scope);
+  ctx.assert(rec.summary, `浮层 DOM 摘要为空（${state}）`);
+  await scope.keyboard.press("Escape");
+  await detail.waitFor({ state: "hidden", timeout: 10_000 });
+  return rec;
+}
+
+/** 五态截图：主窗日视图昨天两态 + 明天三态，每态截图 + DOM 摘要。 */
+async function detailFiveState(ctx) {
+  const { page } = ctx;
+  const steps = [];
+  const seeded = await seedDetailStates(ctx);
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  const d = (k) => {
+    const x = new Date();
+    x.setDate(x.getDate() + k);
+    return `${x.getMonth() + 1}月${x.getDate()}日`;
+  };
+  await gotoDay(ctx, steps, -1, d(-1));
+  steps.push(await shotDetail(ctx, page, ctx, await revealCard(page, seeded.titles.ended), seeded.titles.ended, "单次已结束", "detail-main-single-ended"));
+  steps.push(await shotDetail(ctx, page, ctx, await revealCard(page, seeded.titles.recurring), seeded.titles.recurring, "重复实例", "detail-main-recurring"));
+  await gotoDay(ctx, steps, 1, d(1));
+  steps.push(await shotDetail(ctx, page, ctx, await revealCard(page, seeded.titles.future), seeded.titles.future, "单次未开始", "detail-main-single-future"));
+  steps.push(await shotDetail(ctx, page, ctx, await revealCard(page, seeded.titles.done), seeded.titles.done, "已完成", "detail-main-done"));
+  steps.push(await shotDetail(ctx, page, ctx, await revealCard(page, seeded.titles.exception), seeded.titles.exception, "例外行", "detail-main-exception"));
+  return { steps, sideEffects: { titles: seeded.titles } };
+}
+
+/** 小部件五态截图：今日页同五态（小部件只呈现今天，五种状态全落今天已过去的小时；无「纪要」能力），
+    额外截一张浮层内滚态下打开的项目菜单（主为准的 fixed 定位不被内滚裁剪）。 */
+async function widgetDetailFiveState(ctx) {
+  const { widget, api } = ctx;
+  const widgetCtx = ctx.on(widget);
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  ctx.assert(new Date().getHours() >= 14, "小部件五态日程落在今天 08:00–13:00（防提醒触发），须在 14:00 后运行");
+  const suffix = Date.now().toString(36).slice(-4);
+  const p = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  const T = (name) => `小部件五态·${name}-${suffix}`;
+  const iso = (hm) => `${today}T${hm}:00`;
+  const post = (body) => api("POST", "/api/tasks", { priority: 2, ...body });
+  await post({ title: T("单次已结束"), start_time: iso("08:00"), end_time: iso("09:00") });
+  await post({ title: T("重复实例"), start_time: iso("09:00"), end_time: iso("10:00"), recurrence_rule: "FREQ=DAILY" });
+  await post({ title: T("单次未开始"), start_time: iso("10:00"), end_time: iso("11:00") });
+  const done = await post({ title: T("已完成"), start_time: iso("11:00"), end_time: iso("12:00") });
+  await api("PATCH", `/api/tasks/${done.id}`, { done: true });
+  const series = await post({ title: T("例外行系列"), start_time: iso("12:00"), end_time: iso("13:00"), recurrence_rule: "FREQ=DAILY" });
+  await api("PATCH", `/api/tasks/${series.id}?mode=this&date=${today}`, { title: T("例外行") });
+  // 长清单：6 条子任务把浮层内容顶过动态 maxHeight（内滚态）
+  const long = await post({ title: T("长清单"), start_time: iso("13:00"), end_time: iso("14:00") });
+  await api("PATCH", `/api/tasks/${long.id}`, { subtasks: Array.from({ length: 6 }, (_, i) => ({ title: `清单项 ${i + 1}`, done: false })) });
+  await widget.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitWidgetReady(widget);
+  await ensureFocus(ctx, "widget");
+  steps.push(
+    await widgetCtx.step(
+      "切到「今日」tab",
+      () => widget.getByRole("tab", { name: /今日/ }).click(),
+      () => widget.locator('.widget-tab[aria-selected="true"]').filter({ hasText: "今日" }).waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "detail-widget-today" },
+    ),
+  );
+  const titles = { ended: T("单次已结束"), recurring: T("重复实例"), future: T("单次未开始"), done: T("已完成"), exception: T("例外行") };
+  for (const [state, key] of [["单次已结束", "ended"], ["重复实例", "recurring"], ["单次未开始", "future"], ["已完成", "done"], ["例外行", "exception"]]) {
+    steps.push(await shotDetail(ctx, widget, widgetCtx, await revealCard(widget, titles[key]), titles[key], state, `detail-widget-${key}`));
+  }
+  // 内滚态：长清单浮层内容超高自身内滚 → 开项目菜单 → 浮层内滚 60px → 菜单仍完整落在浮层可视区内
+  //（主为准的 fixed 定位不随内容滚走；小部件旧实现的浮层内 absolute 菜单会被 overflow 裁掉半截）
+  const detail = widget.getByRole("dialog", { name: "日程详情" });
+  const card = await revealCard(widget, T("长清单"));
+  steps.push(
+    await widgetCtx.step(
+      "浮层内滚态下打开项目菜单 → 内滚后菜单不被裁剪",
+      async () => {
+        await card.click();
+        await detail.locator(".schedule-detail-project-btn").click();
+        await widget.evaluate(() => {
+          document.querySelector('.schedule-detail[role="dialog"]').scrollTop = 60;
+        });
+      },
+      () =>
+        widget.waitForFunction(
+          () => {
+            const root = document.querySelector('.schedule-detail[role="dialog"]');
+            const menu = document.querySelector(".schedule-detail-project-menu");
+            if (!root || !menu) return false;
+            const inner = root.scrollHeight > root.clientHeight + 1 && root.scrollTop >= 60;
+            const m = menu.getBoundingClientRect();
+            const r = root.getBoundingClientRect();
+            return inner && m.height > 0 && m.top >= r.top && m.bottom <= Math.min(r.bottom, window.innerHeight);
+          },
+          null,
+          { timeout: 10_000 },
+        ),
+      { evidence: "detail-widget-project-menu-scrolled" },
+    ),
+  );
+  return { steps, sideEffects: { titles } };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -1059,4 +1280,6 @@ export const recipes = {
   "blur-detail-recurring": blurDetailRecurring,
   "blur-scope-ask": blurScopeAsk,
   "widget-tab-flush": widgetTabFlush,
+  "detail-five-state": detailFiveState,
+  "widget-detail-five-state": widgetDetailFiveState,
 };
