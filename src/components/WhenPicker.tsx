@@ -15,6 +15,7 @@
 // （value/onChange，展开时装载当前执行时刻，点时/分写草稿、改期钮提交——与
 // 单次卡改期钮同为确认语义）。
 import { useEffect, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { Calendar, ChevronDown, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 
 // 月历矩阵：指定年月 → 42 格，首格回退到该月 1 号所在周的周一——与月视图
@@ -140,8 +141,9 @@ export default function WhenPicker({
   onChange: (v: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  // 可选确认回调（仅日历详情浮层启用）：面板内直接完成改期确认，消除底栏分离确认导致的静默丢稿
-  onConfirm?: (v: string) => void;
+  // 可选确认回调（仅日历详情浮层启用）：面板内直接完成改期确认，消除底栏分离确认导致的静默丢稿；
+  // 第二参为确认钮点击事件（浮层按触发钮定位三问气泡）
+  onConfirm?: (v: string, e: MouseEvent<HTMLButtonElement>) => void;
   confirmLabel?: string;
   confirmDisabled?: boolean;
   // 是否显示面板内「清除」按钮（默认 true；schedule 排期草案必选时间，传 false 避误导）
@@ -279,7 +281,7 @@ export default function WhenPicker({
                 type="button"
                 className="copilot-prop-btn primary"
                 disabled={confirmDisabled || !value}
-                onClick={() => onConfirm(value)}
+                onClick={(e) => onConfirm(value, e)}
               >
                 {confirmLabel}
               </button>

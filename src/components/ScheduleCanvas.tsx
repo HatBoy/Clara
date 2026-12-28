@@ -3323,12 +3323,12 @@ function ScheduleCanvas({
         />
       )}
       {/* 重复系列范围三问（2026-11-12 拖拽三问批）：拖拽/拉伸/agenda 拖动重复
-          实例落定后弹于落点——文案与浮层三问气泡一致（「修改应用于？」） */}
+          实例落定后弹于落点，浮层改期 / 改耗时也经此渲染——措辞与浮层范围气泡同一套（「修改范围：」） */}
       {scopeAsk && (
         <SeriesScopeAsk
           x={scopeAsk.x}
           y={scopeAsk.y}
-          title="修改应用于？"
+          title="修改范围："
           onPick={(m) => applyScopePick(m, scopeAsk.move)}
           onCancel={() => {
             // 取消（取消钮/点外/Esc）：三问预览态一并退出，卡片回原位

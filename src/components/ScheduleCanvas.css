@@ -656,96 +656,38 @@
   outline-offset: 2px;
 }
 
-.schedule-detail-series-hint {
-  margin: 0;
-  padding: 4px 8px;
-  border-radius: 6px;
-  background: var(--glass-track);
-  color: var(--text-muted);
-  font-size: 11px;
-  line-height: 1.4;
-}
-
-/* 详情浮层底栏精简（F18）：纪要带字轻钮 + 「更多」弹出菜单 */
-.schedule-detail-footer-btn {
+/* 详情浮层底栏动作钮（四钮两组唯一规格，schedule-detail-popover-unify）：无框透明底、
+   高 26px、图标 13px + 两字 12.5px、hover 浅灰底；仅删除（.danger）hover 变红。
+   拆解进行态禁用（图标转圈、文字不变）；不适用的钮不渲染（而非禁用变灰） */
+.schedule-detail-action {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.schedule-detail-footer-btn:hover {
-  background: var(--grid-line);
-  color: var(--text-primary);
-}
-
-.schedule-detail-footer-btn:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-}
-
-.schedule-detail-more-wrap {
-  position: relative;
-  display: inline-flex;
-}
-
-.schedule-detail-more-menu {
-  position: absolute;
-  bottom: calc(100% + 6px);
-  right: 0;
-  z-index: 35;
-  min-width: 136px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--glass-pop);
-  backdrop-filter: var(--glass-blur-pop);
-  box-shadow: var(--shadow-pop), var(--glass-rim);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.schedule-detail-more-opt {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  width: 100%;
-  padding: 6px 9px;
   border: none;
   border-radius: 6px;
   background: transparent;
-  color: var(--text-body);
   font-family: inherit;
-  font-size: 12px;
-  text-align: left;
+  font-size: 12.5px;
+  color: var(--text-muted);
   cursor: pointer;
-  transition: background 0.15s, color 0.15s;
+  transition:
+    background 0.15s,
+    color 0.15s;
 }
 
-.schedule-detail-more-opt:hover:not(:disabled) {
+.schedule-detail-action:hover:not(:disabled) {
   background: var(--grid-line);
-  color: var(--text-primary);
 }
 
-.schedule-detail-more-opt:disabled {
-  opacity: 0.5;
+.schedule-detail-action.danger:hover:not(:disabled) {
+  color: var(--danger);
+}
+
+.schedule-detail-action:disabled {
+  opacity: 0.6;
   cursor: not-allowed;
-}
-
-.schedule-detail-more-opt:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: -2px;
 }
 
 /* WhenPicker 内嵌确认条（仅日历浮层传入 onConfirm 时渲染，F18） */
@@ -1701,13 +1643,21 @@
   pointer-events: none;
 }
 
-/* 底部行：优先级圆点（左）+ 删除（右；完成迁顶栏后两组宽松） */
+/* 底部行：两组 space-between——左组低频 [拆解][退回] 左对齐、右组高频 [纪要][删除] 右对齐，
+   组内间距 6px，中间弹性空隙，删除恒为最右锚点（完成在顶栏） */
 .schedule-detail-footer {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
+  justify-content: space-between;
   gap: 6px;
   margin-top: 12px;
+}
+
+.schedule-detail-footer-left,
+.schedule-detail-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 /* 会后纪要录入区（2026-11-10）：已结束日程浮层的分隔区块——默认一行弱化入口，
@@ -1902,130 +1852,6 @@
 
 .schedule-detail-apply-cancel:hover {
   color: var(--text-secondary);
-}
-
-/* 删除按钮：hover 变危险红（点击弹二次确认气泡，见 ConfirmPopover） */
-/* 删除钮（footer 右端带「删除」文字；2026-10-22 曾短暂迁顶栏后回归——破坏性操作
-   远离关闭热区，底部空间宽裕用文字比纯图标更明确警示） */
-.schedule-detail-delete {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-muted);
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.schedule-detail-delete:hover {
-  background: var(--grid-line);
-  color: var(--danger);
-}
-
-/* 重复规则内嵌展开面板（radio 频率档 + weekly 的星期几圆钮多选；
-   触发按钮已复用 RecurrenceTrigger / .inbox-todo-repeat-bar 单源药丸） */
-
-/* 频率档面板：细边容器，内含 radio 行（weekly 时后跟星期几圆钮行） */
-.schedule-detail-repeat-panel {
-  margin-top: 6px;
-  padding: 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-
-.schedule-detail-repeat-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  padding: 5px 8px;
-  border: none;
-  border-radius: 6px;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12.5px;
-  color: var(--text-secondary);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    color 0.15s;
-}
-
-.schedule-detail-repeat-option:hover {
-  background: var(--grid-line);
-}
-
-.schedule-detail-repeat-option.on {
-  color: var(--text-primary);
-}
-
-/* radio 圆点：14px 空心圈，选中时 accent 外圈 + 6px 实心内点 */
-.schedule-detail-repeat-dot {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-  border: 1.5px solid var(--border);
-  border-radius: 50%;
-  position: relative;
-}
-
-.schedule-detail-repeat-option.on .schedule-detail-repeat-dot {
-  border-color: var(--accent);
-}
-
-.schedule-detail-repeat-option.on .schedule-detail-repeat-dot::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--accent);
-  transform: translate(-50%, -50%);
-}
-
-/* 星期几多选圆钮行：margin-left 22px 与频率文案左对齐（圆点 14 + gap 8） */
-.schedule-detail-repeat-weekdays {
-  display: flex;
-  gap: 4px;
-  margin: 2px 0 6px 22px;
-}
-
-.schedule-detail-repeat-weekday {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border: 1px solid var(--border);
-  border-radius: 50%;
-  background: transparent;
-  font-family: inherit;
-  font-size: 11.5px;
-  color: var(--text-secondary);
-  cursor: pointer;
-  transition:
-    background 0.15s,
-    border-color 0.15s,
-    color 0.15s;
-}
-
-.schedule-detail-repeat-weekday:hover {
-  background: var(--grid-line);
-}
-
-.schedule-detail-repeat-weekday.on {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-softer);
 }
 
 /* —— 日程视图（2026-11-06 批 C；2026-11-09 布局重排）：viewedDate 起 14 天按日分组。
@@ -2510,10 +2336,8 @@
 .schedule-expand-btn:focus-visible,
 .week-head-col:focus-visible,
 .schedule-detail-topbar button:focus-visible,
-.schedule-detail-repeat-option:focus-visible,
-.schedule-detail-repeat-weekday:focus-visible,
+.schedule-detail-action:focus-visible,
 .schedule-detail-minutes-done:focus-visible,
-.schedule-detail-delete:focus-visible,
 .schedule-detail-apply-action:focus-visible,
 .schedule-detail-apply-cancel:focus-visible,
 .series-scope-btn:focus-visible,
@@ -2570,10 +2394,16 @@
   border-color: var(--accent-deep);
 }
 
+/* 拆解失败提示：独占一行置于按钮行上方（不挤压钮），11px 红字左对齐 */
 .schedule-detail-split-err {
+  margin: 12px 0 0;
   font-size: 11px;
+  line-height: 1.4;
   color: var(--danger);
-  margin-right: auto;
+}
+
+.schedule-detail-split-err + .schedule-detail-footer {
+  margin-top: 4px;
 }
 
 .timeline-event.ghost.week-ghost {

@@ -12,14 +12,12 @@ import {
   Check,
   ChevronDown,
   Clock,
-  Flag,
   Home,
   Inbox,
   ListTree,
   Pin,
   PinOff,
   Repeat,
-  Timer,
   Trash2,
   X,
 } from "lucide-react";
@@ -32,9 +30,7 @@ import { LogicalPosition, LogicalSize } from "@tauri-apps/api/dpi";
 import {
   dateKeyOfOffset,
   isScheduled,
-  NOTE_MAX_LEN,
   occursOn,
-  PRIORITY_COLORS,
   recurrenceText,
   TITLE_MAX_LEN,
   type ScheduledTask,
@@ -43,6 +39,7 @@ import {
 import {
   errDetail,
   fetchSettings,
+  icebreakTask,
   manualPickToRelative,
   toFrontendSettings,
 } from "../lib/api";
@@ -55,21 +52,24 @@ import * as taskStore from "../lib/taskStore";
 import { useTodoCardController } from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
 import QuickAdd from "../components/QuickAdd";
+import { fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
 import {
   assignLanes,
   fmtLoadHours,
-  fmtTime,
   HOUR_HEIGHT,
   laneLeft,
   laneRight,
   renderHourMarks,
 } from "../components/ScheduleCanvas";
+import ScheduleDetailPopover, {
+  type DetailScopeMove,
+  type ScheduleDetailPopoverHandle,
+} from "../components/ScheduleDetailPopover";
 import SeriesScopeAsk, {
   type SeriesScopeMode,
 } from "../components/SeriesScopeAsk";
 import SubtaskList from "../components/SubtaskList";
 import {
-  DURATION_PRESETS,
   RecurrencePanel,
   RecurrenceTrigger,
   TaskAttrRow,
@@ -85,7 +85,6 @@ const EDGE_MARGIN = 16;
 const POS_KEY = "clara:widget-pos";
 const PIN_KEY = "clara:widget-pinned";
 const DETAIL_W = 300;
-const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 
 type WidgetTab = "inbox" | "today";
 type ResizeDir =
@@ -148,13 +147,6 @@ const readSavedRect = (): {
   } catch {
     return null;
   }
-};
-
-const pickValueOf = (t: ScheduledTask) => {
-  const d = new Date();
-  d.setDate(d.getDate() + t.dateOffset);
-  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  return `${iso}T${fmtTime(t.start)}`;
 };
 
 const allDaySpan = (e: ScheduledTask) =>
@@ -229,36 +221,27 @@ function WidgetWindow() {
   });
 
   // —— 今日日程详情浮层 ——
+  // detail 为浮层锚点（任务 id + fixed 定位坐标 + 打开序号）；浮层本体是与主窗共享的 ScheduleDetailPopover
+  //（状态机 / 关闭路由 / 焦点管理全在组件内，ADR-0003），今日页只管定位、按打开序号重挂与切 tab 强收
   const [detail, setDetail] = useState<{
     id: string;
     left: number;
     top: number;
+    seq: number;
   } | null>(null);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
-  const [detailWhenOpen, setDetailWhenOpen] = useState(false);
-  const [detailWhenDraft, setDetailWhenDraft] = useState("");
   const [allDayExpanded, setAllDayExpanded] = useState(false);
   const [rangeTipExpanded, setRangeTipExpanded] = useState<{
     before: boolean;
     after: boolean;
   }>({ before: false, after: false });
 
-  // —— 重复系列拖拽范围三问 ——
+  // —— 重复系列拖拽 / 浮层改期范围三问（与主窗同 DetailScopeMove 载荷） ——
   const [scopeAsk, setScopeAsk] = useState<{
     x: number;
     y: number;
-    move: {
-      id: string;
-      start: number;
-      end: number | undefined;
-    };
+    move: DetailScopeMove;
   } | null>(null);
-
-  // —— 详情浮层编辑草稿 ——
-  const [pendingEdit, setPendingEdit] = useState<Partial<Task> | null>(null);
-  const skipTitleBlur = useRef(false);
-  const detailRef = useRef<HTMLDivElement>(null);
+  const detailRef = useRef<ScheduleDetailPopoverHandle>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
   // —— 数据拉取 ——
@@ -577,11 +560,17 @@ function WidgetWindow() {
       }
     });
 
+  // Tauri 下拆解委派主窗（草案结果面只在主窗助手面板）：通知主窗 + 拉起主窗口；焦点转移触发
+  // 今日页浮层 blur 收起。待办卡与详情浮层共用
+  const delegateSplit = async (taskId: string) => {
+    notifyPeer("widget", { kind: "split", taskId });
+    await openMain();
+    showNotice("已转到主界面拆解");
+  };
+
   const runSplitTask = async (todo: Task) => {
     if (isTauri()) {
-      notifyPeer("widget", { kind: "split", taskId: todo.id });
-      await openMain();
-      showNotice("已在主界面发起拆解");
+      await delegateSplit(todo.id);
       return;
     }
     await runCardLocked("split", todo.id, async () => {
@@ -592,6 +581,34 @@ function WidgetWindow() {
         showNotice(errDetail(e, "拆解失败，请重试"), true);
       }
     });
+  };
+
+  // 详情浮层拆解：Tauri 委派主窗；纯浏览器 dev 直调（失败由浮层底栏提示）
+  const splitFromDetail = async (taskId: string) => {
+    if (isTauri()) {
+      await delegateSplit(taskId);
+      return;
+    }
+    await splitTask(taskId);
+    showNotice("已生成拆解草案");
+  };
+
+  // 详情浮层破冰：直调既有 icebreak API → 本地 upsert + 通知主窗 → 重拉今日 → 按落位提示
+  //（零 LLM 规则找槽：今日预算已满时块落收件箱，通知不得谎称「已排」）；无主页面那种跳转到
+  // 破冰块的动作（小部件无画布跳转语义）；失败提示后原样抛出，浮层保持打开
+  const runIcebreak = async (taskId: string): Promise<Task> => {
+    try {
+      const created = await icebreakTask(taskId);
+      const frontend = taskStore.mapApiTask(created);
+      taskStore.upsertTasks([frontend]);
+      notifyPeer("widget", { kind: "upsert", tasks: [frontend] });
+      taskStore.reloadToday();
+      showNotice(isScheduled(frontend) ? "已排 15 分钟" : "已加入收件箱");
+      return frontend;
+    } catch (e) {
+      showNotice(errDetail(e, "安排失败，请重试"), true);
+      throw e;
+    }
   };
 
   const applyManualWhen = (todo: Task) => {
@@ -615,16 +632,6 @@ function WidgetWindow() {
   const detailTask = detail
     ? [...todayAllEvents, ...todayAllDayEvents].find((ev) => ev.id === detail.id)
     : undefined;
-  const detailProject = detailTask?.project
-    ? projects.find((p) => p.name === detailTask.project)
-    : undefined;
-  const detailDateText = `今天 周${WEEKDAY_NAMES[now.getDay()]}`;
-  // 最新 detailTask 镜像（口径同 useTodoCardController tasksRef）：下方存活期 effect 的闭包不随 tasks
-  // 重建；失焦路径里备注 textarea 自身 onBlur 先提交，commitNote 若读陈旧 detailTask 会再发同值 PATCH
-  const detailTaskRef = useRef(detailTask);
-  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供存活期 effect 的陈旧闭包读最新日程
-  detailTaskRef.current = detailTask;
-
   const openDetail = (id: string, rect: DOMRect) => {
     const task = [...todayAllEvents, ...todayAllDayEvents].find(
       (ev) => ev.id === id,
@@ -638,100 +645,8 @@ function WidgetWindow() {
       Math.max(rect.top, 12),
       Math.max(window.innerHeight - 12 - 380, 12),
     );
-    setNoteDraft(task.note ?? "");
-    setDetailWhenDraft(task.allDay ? "" : pickValueOf(task));
-    setDetailWhenOpen(false);
-    setProjectMenuOpen(false);
-    setEditingTitle(false);
-    setRecurrenceOpen(false);
-    setPendingEdit(null);
-    setDetail({ id, left, top });
-  };
-
-  // 编辑提交入口：读 ref 而非渲染闭包（口径同 commitNote / finishDetailTitle）——失焦路径的
-  // closeDetail 来自存活期 effect 的陈旧闭包，对端窗若刚改了同一日程的重复规则，按旧值会误路由
-  const queueEdit = (patch: Partial<Task>): boolean => {
-    const task = detailTaskRef.current;
-    if (!task) return false;
-    if (task.recurrence) {
-      setPendingEdit((p) => ({ ...(p ?? {}), ...patch }));
-      return true;
-    }
-    handleUpdateTask(task.id, patch);
-    return false;
-  };
-
-  const commitNote = (): boolean => {
-    const task = detailTaskRef.current;
-    if (!task) return false;
-    const note = noteDraft.trim() || undefined;
-    if (note === task.note) return false;
-    return queueEdit({ note });
-  };
-
-  const finishDetailTitle = (commit: boolean): boolean => {
-    let queued = false;
-    const task = detailTaskRef.current;
-    if (commit && task) {
-      const title = titleDraft.trim();
-      if (title && title !== task.title) queued = queueEdit({ title });
-    }
-    skipTitleBlur.current = true;
-    setEditingTitle(false);
-    return queued;
-  };
-
-  const closeDetail = (commit: boolean, force = false) => {
-    if (!detail) return;
-    let queued = false;
-    if (commit) {
-      if (editingTitle) queued = finishDetailTitle(true);
-      queued = commitNote() || queued;
-    }
-    if ((queued || pendingEdit !== null) && !force) return;
-    setDetail(null);
-    setProjectMenuOpen(false);
-    setDetailWhenOpen(false);
-  };
-
-  const detailWhenChanged = Boolean(
-    detailTask &&
-      !detailTask.allDay &&
-      detailWhenDraft &&
-      detailWhenDraft !== pickValueOf(detailTask),
-  );
-
-  const applyDetailWhen = () => {
-    if (!detailTask || detailTask.allDay) return;
-    const rel = manualPickToRelative(detailWhenDraft);
-    if (!rel) return;
-    const dur =
-      detailTask.end !== undefined ? detailTask.end - detailTask.start : undefined;
-    const newEnd = dur !== undefined ? rel.start + dur : undefined;
-    if (detailTask.recurrence) {
-      setScopeAsk({
-        x: (detail?.left ?? 16) + 12,
-        y: (detail?.top ?? 80) + 180,
-        move: { id: detailTask.id, start: rel.start, end: newEnd },
-      });
-      return;
-    }
-    handleScheduleChange(detailTask.id, rel.dateOffset, rel.start, newEnd);
-    setDetail(null);
-  };
-
-  const applyDetailDuration = (minutes: number) => {
-    if (!detailTask || detailTask.allDay) return;
-    const newEnd = detailTask.start + minutes / 60;
-    if (detailTask.recurrence) {
-      setScopeAsk({
-        x: (detail?.left ?? 16) + 12,
-        y: (detail?.top ?? 80) + 140,
-        move: { id: detailTask.id, start: detailTask.start, end: newEnd },
-      });
-      return;
-    }
-    handleScheduleChange(detailTask.id, detailTask.dateOffset, detailTask.start, newEnd);
+    // seq 随上一次打开递增（浮层开着再开别的卡 = 新 key 重挂，草稿全部复位）
+    setDetail((prev) => ({ id, left, top, seq: (prev?.seq ?? 0) + 1 }));
   };
 
   // —— 卡片拖拽/拉伸 + 冲突检测 ——
@@ -861,7 +776,8 @@ function WidgetWindow() {
       setScopeAsk({
         x: e.clientX + 8,
         y: e.clientY + 8,
-        move: { id: src.id, start: current.start, end: newEnd },
+        // 纯调时刻：this/following 落今天（被拖实例日），all 保主行原基准日（与主窗拖拽同式）
+        move: { id: src.id, fromOffset: 0, newOffset: 0, allOffset: src.dateOffset, start: current.start, end: newEnd },
       });
       return;
     }
@@ -869,23 +785,20 @@ function WidgetWindow() {
     handleScheduleChange(src.id, src.dateOffset, current.start, newEnd);
   };
 
-  const applyScopePick = (
-    mode: SeriesScopeMode,
-    move: { id: string; start: number; end: number | undefined },
-  ) => {
+  // 三问气泡选范围后的统一分流（与主窗同式）：all = 保主行基准日重锚定直发；this/following = 落 move.newOffset、
+  // date 取原实例日（小部件只呈现今天，拖拽路径 from/new 恒 0；浮层改期可指向别的日子）
+  const applyScopePick = (mode: SeriesScopeMode, move: DetailScopeMove) => {
     setScopeAsk(null);
     setDrag(null);
-    setDetail(null);
     const src = tasks.find((t) => t.id === move.id);
     if (!src || !isScheduled(src)) return;
-    if (mode === "all") {
-      handleScheduleChange(move.id, src.dateOffset, move.start, move.end);
-    } else {
-      handleScheduleChange(move.id, 0, move.start, move.end, {
-        mode,
-        date: dateKeyOfOffset(0),
-      });
-    }
+    handleScheduleChange(
+      move.id,
+      mode === "all" ? (move.allOffset ?? move.newOffset) : move.newOffset,
+      move.start,
+      move.end,
+      mode === "all" ? undefined : { mode, date: dateKeyOfOffset(move.fromOffset) },
+    );
   };
 
   const renderEventCard = (
@@ -970,42 +883,10 @@ function WidgetWindow() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab]);
 
-  // 浮层存活期全局关闭路由：Esc / 点浮层外 / 中栏滚动 / 窗口失焦。
-  // 失焦 = 「我离开了 = 编辑结束」（2026-12-28 用户决策）：与滚动/切 tab 同走 force 关——先提交标题/
-  // 备注，再无条件关；**重复系列未决编辑（范围气泡）静默丢弃**，刻意不让点外/Esc/X 的防丢稿拦截在这里
-  // 生效：失焦时不该留一个模态提问等人回来，重做成本低。残留 pendingEdit 不额外清理（同滚动路径：气泡受
-  // 浮层存在性守卫不显示，openDetail 复位）。后续勿「修正」成与点外一致
-  useEffect(() => {
-    if (!detail) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !e.isComposing) closeDetail(true);
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as HTMLElement;
-      if (detailRef.current?.contains(target)) return;
-      if (target.closest(".schedule-detail-project-menu")) return;
-      closeDetail(true);
-    };
-    const onScroll = () => closeDetail(true, true);
-    const onBlur = () => closeDetail(true, true);
-    const scroller = scrollRef.current;
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", onPointerDown);
-    scroller?.addEventListener("scroll", onScroll);
-    window.addEventListener("blur", onBlur);
-    return () => {
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("pointerdown", onPointerDown);
-      scroller?.removeEventListener("scroll", onScroll);
-      window.removeEventListener("blur", onBlur);
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detail, noteDraft, titleDraft, editingTitle, pendingEdit]);
-
   // 切 tab：两页展开态先落盘再收——浮层 force 关（锚点随页失效）；待办卡走 closeExpanded 而非直接
   // resetExpanded（此前属性草稿静默丢失：鼠标点 tab 钮会先经点外收起掩盖了这条路，键盘 ←/→ 切 tab 必现）
   useEffect(() => {
-    closeDetail(true, true);
+    detailRef.current?.close(true, true);
     closeExpanded(tasks.find((t) => t.id === expandedId));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 tab 变化触发；tasks/expandedId 取当次渲染值
   }, [tab]);
@@ -1631,423 +1512,35 @@ function WidgetWindow() {
             </div>
           )}
 
+          {/* 日程详情浮层：与主窗同一共享组件（ADR-0003）——状态机 / 关闭路由 / 焦点 / 动态 maxHeight
+              全在组件内；小部件只保留定位、无会后纪要能力（canMinutes=false，结果面只在主窗助手面板）、
+              拆解走委派（notifyPeer split + 拉起主窗，焦点转移触发浮层 blur 收起）、破冰直调 API 后通知；
+              三问气泡由下方 scopeAsk 与拖拽统一渲染 */}
           {detail && detailTask && (
-            <div
-              className="schedule-detail"
-              role="dialog"
-              aria-label="日程详情"
+            <ScheduleDetailPopover
+              key={detail.seq}
               ref={detailRef}
-              style={{ left: detail.left, top: detail.top }}
-            >
-              <div className="schedule-detail-topbar">
-                {!detailTask.recurrence && (
-                  <button
-                    type="button"
-                    className={`schedule-detail-done${detailTask.done ? " on" : ""}`}
-                    aria-label={detailTask.done ? "撤销完成" : "标记完成"}
-                    title={detailTask.done ? "撤销完成" : "完成"}
-                    onClick={() =>
-                      handleUpdateTask(detailTask.id, { done: !detailTask.done })
-                    }
-                  >
-                    <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                  </button>
-                )}
-                <button
-                  type="button"
-                  aria-label="关闭详情"
-                  title="关闭 (Esc)"
-                  onClick={() => closeDetail(true)}
-                >
-                  <X size={14} strokeWidth={2} aria-hidden="true" />
-                </button>
-              </div>
-              {editingTitle ? (
-                <input
-                  className="schedule-detail-title-input"
-                  aria-label="日程标题"
-                  value={titleDraft}
-                  maxLength={TITLE_MAX_LEN}
-                  autoFocus
-                  onChange={(e) => setTitleDraft(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.nativeEvent.isComposing) return;
-                    if (e.key === "Enter") finishDetailTitle(true);
-                    else if (e.key === "Escape") {
-                      e.stopPropagation();
-                      finishDetailTitle(false);
-                    }
-                  }}
-                  onBlur={() => {
-                    if (skipTitleBlur.current) {
-                      skipTitleBlur.current = false;
-                      return;
-                    }
-                    finishDetailTitle(true);
-                  }}
-                />
-              ) : (
-                <p
-                  className="schedule-detail-title"
-                  role="button"
-                  tabIndex={0}
-                  title="点击编辑标题"
-                  onClick={() => {
-                    skipTitleBlur.current = false;
-                    setTitleDraft(detailTask.title);
-                    setEditingTitle(true);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      skipTitleBlur.current = false;
-                      setTitleDraft(detailTask.title);
-                      setEditingTitle(true);
-                    }
-                  }}
-                >
-                  {detailTask.title}
-                </p>
-              )}
-              <div className="schedule-detail-meta">
-                <Clock size={13} strokeWidth={2} aria-hidden="true" />
-                <span>
-                  {detailTask.allDay
-                    ? `${detailDateText} 全天`
-                    : `${detailDateText} ${fmtTime(detailTask.start)}${detailTask.end ? ` – ${fmtTime(detailTask.end)}` : ""}`}
-                </span>
-                <div className="schedule-detail-project-wrap">
-                  <button
-                    type="button"
-                    className="schedule-detail-project-btn"
-                    aria-expanded={projectMenuOpen}
-                    onClick={() => setProjectMenuOpen((v) => !v)}
-                  >
-                    {detailProject ? (
-                      <>
-                        <i style={{ background: detailProject.color }} />
-                        <span>{detailProject.name}</span>
-                      </>
-                    ) : (
-                      <span>无项目</span>
-                    )}
-                    <ChevronDown size={11} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                  {projectMenuOpen && (
-                    <div
-                      className="widget-project-menu"
-                      role="menu"
-                      aria-label="选择项目"
-                    >
-                      <button
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={!detailTask.project}
-                        className={`schedule-detail-project-opt${!detailTask.project ? " on" : ""}`}
-                        onClick={() => {
-                          setProjectMenuOpen(false);
-                          if (detailTask.project) {
-                            handleUpdateTask(detailTask.id, { project: undefined });
-                          }
-                        }}
-                      >
-                        无项目
-                      </button>
-                      {projects.map((p) => (
-                        <button
-                          key={p.id}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={detailTask.project === p.name}
-                          className={`schedule-detail-project-opt${detailTask.project === p.name ? " on" : ""}`}
-                          onClick={() => {
-                            setProjectMenuOpen(false);
-                            if (detailTask.project !== p.name) {
-                              handleUpdateTask(detailTask.id, { project: p.name });
-                            }
-                          }}
-                        >
-                          <i style={{ background: p.color }} />
-                          <span>{p.name}</span>
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-              <div className="schedule-detail-allday">
-                <span className="schedule-detail-allday-label">全天</span>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={!!detailTask.allDay}
-                  aria-label="全天"
-                  className={`schedule-detail-switch${detailTask.allDay ? " on" : ""}`}
-                  onClick={() =>
-                    handleUpdateTask(detailTask.id, { allDay: !detailTask.allDay })
-                  }
-                />
-              </div>
-              <div className="schedule-detail-note-wrap">
-                <textarea
-                  className="schedule-detail-note"
-                  aria-label="备注"
-                  value={noteDraft}
-                  maxLength={NOTE_MAX_LEN}
-                  rows={2}
-                  placeholder="添加备注…"
-                  onChange={(e) => setNoteDraft(e.target.value)}
-                  onBlur={commitNote}
-                />
-                <span className="schedule-detail-note-count">
-                  {noteDraft.length}/{NOTE_MAX_LEN}
-                </span>
-              </div>
-              <div className="schedule-detail-subtasks">
-                <SubtaskList
-                  items={detailTask.checklist ?? []}
-                  onChange={(rows) =>
-                    handleUpdateTask(detailTask.id, { checklist: rows })
-                  }
-                />
-              </div>
-              <div className={`schedule-detail-attrs${detailTask.allDay ? " all-day" : ""}`}>
-                <div className="inbox-todo-attr-row">
-                  {!detailTask.allDay && (
-                    <div className="inbox-pill-group" role="group" aria-label="耗时">
-                      <Timer
-                        size={14}
-                        strokeWidth={2}
-                        className="inbox-pill-icon"
-                        aria-hidden="true"
-                      />
-                      {DURATION_PRESETS.map((p) => {
-                        const active =
-                          detailTask.end !== undefined &&
-                          Math.round((detailTask.end - detailTask.start) * 60) ===
-                            p.minutes;
-                        return (
-                          <button
-                            key={p.minutes}
-                            type="button"
-                            aria-pressed={active}
-                            className={`inbox-todo-duration${active ? " on" : ""}`}
-                            onClick={() => applyDetailDuration(p.minutes)}
-                          >
-                            {p.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                  <div className="inbox-pill-group" role="group" aria-label="优先级">
-                    <Flag
-                      size={14}
-                      strokeWidth={2}
-                      className="inbox-pill-icon"
-                      aria-hidden="true"
-                    />
-                    {(["high", "medium", "low"] as const).map((pl) => (
-                      <button
-                        key={pl}
-                        type="button"
-                        aria-pressed={detailTask.priority === pl}
-                        style={{ color: PRIORITY_COLORS[pl] }}
-                        className={`inbox-todo-prio-item${detailTask.priority === pl ? " on" : ""}`}
-                        aria-label={`优先级${{ high: "高", medium: "中", low: "低" }[pl]}`}
-                        onClick={() => {
-                          if (pl !== detailTask.priority)
-                            queueEdit({ priority: pl });
-                        }}
-                      >
-                        <i />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div className="inbox-todo-time-row">
-                  <RecurrenceTrigger
-                    recurrence={detailTask.recurrence}
-                    anchorOffset={detailTask.dateOffset}
-                    open={recurrenceOpen}
-                    disabled={detailTask.isException}
-                    disabledLabel="单次例外"
-                    onToggle={() => {
-                      setRecurrenceOpen((v) => !v);
-                      setDetailWhenOpen(false);
-                    }}
-                  />
-                  {!detailTask.allDay && (
-                    <WhenPicker
-                      value={detailWhenDraft}
-                      onChange={setDetailWhenDraft}
-                      open={detailWhenOpen}
-                      onOpenChange={(o) => {
-                        setDetailWhenOpen(o);
-                        if (o) setRecurrenceOpen(false);
-                      }}
-                      confirmDisabled={!detailWhenChanged}
-                      onConfirm={() => {
-                        applyDetailWhen();
-                        setDetailWhenOpen(false);
-                      }}
-                    />
-                  )}
-                  {!detailTask.isException && (
-                    <RecurrencePanel
-                      recurrence={detailTask.recurrence}
-                      anchorOffset={detailTask.dateOffset}
-                      open={recurrenceOpen}
-                      onClose={() => setRecurrenceOpen(false)}
-                      onChange={(next) => {
-                        if (!next && detailTask.recurrence) {
-                          handleUpdateTask(
-                            detailTask.id,
-                            { recurrence: undefined },
-                            { mode: "following", date: dateKeyOfOffset(0) },
-                          );
-                          return;
-                        }
-                        handleUpdateTask(detailTask.id, { recurrence: next });
-                      }}
-                    />
-                  )}
-                </div>
-              </div>
-              <div className="schedule-detail-footer">
-                {!detailTask.recurrence && (
-                  <button
-                    type="button"
-                    className="widget-detail-back-btn"
-                    title="退回收件箱"
-                    onClick={() => {
-                      handleUpdateTask(detailTask.id, {
-                        start: undefined,
-                        end: undefined,
-                        dateOffset: undefined,
-                      });
-                      setDetail(null);
-                    }}
-                  >
-                    <Inbox size={13} strokeWidth={2} aria-hidden="true" />
-                    <span>退回</span>
-                  </button>
-                )}
-                <ConfirmPopover
-                  message={
-                    detailTask.recurrence ? "删除重复日程" : "确认删除？"
-                  }
-                  actions={
-                    detailTask.recurrence
-                      ? [
-                          {
-                            text: "仅本次",
-                            tone: "danger-outline",
-                            onClick: () => {
-                              handleDeleteTask(detailTask.id, {
-                                mode: "this",
-                                date: dateKeyOfOffset(0),
-                              });
-                              setDetail(null);
-                            },
-                          },
-                          {
-                            text: "本次及后续",
-                            tone: "danger-outline",
-                            onClick: () => {
-                              handleDeleteTask(detailTask.id, {
-                                mode: "following",
-                                date: dateKeyOfOffset(0),
-                              });
-                              setDetail(null);
-                            },
-                          },
-                          {
-                            text: "全部",
-                            onClick: () => {
-                              handleDeleteTask(detailTask.id);
-                              setDetail(null);
-                            },
-                          },
-                        ]
-                      : undefined
-                  }
-                  onConfirm={() => {
-                    handleDeleteTask(detailTask.id);
-                    setDetail(null);
-                  }}
-                  buttonClass="schedule-detail-delete"
-                  buttonTitle="删除"
-                  icon={<Trash2 size={13} strokeWidth={2} aria-hidden="true" />}
-                  label="删除"
-                />
-              </div>
-              {pendingEdit && (
-                <div
-                  className="schedule-detail-apply"
-                  role="dialog"
-                  aria-label="修改范围"
-                >
-                  <p className="schedule-detail-apply-message">修改范围</p>
-                  <div className="schedule-detail-apply-actions">
-                    <button
-                      type="button"
-                      className="schedule-detail-apply-action"
-                      onClick={() => {
-                        handleUpdateTask(detailTask.id, pendingEdit, {
-                          mode: "this",
-                          date: dateKeyOfOffset(0),
-                        });
-                        setPendingEdit(null);
-                        setDetail(null);
-                      }}
-                    >
-                      仅本次
-                    </button>
-                    <button
-                      type="button"
-                      className="schedule-detail-apply-action"
-                      onClick={() => {
-                        handleUpdateTask(detailTask.id, pendingEdit, {
-                          mode: "following",
-                          date: dateKeyOfOffset(0),
-                        });
-                        setPendingEdit(null);
-                        setDetail(null);
-                      }}
-                    >
-                      本次及后续
-                    </button>
-                    <button
-                      type="button"
-                      className="schedule-detail-apply-action"
-                      onClick={() => {
-                        handleUpdateTask(detailTask.id, pendingEdit);
-                        setPendingEdit(null);
-                      }}
-                    >
-                      全部
-                    </button>
-                    <button
-                      type="button"
-                      className="schedule-detail-apply-cancel"
-                      onClick={() => {
-                        setPendingEdit(null);
-                        setNoteDraft(detailTask.note ?? "");
-                      }}
-                    >
-                      取消
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
+              task={detailTask}
+              offset={0}
+              left={detail.left}
+              top={detail.top}
+              projects={projects}
+              canMinutes={false}
+              scrollRef={scrollRef}
+              onClose={() => setDetail(null)}
+              onUpdateTask={handleUpdateTask}
+              onDeleteTask={handleDeleteTask}
+              onScheduleChange={handleScheduleChange}
+              onSplitTask={splitFromDetail}
+              onIcebreakTask={runIcebreak}
+              onAskScope={(x, y, move) => setScopeAsk({ x, y, move })}
+            />
           )}
           {scopeAsk && (
             <SeriesScopeAsk
               x={scopeAsk.x}
               y={scopeAsk.y}
-              title="修改范围"
+              title="修改范围："
               onPick={(m) => applyScopePick(m, scopeAsk.move)}
               onCancel={() => {
                 setScopeAsk(null);

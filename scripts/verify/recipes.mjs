@@ -886,11 +886,11 @@ async function blurDetailRecurring(ctx) {
   const created = await seedTomorrowEvent(ctx, title, { recurrence: true });
   const card = await gotoTomorrow(ctx, steps, title);
   const detail = page.getByRole("dialog", { name: "日程详情" });
-  const apply = page.getByRole("dialog", { name: "选择修改应用范围" });
+  const apply = page.getByRole("dialog", { name: "修改范围", exact: true });
   const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
   steps.push(
     await step(
-      `点开重复日程浮层 → 改优先级 → 弹「修改应用于？」`,
+      `点开重复日程浮层 → 改优先级 → 弹「修改范围：」`,
       async () => {
         await card.click();
         await detail.locator(".inbox-todo-prio-item[aria-label='优先级高']").click();
@@ -1263,6 +1263,270 @@ async function widgetDetailFiveState(ctx) {
   return { steps, sideEffects: { titles } };
 }
 
+/** 经 REST 在今天 08:00–09:00 落一条日程（可选每日重复；reschedules = 之后再挪几次开始时刻把
+    reschedule_count 顶上去——后端「已排期任务被挪到新时刻」每次 +1）。须在 10:00 后运行（防提醒触发）。 */
+async function seedTodayEvent(ctx, title, { recurrence = false, reschedules = 0 } = {}) {
+  ctx.assert(new Date().getHours() >= 10, "今日日程旅程落 08:00 起的过去钟点（防提醒触发），须在 10:00 后运行");
+  const p = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  const created = await ctx.api("POST", "/api/tasks", {
+    title,
+    priority: 2,
+    start_time: `${today}T08:00:00`,
+    end_time: `${today}T09:00:00`,
+    ...(recurrence ? { recurrence_rule: "FREQ=DAILY" } : {}),
+  });
+  for (let i = 1; i <= reschedules; i++) {
+    await ctx.api("PATCH", `/api/tasks/${created.id}`, {
+      start_time: `${today}T08:${p(i * 15)}:00`,
+      end_time: `${today}T09:${p(i * 15)}:00`,
+    });
+  }
+  return { created, today };
+}
+
+/** 小部件重载 → 焦点 → 切「今日」tab，返回小部件侧 ctx。 */
+async function widgetToday(ctx, steps) {
+  const { widget } = ctx;
+  const widgetCtx = ctx.on(widget);
+  await widget.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitWidgetReady(widget);
+  await ensureFocus(ctx, "widget");
+  await widget.getByRole("tab", { name: /今日/ }).click();
+  await widget.locator('.widget-tab[aria-selected="true"]').filter({ hasText: "今日" }).waitFor({ state: "visible", timeout: 10_000 });
+  steps.push({ label: "小部件切到「今日」tab", ok: true });
+  return widgetCtx;
+}
+
+/** 后端 [dayIso, dayIso+days) 窗口内的任务行（含系列主行与例外行；窗口不含右端点）。 */
+async function dayRows(api, dayIso, days = 3) {
+  const d = new Date(`${dayIso}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  const p = (n) => String(n).padStart(2, "0");
+  const next = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return api("GET", `/api/tasks?start=${dayIso}T00:00:00&end=${next}T00:00:00`);
+}
+
+/** B1：小部件浮层（重复）改优先级出范围气泡 → 滚轮 → 浮层与气泡仍在、零 PATCH（F21 滚动未决编辑拦截补齐）。 */
+async function widgetDetailScrollGuard(ctx) {
+  const { widget, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const title = `小部件滚动守卫-${Date.now().toString(36).slice(-4)}`;
+  const { created } = await seedTodayEvent(ctx, title, { recurrence: true });
+  const widgetCtx = await widgetToday(ctx, steps);
+  const detail = widget.getByRole("dialog", { name: "日程详情" });
+  const apply = widget.getByRole("dialog", { name: "修改范围", exact: true });
+  const card = await revealCard(widget, title);
+  steps.push(
+    await widgetCtx.step(
+      `点开「${title}」→ 改优先级 → 弹「修改范围：」`,
+      async () => {
+        await card.click();
+        await detail.locator(".inbox-todo-prio-item[aria-label='优先级高']").click();
+      },
+      () => apply.waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "widget-detail-scroll-guard-ask" },
+    ),
+  );
+  const writes = trackWrites(ctx.browser, "PATCH", `/api/tasks/${created.id}`);
+  steps.push(
+    await widgetCtx.step(
+      "今日列表滚轮 → 浮层与范围气泡仍在",
+      () => widget.evaluate(() => void (document.querySelector(".widget-scroll").scrollTop += 60)),
+      () =>
+        widget.waitForFunction(
+          () =>
+            !!document.querySelector('.schedule-detail[role="dialog"]') &&
+            !!document.querySelector(".schedule-detail-apply") &&
+            document.querySelector(".widget-scroll").scrollTop > 0,
+          null,
+          { timeout: 3_000 },
+        ),
+      { evidence: "widget-detail-scroll-guard-kept" },
+    ),
+  );
+  const saved = (await dayRows(api, new Date().toISOString().slice(0, 10))).find((t) => t.id === created.id);
+  ctx.assert(saved?.priority === "medium", `未经范围选择的优先级改动不得落库：后端 priority=${saved?.priority}，期望 medium`);
+  steps.push(expectWrites(ctx, writes, 0, "后端核验：零 PATCH、优先级未变"));
+  steps.push(
+    await widgetCtx.step(
+      "「取消」放弃改动 → Esc 收浮层",
+      async () => {
+        await apply.getByRole("button", { name: "取消", exact: true }).click();
+        await apply.waitFor({ state: "hidden", timeout: 10_000 });
+        await widget.keyboard.press("Escape");
+      },
+      () => detail.waitFor({ state: "hidden", timeout: 10_000 }),
+      { evidence: "widget-detail-scroll-guard-closed" },
+    ),
+  );
+  return { steps, sideEffects: { eventId: created.id, patchCount: 0 } };
+}
+
+/** B2：小部件浮层改期（重复系列）→ 三问气泡 boundingBox 贴在确认钮正下方（主为准的贴钮定位）。 */
+async function widgetDetailScopeAskPos(ctx) {
+  const { widget } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const title = `小部件贴钮-${Date.now().toString(36).slice(-4)}`;
+  const { created } = await seedTodayEvent(ctx, title, { recurrence: true });
+  const widgetCtx = await widgetToday(ctx, steps);
+  const detail = widget.getByRole("dialog", { name: "日程详情" });
+  const card = await revealCard(widget, title);
+  const confirmBtn = detail.locator(".inbox-todo-when-footer button.primary");
+  const ask = widget.locator(".series-scope-ask");
+  let btnBox = null; // 确认后面板收起、钮消失，几何须在点击前取
+  steps.push(
+    await widgetCtx.step(
+      `点开「${title}」→ 日期药丸改时刻 → 确认 → 三问气泡`,
+      async () => {
+        await card.click();
+        await detail.locator(".inbox-todo-when").click();
+        await detail.getByRole("button", { name: "11 时" }).click();
+        btnBox = await confirmBtn.boundingBox();
+        await confirmBtn.click();
+      },
+      () => ask.waitFor({ state: "visible", timeout: 10_000 }),
+      { evidence: "widget-detail-scope-ask-pos" },
+    ),
+  );
+  const b = btnBox;
+  const a = await ask.boundingBox();
+  ctx.assert(b && a, "确认钮或三问气泡无几何");
+  // 期望落点 = 钮左缘 / 钮底 + 6，再过 SeriesScopeAsk 自身的视口钳位（12px 边距、预留 252×220）——
+  // 小部件窗高 540，改期面板底部的确认钮下方永远放不下气泡，钳位是预期行为而非「飞走」
+  const [vw, vh] = await widget.evaluate(() => [window.innerWidth, window.innerHeight]);
+  const want = { x: b.x, y: b.y + b.height + 6 };
+  const expect = { x: Math.min(Math.max(want.x, 12), Math.max(vw - 252, 12)), y: Math.min(Math.max(want.y, 12), Math.max(vh - 220, 12)) };
+  ctx.assert(Math.abs(a.x - expect.x) <= 2 && Math.abs(a.y - expect.y) <= 2, `三问气泡应贴确认钮（钮底+6）再过视口钳位：气泡 (${Math.round(a.x)},${Math.round(a.y)})，期望 (${Math.round(expect.x)},${Math.round(expect.y)})，钮 (${Math.round(b.x)},${Math.round(b.y + b.height)})，视口 ${vw}×${vh}`);
+  ctx.assert((await ask.getAttribute("aria-label")) === "修改范围：", `三问气泡标题应为「修改范围：」，实际 ${await ask.getAttribute("aria-label")}`);
+  steps.push({ label: `气泡 (${Math.round(a.x)},${Math.round(a.y)}) 贴确认钮 (${Math.round(b.x)},${Math.round(b.y + b.height)})，${expect.y < want.y ? "视口不足已钳位（预期）" : "正下方"}`, ok: true });
+  steps.push(
+    await widgetCtx.step("取消三问 → 浮层保持打开", () => ask.getByRole("button", { name: "取消" }).click(), () => ask.waitFor({ state: "hidden", timeout: 10_000 }), { evidence: "widget-detail-scope-ask-cancel" }),
+  );
+  return { steps, sideEffects: { eventId: created.id, patchCount: 0 } };
+}
+
+/** B3：两窗重复实例标完成——小部件今天实例、主窗明天实例各标一次（mode=this）；后端仅这两个实例实体化为已完成例外行，
+    系列主行与后天实例不变。 */
+async function detailRecurringDone(ctx) {
+  const { page, widget, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const title = `两窗重复完成-${Date.now().toString(36).slice(-4)}`;
+  const { created, today } = await seedTodayEvent(ctx, title, { recurrence: true });
+  const widgetCtx = await widgetToday(ctx, steps);
+  const widgetDetail = widget.getByRole("dialog", { name: "日程详情" });
+  steps.push(
+    await widgetCtx.step(
+      `小部件：点开今天的「${title}」实例 → 顶栏「标记完成」→ 浮层收起`,
+      async () => {
+        await (await revealCard(widget, title)).click();
+        await widgetDetail.getByRole("button", { name: "标记完成" }).click();
+      },
+      async () => {
+        await widgetDetail.waitFor({ state: "hidden", timeout: 10_000 });
+        await widget.locator(".timeline-event.card.done").filter({ hasText: title }).first().waitFor({ state: "visible", timeout: 10_000 });
+      },
+      { evidence: "detail-recurring-done-widget" },
+    ),
+  );
+  // 主窗：翻到明天点开同一系列的明天实例
+  const dayAfter = (k) => {
+    const d = new Date(`${today}T00:00:00`);
+    d.setDate(d.getDate() + k);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  };
+  await page.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitReady(page, { seeded: ctx.state.seeded, strict: false });
+  await ensureFocus(ctx, "main");
+  const d1 = new Date(`${dayAfter(1)}T00:00:00`);
+  await gotoDay(ctx, steps, 1, `${d1.getMonth() + 1}月${d1.getDate()}日`);
+  const mainDetail = page.getByRole("dialog", { name: "日程详情" });
+  steps.push(
+    await ctx.step(
+      `主窗：翻到明天点开「${title}」实例 → 顶栏「标记完成」→ 浮层收起`,
+      async () => {
+        await (await revealCard(page, title)).click();
+        await mainDetail.getByRole("button", { name: "标记完成" }).click();
+      },
+      async () => {
+        await mainDetail.waitFor({ state: "hidden", timeout: 10_000 });
+        await page.locator(".timeline-event.card.done").filter({ hasText: title }).first().waitFor({ state: "visible", timeout: 10_000 });
+      },
+      { evidence: "detail-recurring-done-main" },
+    ),
+  );
+  const rows = await dayRows(api, today);
+  const series = rows.find((t) => t.id === created.id);
+  const doneExceptions = rows.filter((t) => t.parent_id === created.id && t.done_at);
+  ctx.assert(series && !series.done_at && series.recurrence_rule, `系列主行不得被标完成：${JSON.stringify(series && { done: series.done_at, rule: series.recurrence_rule })}`);
+  ctx.assert(doneExceptions.length === 2, `应恰有今天 / 明天两个已完成例外行，实际 ${doneExceptions.length}`);
+  ctx.assert(doneExceptions.some((t) => t.start_time.startsWith(today)) && doneExceptions.some((t) => t.start_time.startsWith(dayAfter(1))), "例外行须分别落在今天与明天");
+  const cancelled = series.cancelled_dates ?? [];
+  ctx.assert(cancelled.includes(today) && cancelled.includes(dayAfter(1)) && !cancelled.includes(dayAfter(2)), `系列墓碑应只含今天与明天：${JSON.stringify(cancelled)}`);
+  steps.push({ label: "后端核验：系列主行未完成、今天 / 明天实例实体化为已完成例外行、后天实例不变", ok: true });
+  return { steps, sideEffects: { eventId: created.id, patchCount: 2 } };
+}
+
+/** B4：小部件滞留 ≥3 次的日程 → 浮层破冰条「已顺延 3 次」+「排 15 分钟」→ 点击 → 后端多一个 15 分钟破冰块 → 通知「已排 15 分钟」。 */
+async function widgetDetailIcebreak(ctx) {
+  const { widget, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const title = `小部件破冰-${Date.now().toString(36).slice(-4)}`;
+  const { created, today } = await seedTodayEvent(ctx, title, { reschedules: 3 });
+  const countIce = async () => [...(await dayRows(api, today)), ...(await api("GET", "/api/tasks?unscheduled=true"))].filter((t) => t.title.startsWith("破冰·")).length;
+  const before = await countIce();
+  const widgetCtx = await widgetToday(ctx, steps);
+  const detail = widget.getByRole("dialog", { name: "日程详情" });
+  const card = await revealCard(widget, title);
+  steps.push(
+    await widgetCtx.step(
+      `点开「${title}」（已顺延 3 次）→ 破冰条`,
+      () => card.click(),
+      () =>
+        widget.waitForFunction(
+          () => {
+            const bar = document.querySelector(".schedule-detail-icebreak");
+            const btn = bar?.querySelector("button");
+            return !!bar && bar.textContent.includes("已顺延 3 次") && btn?.textContent.trim() === "排 15 分钟" && btn.getAttribute("title") === null;
+          },
+          null,
+          { timeout: 10_000 },
+        ),
+      { evidence: "widget-detail-icebreak-bar" },
+    ),
+  );
+  const writes = trackWrites(ctx.browser, "POST", `/api/strategy/tasks/${created.id}/icebreak`);
+  steps.push(
+    await widgetCtx.step(
+      "点「排 15 分钟」→ 浮层收起 → 通知「已排 15 分钟」（零 LLM 落位）或「已加入收件箱」（今日预算已满）",
+      () => detail.locator(".schedule-detail-icebreak button").click(),
+      async () => {
+        await detail.waitFor({ state: "hidden", timeout: 10_000 });
+        await widget.locator(".widget-notice").filter({ hasText: /已排 15 分钟|已加入收件箱/ }).waitFor({ state: "visible", timeout: 10_000 });
+      },
+      { evidence: "widget-detail-icebreak-done" },
+    ),
+  );
+  const rows = await dayRows(api, today);
+  const all = await api("GET", "/api/tasks?unscheduled=true");
+  const ice = [...rows, ...all].filter((t) => t.title.startsWith("破冰·"));
+  ctx.assert(ice.length === before + 1, `后端应恰多一个破冰块：之前 ${before}，现在 ${ice.length}`);
+  const block = ice.find((t) => t.duration_mins === 15);
+  ctx.assert(block, `破冰块应存在且为 15 分钟：${JSON.stringify(ice.map((t) => [t.title, t.duration_mins, t.start_time]))}`);
+  const notice = await widget.locator(".widget-notice").textContent();
+  ctx.assert(notice.includes(block.start_time ? "已排" : "收件箱"), `通知须与落位一致：破冰块 start_time=${block.start_time}，通知「${notice?.trim()}」`);
+  const src = await api("GET", `/api/tasks/${created.id}`);
+  ctx.assert((src.subtasks ?? []).some((s) => s.title.includes("15 分钟启动")), "原任务应同步获得一条 15 分钟启动子任务");
+  writes.stop();
+  steps.push({ label: `后端核验：恰多一个 15 分钟破冰块（${block.start_time ? "已落位 " + block.start_time : "入收件箱"}），原任务挂 15 分钟启动子任务`, ok: true });
+  return { steps, sideEffects: { eventId: created.id, patchCount: 1 } };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -1282,4 +1546,8 @@ export const recipes = {
   "widget-tab-flush": widgetTabFlush,
   "detail-five-state": detailFiveState,
   "widget-detail-five-state": widgetDetailFiveState,
+  "widget-detail-scroll-guard": widgetDetailScrollGuard,
+  "widget-detail-scope-ask-pos": widgetDetailScopeAskPos,
+  "detail-recurring-done": detailRecurringDone,
+  "widget-detail-icebreak": widgetDetailIcebreak,
 };

@@ -18,18 +18,7 @@ import type {
   MouseEvent as ReactMouseEvent,
   RefObject,
 } from "react";
-import {
-  Check,
-  ChevronDown,
-  Clock,
-  Inbox,
-  ListTree,
-  MoreHorizontal,
-  NotebookPen,
-  Trash2,
-  X,
-  Zap,
-} from "lucide-react";
+import { Check, ChevronDown, Clock, X, Zap } from "lucide-react";
 import {
   dateKeyOfOffset,
   NOTE_MAX_LEN,
@@ -41,7 +30,7 @@ import {
 import { errDetail, manualPickToRelative } from "../lib/api";
 import { submitMinutes } from "../lib/ai";
 import { allDaySpan, detailPickValue, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
-import ConfirmPopover from "./ConfirmPopover";
+import ScheduleDetailFooter from "./ScheduleDetailFooter";
 import SubtaskList from "./SubtaskList";
 import {
   RecurrencePanel,
@@ -176,7 +165,6 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
       left: number;
       top: number;
     } | null>(null);
-    const [moreMenuOpen, setMoreMenuOpen] = useState(false);
     const [splitting, setSplitting] = useState(false);
     const [splitError, setSplitError] = useState<string | null>(null);
     const [icebreaking, setIcebreaking] = useState(false);
@@ -184,31 +172,24 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
       ? projects.find((p) => p.name === task.project)
       : undefined;
 
-    // 浮层内子菜单（项目下拉 / 底栏更多）点外即收 + capture Esc 分层关闭（F21）
+    // 项目菜单（fixed 定位，防浮层内滚裁剪）点外即收 + capture Esc 分层关闭（F21）；
+    // 重复面板 RecurrencePanel 自带同款收起
     useEffect(() => {
-      if (!projectMenuOpen && !moreMenuOpen) return;
+      if (!projectMenuOpen) return;
       const onDown = (e: PointerEvent) => {
         const target = e.target as HTMLElement;
         if (
-          projectMenuOpen &&
           !target.closest(
             ".schedule-detail-project-menu, .schedule-detail-project-btn",
           )
         ) {
           setProjectMenuOpen(false);
         }
-        if (
-          moreMenuOpen &&
-          !target.closest(".schedule-detail-more-menu, .schedule-detail-more-btn")
-        ) {
-          setMoreMenuOpen(false);
-        }
       };
       const onKey = (e: KeyboardEvent) => {
         if (e.key === "Escape" && !e.isComposing) {
           e.stopPropagation();
           setProjectMenuOpen(false);
-          setMoreMenuOpen(false);
         }
       };
       document.addEventListener("pointerdown", onDown);
@@ -217,7 +198,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
         document.removeEventListener("pointerdown", onDown);
         document.removeEventListener("keydown", onKey, true);
       };
-    }, [projectMenuOpen, moreMenuOpen]);
+    }, [projectMenuOpen]);
 
     // 浮层时间行用绝对日期 + 周几（周/月视图点开时"哪天"比"今天/明天"信息量大）
     const detailDate = (offset: number) => {
@@ -393,7 +374,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
       if (minutesBusy) return;
       const text = minutesText.trim();
       if (text.length < 10) {
-        setMinutesError("纪要原文至少 10 字");
+        setMinutesError("纪要至少 10 字");
         return;
       }
       minutesAbortRef.current?.abort();
@@ -407,7 +388,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
       } catch (e) {
         if ((e as { name?: string })?.name === "AbortError") return;
         const msg = (e as { detail?: string }).detail;
-        setMinutesError(msg || "提炼失败，请稍后重试");
+        setMinutesError(msg || "提取失败，请重试");
       } finally {
         if (minutesAbortRef.current === ac) minutesAbortRef.current = null;
         setMinutesBusy(false);
@@ -461,6 +442,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
             type="button"
             className="schedule-detail-close"
             aria-label="关闭详情"
+            title="关闭 (Esc)"
             onClick={() => closeDetail(true)}
           >
             <X size={14} strokeWidth={2} />
@@ -469,6 +451,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
         {editingTitle ? (
           <input
             className="schedule-detail-title-input"
+            aria-label="日程标题"
             value={titleDraft}
             maxLength={TITLE_MAX_LEN}
             autoFocus
@@ -496,7 +479,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
             className="schedule-detail-title"
             role="button"
             tabIndex={0}
-            title="点击或按回车编辑标题"
+            title="编辑标题"
             onClick={() => {
               skipTitleBlur.current = false;
               setTitleDraft(task.title);
@@ -533,7 +516,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
             <button
               type="button"
               className="schedule-detail-project-btn"
-              title="点击修改所属项目"
+              title="修改项目"
               aria-expanded={projectMenuOpen}
               aria-haspopup="menu"
               onClick={(e) => {
@@ -552,7 +535,6 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   });
                 }
                 setProjectMenuOpen(next);
-                setMoreMenuOpen(false);
               }}
             >
               {detailProject ? (
@@ -610,11 +592,10 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
         {/* Batch 4 提案 3：滞留任务 15 分钟微启动破冰条（≥3 次改期且未完成时温和提示） */}
         {!task.done && (task.rescheduleCount ?? 0) >= 3 && onIcebreakTask && (
           <div className="schedule-detail-icebreak">
-            <span>已顺延 {task.rescheduleCount} 次，先破个冰？</span>
+            <span>已顺延 {task.rescheduleCount} 次</span>
             <button
               type="button"
               className="empty-state-btn primary"
-              title="一键安排 15 分钟最小启动块"
               disabled={icebreaking}
               onClick={async () => {
                 setIcebreaking(true);
@@ -630,34 +611,30 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
               }}
             >
               <Zap size={12} strokeWidth={2} />
-              {icebreaking ? "安排中…" : "15m 破冰"}
+              {icebreaking ? "安排中…" : "排 15 分钟"}
             </button>
           </div>
         )}
         {/* 全天/跨天开关（批 B；F22 改用 DESIGN.md 标准 32×18 Toggle 开关，左缘齐平） */}
         <div className="schedule-detail-allday">
-          <span className="schedule-detail-allday-label">全天日程</span>
+          <span className="schedule-detail-allday-label">全天</span>
           <button
             type="button"
             role="switch"
             aria-checked={!!task.allDay}
-            aria-label="全天日程"
+            aria-label="全天"
             className={`schedule-detail-switch${task.allDay ? " on" : ""}`}
             onClick={() => onUpdateTask(task.id, { allDay: !task.allDay })}
           />
         </div>
-        {task.recurrence && (
-          <p className="schedule-detail-series-hint">
-            项目/全天/子任务/重复改动同步全系列
-          </p>
-        )}
         <div className="schedule-detail-note-wrap">
           <textarea
             className="schedule-detail-note"
+            aria-label="备注"
             value={noteDraft}
             maxLength={NOTE_MAX_LEN}
             rows={3}
-            placeholder="添加执行备注 (如注意点、参考链接)..."
+            placeholder="添加备注…"
             onChange={(e) => setNoteDraft(e.target.value)}
             onBlur={commitNote}
           />
@@ -705,7 +682,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
               disabledLabel="单次例外"
               title={
                 task.isException
-                  ? "重复系列的单次例外，不支持修改重复规则"
+                  ? "单次例外，不能改重复规则"
                   : undefined
               }
               onToggle={() => {
@@ -723,8 +700,8 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   if (o) setRecurrenceOpen(false);
                 }}
                 confirmDisabled={!whenChanged}
-                onConfirm={() => {
-                  applyDetailWhen();
+                onConfirm={(_, e) => {
+                  applyDetailWhen(e);
                   setWhenOpen(false);
                 }}
               />
@@ -776,7 +753,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                 return (
                   <>
                     <p className="schedule-detail-minutes-summary">
-                      纪要行动项 {doneN}/{mTasks.length} 完成
+                      行动项 {doneN}/{mTasks.length}
                     </p>
                     <ul className="schedule-detail-minutes-list">
                       {mTasks.map((t) => (
@@ -806,7 +783,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   <div className="schedule-detail-minutes-wrap">
                     <textarea
                       className="schedule-detail-minutes-input"
-                      placeholder="粘贴纪要原文…（Ctrl+Enter 提炼）"
+                      placeholder="粘贴纪要，Ctrl+Enter 提取"
                       maxLength={8000}
                       value={minutesText}
                       autoFocus
@@ -846,7 +823,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                       disabled={minutesBusy}
                       onClick={() => void submitMinutesText()}
                     >
-                      {minutesBusy ? "提炼中…" : "提炼行动项"}
+                      {minutesBusy ? "提取中…" : "提取行动项"}
                     </button>
                   </div>
                   {minutesError && (
@@ -856,145 +833,44 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
               )}
             </div>
           )}
-        <div className="schedule-detail-footer">
-          {detailEnded && canMinutes && (
-            <button
-              type="button"
-              className="schedule-detail-footer-btn"
-              aria-label="会后纪要"
-              title="会后纪要"
-              onClick={() => {
-                setMinutesOpen(true);
-                setMinutesError(null);
-              }}
-            >
-              <NotebookPen size={14} strokeWidth={2} />
-              <span>纪要</span>
-            </button>
-          )}
-          {/* 低频动作收口「更多」菜单（F18）：底栏控制在 ≤3 个清晰决策项 */}
-          {!task.recurrence && (
-            <div className="schedule-detail-more-wrap">
-              <button
-                type="button"
-                className="inbox-todo-icon schedule-detail-more-btn"
-                aria-label="更多操作"
-                title="更多操作"
-                aria-expanded={moreMenuOpen}
-                aria-haspopup="menu"
-                onClick={() => setMoreMenuOpen((v) => !v)}
-              >
-                <MoreHorizontal size={15} strokeWidth={2} />
-              </button>
-              {moreMenuOpen && (
-                <div className="schedule-detail-more-menu" role="menu">
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="schedule-detail-more-opt"
-                    onClick={() => {
-                      setMoreMenuOpen(false);
-                      onUpdateTask(task.id, {
-                        start: undefined,
-                        end: undefined,
-                        dateOffset: undefined,
-                      });
-                      onClose();
-                    }}
-                  >
-                    <Inbox size={13} strokeWidth={2} />
-                    <span>退回收件箱</span>
-                  </button>
-                  {!task.done && !task.isException && onSplitTask && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      className="schedule-detail-more-opt"
-                      disabled={splitting}
-                      onClick={() => {
-                        setMoreMenuOpen(false);
-                        if (splitting) return;
-                        setSplitting(true);
-                        setSplitError(null);
-                        void onSplitTask(task.id)
-                          .then(() => onClose())
-                          .catch((e) =>
-                            setSplitError(errDetail(e, "任务拆解失败，请稍后重试")),
-                          )
-                          .finally(() => setSplitting(false));
-                      }}
-                    >
-                      <ListTree
-                        size={13}
-                        strokeWidth={2}
-                        className={splitting ? "inbox-spin" : undefined}
-                      />
-                      <span>{splitting ? "拆解中…" : "AI 拆解任务"}</span>
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          )}
-          {splitError && (
-            <span className="schedule-detail-split-err" role="alert">
-              {splitError}
-            </span>
-          )}
-          {/* 删除日程：二次确认气泡（任务已删草稿无意义，确认后不走 closeDetail 提交路径）；
-              重复系列纵向三选——仅删本次 = 后端墓碑挖空该日实例（系列行保留）、删及后续 =
-              UNTIL 截断到被删日前一天、删除所有 = 整任务删（后端按生命周期判定物理删/软删）；
-              非重复维持两钮直接删；2026-10-22 曾短暂迁顶栏后回归（破坏性操作远离关闭热区，
-              底部带「删除」文字更明确） */}
-          <ConfirmPopover
-            message={
-              task.recurrence ? "该日程属于重复系列" : "确认删除该日程？"
-            }
-            actions={
-              task.recurrence
-                ? [
-                    {
-                      text: "仅删除本次",
-                      tone: "danger-outline",
-                      onClick: () => {
-                        onDeleteTask(task.id, {
-                          mode: "this",
-                          date: dateKeyOfOffset(offset),
-                        });
-                        onClose();
-                      },
-                    },
-                    {
-                      text: "删本次及后续",
-                      tone: "danger-outline",
-                      onClick: () => {
-                        onDeleteTask(task.id, {
-                          mode: "following",
-                          date: dateKeyOfOffset(offset),
-                        });
-                        onClose();
-                      },
-                    },
-                    {
-                      text: "删除所有",
-                      onClick: () => {
-                        onDeleteTask(task.id);
-                        onClose();
-                      },
-                    },
-                  ]
-                : undefined
-            }
-            onConfirm={() => {
-              onDeleteTask(task.id);
-              onClose();
-            }}
-            buttonClass="schedule-detail-delete"
-            buttonTitle="删除"
-            icon={<Trash2 size={13} strokeWidth={2} />}
-            label="删除"
-          />
-        </div>
+        {/* 底栏四钮两组（共享 ScheduleDetailFooter）：左组低频 [拆解][退回]、右组高频 [纪要][删除]，
+            显隐由日程状态决定；拆解 = 直连 onSplitTask，成功即收浮层，失败提示独占一行在按钮行上方 */}
+        <ScheduleDetailFooter
+          task={task}
+          offset={offset}
+          canMinutes={canMinutes}
+          splitting={splitting}
+          splitError={splitError}
+          onMinutes={() => {
+            setMinutesOpen(true);
+            setMinutesError(null);
+          }}
+          onBack={() => {
+            onUpdateTask(task.id, {
+              start: undefined,
+              end: undefined,
+              dateOffset: undefined,
+            });
+            onClose();
+          }}
+          onSplit={
+            onSplitTask
+              ? () => {
+                  if (splitting) return;
+                  setSplitting(true);
+                  setSplitError(null);
+                  void onSplitTask(task.id)
+                    .then(() => onClose())
+                    .catch((e) => setSplitError(errDetail(e, "拆解失败，请重试")))
+                    .finally(() => setSplitting(false));
+                }
+              : undefined
+          }
+          onDelete={(opts) => {
+            onDeleteTask(task.id, opts);
+            onClose();
+          }}
+        />
         {/* 应用范围气泡（重复系列编辑三问）：pendingEdit 聚合了待应用的编辑，选范围后
             统一提交——this/following 后端已换成新行（例外实体/新主记录），关浮层（锚点
             失效）；all 更新主记录本体、浮层保持打开即时联动；取消丢弃编辑并回滚备注草稿 */}
@@ -1002,9 +878,9 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
           <div
             className="schedule-detail-apply"
             role="dialog"
-            aria-label="选择修改应用范围"
+            aria-label="修改范围"
           >
-            <p className="schedule-detail-apply-message">修改应用于？</p>
+            <p className="schedule-detail-apply-message">修改范围：</p>
             <div className="schedule-detail-apply-actions">
               <button
                 type="button"
@@ -1018,7 +894,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   onClose();
                 }}
               >
-                仅改本次
+                仅本次
               </button>
               <button
                 type="button"
@@ -1032,7 +908,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   onClose();
                 }}
               >
-                改本次及后续
+                本次及后续
               </button>
               <button
                 type="button"
@@ -1042,7 +918,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   setPendingEdit(null);
                 }}
               >
-                改全部日程
+                全部日程
               </button>
               <button
                 type="button"
@@ -1052,7 +928,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
                   setNoteDraft(task.note ?? "");
                 }}
               >
-                取消修改
+                取消
               </button>
             </div>
           </div>
