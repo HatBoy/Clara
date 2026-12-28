@@ -1076,7 +1076,6 @@ async function detailSummary(scope) {
       projectBtn: btn(root.querySelector(".schedule-detail-project-btn")),
       icebreak: root.querySelector(".schedule-detail-icebreak")?.textContent?.trim() ?? null,
       alldayLabel: root.querySelector(".schedule-detail-allday-label")?.textContent ?? null,
-      seriesHint: root.querySelector(".schedule-detail-series-hint")?.textContent ?? null,
       note: { placeholder: note?.getAttribute("placeholder") ?? null, rows: note?.getAttribute("rows") ?? null, aria: note?.getAttribute("aria-label") ?? null },
       durationGroup: !!root.querySelector(".inbox-todo-attr-row .inbox-todo-duration"),
       prio: [...root.querySelectorAll(".inbox-todo-prio-item")].map((b) => b.getAttribute("aria-label")),

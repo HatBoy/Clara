@@ -67,10 +67,6 @@ import "./ScheduleCanvas.css";
 // export 供桌面小部件（widget 窗口）复用同一节拍与下面几个纯函数/算法
 export const HOUR_HEIGHT = 80;
 
-// fmtTime / detailPickValue 单源在 lib/scheduleTime（详情浮层组件共用，不能反向 import 画布）；
-// 此处再导出保住小部件既有 import 口径
-export { fmtTime } from "../lib/scheduleTime";
-
 // 小时（小数）→ 负载指示器耗时文本："4h" / "4.5h"（一位小数四舍五入、去尾零——
 // 两位小数过细无决策价值，2026-11-10 用户要求收窄；主窗口与小部件共用单源）
 export const fmtLoadHours = (h: number) => `${Number(h.toFixed(1))}h`;

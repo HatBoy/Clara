@@ -1,5 +1,5 @@
-// 时间轴时刻格式化与详情浮层改期药丸初值：ScheduleCanvas / ScheduleDetailPopover
-// 共用单源（浮层组件不能反向 import 画布——成环），小部件经画布的再导出同源
+// 时间轴时刻格式化与详情浮层改期药丸初值：ScheduleCanvas / ScheduleDetailPopover /
+// 小部件今日页共用单源（浮层组件不能反向 import 画布——成环）
 import type { ScheduledTask } from "../data/tasks";
 
 // 周几单字标签（下标 = Date#getDay()）

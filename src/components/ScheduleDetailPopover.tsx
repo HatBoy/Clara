@@ -551,6 +551,7 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
               <div
                 className="schedule-detail-project-menu"
                 role="menu"
+                aria-label="选择项目"
                 style={{ left: projectMenuPos.left, top: projectMenuPos.top }}
               >
                 <button

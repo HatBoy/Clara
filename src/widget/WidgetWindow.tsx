@@ -52,7 +52,7 @@ import * as taskStore from "../lib/taskStore";
 import { useTodoCardController } from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
 import QuickAdd from "../components/QuickAdd";
-import { fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
+import { allDaySpan, fmtTime, WEEKDAY_NAMES } from "../lib/scheduleTime";
 import {
   assignLanes,
   fmtLoadHours,
@@ -148,9 +148,6 @@ const readSavedRect = (): {
     return null;
   }
 };
-
-const allDaySpan = (e: ScheduledTask) =>
-  e.end ? Math.max(1, Math.round(e.end / 24)) : 1;
 
 function WidgetWindow() {
   const [tab, setTab] = useState<WidgetTab>("inbox");
