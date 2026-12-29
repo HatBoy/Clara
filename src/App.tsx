@@ -448,47 +448,68 @@ function App() {
   // 无独立窗口）；"系统通知" = Tauri 原生通知。断线 EventSource 自动重连（后端
   // 不在时静默失败重试，恢复即续上）；断线期间错过的提醒后端不回放（无可提醒对象）
   useEffect(() => {
-    const es = new EventSource(`${API_BASE}/api/reminders/stream`);
-    es.onmessage = (e) => {
-      let ev: ReminderEvent;
-      try {
-        ev = JSON.parse(e.data) as ReminderEvent;
-      } catch {
-        return; // 坏载荷丢弃（后端口径内不该发生）
-      }
-      const s = settingsRef.current;
-      if (s.sound !== "off") playSound(s.sound);
-      // "不提醒"档（lead_min = null）= 仅提示音通道：只播声音，无任何视觉呈现
-      if (ev.lead_min === null) return;
-      if (s.notifyStyle === "system") {
-        const startAt = new Date(ev.start_at);
-        const timeText = `${String(startAt.getHours()).padStart(2, "0")}:${String(startAt.getMinutes()).padStart(2, "0")}`;
-        // 会前准备已生成的会议附注记，引导去助手面板看清单（2026-10-20）
-        const prepNote = ev.prep_proposal_id
-          ? "（准备清单已生成，见助手面板）"
-          : "";
-        const body = `${ev.title} ${timeText} ${prepNote}`;
-        // 可操作 toast（2026-11-17 批 4）：带「完成 / 稍后」按钮；非 Windows
-        // 或显示失败回落插件通知（无按钮，动作走提醒窗/页内 toast）
-        void showActionableReminderToast({
-          taskId: ev.task_id,
-          title: "Clara 日程提醒",
-          body,
-          canDone: !ev.recurrence, // 系列 V1 不支持完成
-          refStart: ev.ref_start ?? ev.start_at,
-        }).then((ok) => {
-          if (!ok) void sendSystemNotification("Clara 日程提醒", body);
+    let disposed = false;
+    let es: EventSource | null = null;
+    let reconnectTimer: number | undefined;
+
+    const connect = () => {
+      if (disposed) return;
+      es = new EventSource(`${API_BASE}/api/reminders/stream`);
+      es.onmessage = (e) => {
+        let ev: ReminderEvent;
+        try {
+          ev = JSON.parse(e.data) as ReminderEvent;
+        } catch {
+          return; // 坏载荷丢弃（后端口径内不该发生）
+        }
+        const s = settingsRef.current;
+        if (s.sound !== "off") playSound(s.sound);
+        // "不提醒"档（lead_min = null）= 仅提示音通道：只播声音，无任何视觉呈现
+        if (ev.lead_min === null) return;
+        if (s.notifyStyle === "system") {
+          const startAt = new Date(ev.start_at);
+          const timeText = `${String(startAt.getHours()).padStart(2, "0")}:${String(startAt.getMinutes()).padStart(2, "0")}`;
+          // 会前准备已生成的会议附注记，引导去助手面板看清单（2026-10-20）
+          const prepNote = ev.prep_proposal_id
+            ? "（准备清单已生成，见助手面板）"
+            : "";
+          const body = `${ev.title} ${timeText}${prepNote}`;
+          // 可操作 toast（2026-11-17 批 4）：带「完成 / 稍后」按钮；非 Windows
+          // 或显示失败回落插件通知（无按钮，动作走提醒窗/页内 toast）
+          void showActionableReminderToast({
+            taskId: ev.task_id,
+            title: "Clara 日程提醒",
+            body,
+            canDone: !ev.recurrence, // 系列 V1 不支持完成
+            refStart: ev.ref_start ?? ev.start_at,
+          }).then((ok) => {
+            if (!ok) void sendSystemNotification("Clara 日程提醒", body);
+          });
+          return;
+        }
+        void forwardReminderEvent(ev).then((ok) => {
+          if (ok) return;
+          const key = ++toastKeyRef.current;
+          setReminderToasts((prev) => [...prev, toToastItem(ev, key)]);
+          scheduleToastExit(key, setReminderToasts);
         });
-        return;
-      }
-      void forwardReminderEvent(ev).then((ok) => {
-        if (ok) return;
-        const key = ++toastKeyRef.current;
-        setReminderToasts((prev) => [...prev, toToastItem(ev, key)]);
-        scheduleToastExit(key, setReminderToasts);
-      });
+      };
+      // 若浏览器/WebView2 因 503 或服务端异常关闭将连接置为 CLOSED，手动退避重连
+      es.onerror = () => {
+        if (disposed || !es || es.readyState !== EventSource.CLOSED) return;
+        es.close();
+        es = null;
+        if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+        reconnectTimer = window.setTimeout(connect, 3000);
+      };
     };
-    return () => es.close();
+
+    connect();
+    return () => {
+      disposed = true;
+      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
+      es?.close();
+    };
   }, []);
 
   // 系统 toast 按钮回传（2026-11-17 批 4）：完成 = 勾选任务；稍后 = 只推迟提醒

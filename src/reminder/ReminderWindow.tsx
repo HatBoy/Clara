@@ -8,8 +8,8 @@ import {
   getCurrentWebviewWindow,
   WebviewWindow,
 } from "@tauri-apps/api/webviewWindow";
-import { currentMonitor } from "@tauri-apps/api/window";
-import { LogicalPosition } from "@tauri-apps/api/dpi";
+import { currentMonitor, primaryMonitor } from "@tauri-apps/api/window";
+import { PhysicalPosition } from "@tauri-apps/api/dpi";
 import ReminderToast, {
   beginToastExit,
   pauseToastExit,
@@ -36,25 +36,25 @@ const WINDOW_H = 300;
 const CORNER_MARGIN = 16;
 
 const positionWindow = async (corner: boolean) => {
+  if (!isTauri()) return;
   try {
-    const mon = await currentMonitor();
+    // 隐藏窗口在 Windows 下 currentMonitor() 可能返回 null，回退主屏避免定位跳过
+    const mon = (await currentMonitor()) ?? (await primaryMonitor());
     if (!mon) return;
     const sf = mon.scaleFactor;
-    const mw = mon.size.width / sf;
-    const mh = mon.size.height / sf;
-    const mx = mon.position.x / sf;
-    const my = mon.position.y / sf;
-    const wx = mon.workArea.position.x / sf;
-    const wy = mon.workArea.position.y / sf;
-    const ww = mon.workArea.size.width / sf;
-    const wh = mon.workArea.size.height / sf;
-    const x = corner ? wx + ww - WINDOW_W - CORNER_MARGIN : mx + (mw - WINDOW_W) / 2;
-    const y = corner ? wy + wh - WINDOW_H - CORNER_MARGIN : my + mh * 0.12;
-    await getCurrentWebviewWindow().setPosition(
-      new LogicalPosition(Math.round(x), Math.round(y)),
-    );
+    const winW = Math.round(WINDOW_W * sf);
+    const winH = Math.round(WINDOW_H * sf);
+    const margin = Math.round(CORNER_MARGIN * sf);
+    // 直接用物理坐标计算：规避多屏混 DPI 下 LogicalPosition 坐标换算偏移
+    const x = corner
+      ? mon.workArea.position.x + mon.workArea.size.width - winW - margin
+      : mon.position.x + Math.round((mon.size.width - winW) / 2);
+    const y = corner
+      ? mon.workArea.position.y + mon.workArea.size.height - winH - margin
+      : mon.position.y + Math.round(mon.size.height * 0.12);
+    await getCurrentWebviewWindow().setPosition(new PhysicalPosition(x, y));
   } catch {
-    // 非 Tauri 环境直开此页时静默
+    // 非 Tauri 环境或显示器不可用时静默
   }
 };
 
@@ -63,6 +63,7 @@ function ReminderWindow() {
   const [corner, setCorner] = useState(false);
   const themeModeRef = useRef<ThemeMode>("system");
   const keyRef = useRef(0);
+  const hadItemsRef = useRef(false);
 
   const applyAppearance = useCallback((themeMode: ThemeMode, notifyStyle: string) => {
     themeModeRef.current = themeMode;
@@ -115,6 +116,7 @@ function ReminderWindow() {
 
   // 事件到达：入列渲染并启动可暂停倒计时
   useEffect(() => {
+    if (!isTauri()) return;
     const promise = listen<ReminderEvent>("reminder-event", (e) => {
       void refreshAppearance();
       const key = ++keyRef.current;
@@ -130,9 +132,16 @@ function ReminderWindow() {
     };
   }, [refreshAppearance]);
 
-  // 全部提醒淡出移除后隐藏窗口
+  // 全部提醒淡出移除后隐藏窗口（仅当列表从非空变空时触发：避免挂载初跑 hide()
+  // 与早期到达的 reminder-event + win.show() 竞态，同时守卫非 Tauri 直开不抛错）
   useEffect(() => {
-    if (items.length === 0) void getCurrentWebviewWindow().hide().catch(() => {});
+    if (items.length > 0) {
+      hadItemsRef.current = true;
+      return;
+    }
+    if (!hadItemsRef.current || !isTauri()) return;
+    hadItemsRef.current = false;
+    void getCurrentWebviewWindow().hide().catch(() => {});
   }, [items]);
 
   const handleClose = useCallback((key: number) => {

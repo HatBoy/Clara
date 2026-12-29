@@ -449,6 +449,9 @@ def create_task(
     db.add(task)
     db.commit()
     db.refresh(task)  # created_at 是 Python 侧 default 已有值，updated_at 是 server_default 需 refresh
+    if task.start_time is not None:
+        from services.reminders import wake_reminder_loop
+        wake_reminder_loop()
     logger.info(
         "新建任务 id=%s「%s」：%s",
         task.id, task.title,
@@ -866,6 +869,9 @@ def update_task(
         _replace_subtasks(db, task, subtask_items)
     db.commit()
     db.refresh(task)  # updated_at 已是 Python 侧 onupdate（本地 naive），refresh 仅防御性同步
+    if task.start_time is not None and task.done_at is None:
+        from services.reminders import wake_reminder_loop
+        wake_reminder_loop()
     if subtask_items is not None:
         _attach_subtasks(db, [task])  # 响应回填需真实清单（防前端本地态被空 [] 抹掉）
     logger.info(

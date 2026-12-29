@@ -67,6 +67,24 @@ def _effective_lead_min(task, base_lead: int | None) -> int | None:
         eff = max(eff, LEAD_IMPORTANT_MEETING)
     return eff
 
+
+def _task_lead_tiers(task, base_lead: int | None) -> tuple[int, ...]:
+    """返回任务实际生效的全部提前量档位（分钟，去重保序）。
+
+    - base_lead is None（仅声音档）：恒 (0,)，不抬升。
+    - 普通任务：仅用户全局档 (base_lead,)。
+    - 重要会议 / 差旅：抬升档作为额外会前预警保留，同时保留用户配置的 base_lead，
+      避免高优/长时/会议任务吞掉用户在设置中明确指定的提醒时刻（且错过 60/40 分
+      预警窗后仍能在用户指定时间准点弹出）。
+    """
+    if base_lead is None:
+        return (0,)
+    eff = _effective_lead_min(task, base_lead)
+    assert eff is not None
+    if eff > base_lead:
+        return (eff, base_lead)
+    return (base_lead,)
+
 # RRULE 星期码 → ISO 星期序号（与 tasks._BYDAY_TO_ISO、前端 weekdays 同口径）
 _BYDAY_TO_ISO = {"MO": 1, "TU": 2, "WE": 3, "TH": 4, "FR": 5, "SA": 6, "SU": 7}
 
@@ -164,11 +182,10 @@ def scan_due(db: Session, now: datetime, lookahead: float = REMINDER_LOOKAHEAD_S
             Task.start_time <= scan_hi,
         )
     ):
-        eff = 0 if sound_only else _effective_lead_min(task, lead)
-        assert eff is not None  # lead 已归一非 None，纯类型收窄
-        lo = now + timedelta(minutes=eff)
-        if lo < task.start_time <= lo + timedelta(seconds=lookahead):
-            rows.append((task.id, task.start_time - timedelta(minutes=eff)))
+        for tier in _task_lead_tiers(task, None if sound_only else lead):
+            lo = now + timedelta(minutes=tier)
+            if lo < task.start_time <= lo + timedelta(seconds=lookahead):
+                rows.append((task.id, task.start_time - timedelta(minutes=tier)))
     # 重复系列：逐任务枚举（规则只在主行；墓碑行 recurrence 为 NULL 不会进来）。
     # done_at 谓词属防御（V1 系列不支持完成，update_task 拦 422）
     for task in db.scalars(
@@ -180,10 +197,9 @@ def scan_due(db: Session, now: datetime, lookahead: float = REMINDER_LOOKAHEAD_S
             Task.start_time.is_not(None),
         )
     ):
-        eff = 0 if sound_only else _effective_lead_min(task, lead)
-        assert eff is not None
         cancelled = _cancelled_dates(db, task.id)
-        rows.extend((task.id, f) for f in _series_fire_times(task, eff, now, lookahead, cancelled))
+        for tier in _task_lead_tiers(task, None if sound_only else lead):
+            rows.extend((task.id, f) for f in _series_fire_times(task, tier, now, lookahead, cancelled))
     for task_id, fire_at in rows:
         db.execute(
             sqlite_insert(Reminder)
@@ -226,12 +242,27 @@ def claim_due(db: Session, now: datetime, grace: float = REMINDER_GRACE_SECONDS)
         task = db.get(Task, r.task_id)
         if task is None or task.is_deleted or task.done_at is not None or task.start_time is None:
             continue  # 幽灵提醒（任务已删/已完成/取消排期）
-        eff = _effective_lead_min(task, lead)
-        effective_lead = 0 if eff is None else eff  # "不提醒"档队列按准时入列
-        if not is_manual and task.recurrence_rule is None and r.fire_at != task.start_time - timedelta(
-            minutes=effective_lead
-        ):
-            continue  # 单次任务已改期或档位漂移（系列重锚属边缘场景，不校验放行）
+        tiers = _task_lead_tiers(task, lead)
+        if is_manual:
+            effective_lead = 0
+            report_lead: int | None = 0
+        elif task.recurrence_rule is None:
+            matched_tier = next(
+                (t for t in tiers if r.fire_at == task.start_time - timedelta(minutes=t)),
+                None,
+            )
+            if matched_tier is None:
+                continue  # 单次任务已改期或档位失效
+            effective_lead = matched_tier
+            report_lead = None if lead is None else matched_tier
+        else:
+            # 重复系列按实例钟点反推命中档位（系列重锚属边缘场景，未命中回退全局档放行）
+            matched_tier = next(
+                (t for t in tiers if (r.fire_at + timedelta(minutes=t)).time() == task.start_time.time()),
+                None,
+            )
+            effective_lead = matched_tier if matched_tier is not None else (0 if lead is None else lead)
+            report_lead = None if lead is None else effective_lead
         project_name = None
         if task.project_id is not None:
             project_name = db.scalar(
@@ -248,7 +279,7 @@ def claim_due(db: Session, now: datetime, grace: float = REMINDER_GRACE_SECONDS)
             "title": task.title,
             "start_at": start_at.isoformat(),
             "end_at": task.end_time.isoformat() if task.end_time else None,
-            "lead_min": 0 if is_manual else eff,  # manual 无提前量语义，按"准时"呈现
+            "lead_min": report_lead,  # manual 为 0，仅声音档为 None，其余为命中的实际档位
             "recurrence": bool(task.recurrence_rule),  # 前端据此隐藏"完成"按钮（系列 V1 不支持）
             "project_name": project_name,
             "manual": is_manual,
@@ -293,6 +324,7 @@ def snooze_reminder(db: Session, task_id: str, minutes: int,
     db.add(Reminder(task_id=task_id, fire_at=fire_at, kind="manual",
                     ref_start=ref_start or task.start_time))
     db.commit()
+    wake_reminder_loop()
     logger.info("稍后提醒：任务 id=%s %d 分钟后（fire_at=%s）", task_id, minutes, fire_at)
     return fire_at
 
@@ -324,6 +356,21 @@ def broadcast(event: dict) -> None:
 
 # 已挂 call_later 的 reminder id（防重叠窗口重复挂钟；触发/异常即移除）
 _pending: set[str] = set()
+# 立即唤醒信号（设置变更 / 任务排期变更 / 稍后提醒后立即重扫，消除 20s tick 空窗）
+_wake_event: asyncio.Event | None = None
+_wake_loop: asyncio.AbstractEventLoop | None = None
+
+
+def wake_reminder_loop() -> None:
+    """跨线程安全唤醒休眠中的 reminder_loop（无运行中循环时静默 no-op）。"""
+    ev = _wake_event
+    loop = _wake_loop
+    if ev is None or loop is None or loop.is_closed():
+        return
+    try:
+        loop.call_soon_threadsafe(ev.set)
+    except RuntimeError:
+        pass
 
 
 def _spawn_fire(reminder_id: str) -> None:
@@ -351,32 +398,44 @@ async def _fire() -> None:
 async def reminder_loop() -> None:
     """调度主循环：每 tick 扫描入列 + 补账已过点 + 窗口内精确挂钟。异常不退出
     （下一轮自愈）。"""
+    global _wake_event, _wake_loop
     loop = asyncio.get_running_loop()
-    while True:
-        try:
-            now = datetime.now()
-            with SessionLocal() as db:
-                scan_due(db, now)
-                events = claim_due(db, now)
-                upcoming = db.execute(
-                    select(Reminder.id, Reminder.fire_at).where(
-                        Reminder.fire_at > now,
-                        Reminder.fire_at <= now + timedelta(seconds=REMINDER_LOOKAHEAD_SECONDS),
+    _wake_event = asyncio.Event()
+    _wake_loop = loop
+    try:
+        while True:
+            try:
+                now = datetime.now()
+                with SessionLocal() as db:
+                    scan_due(db, now)
+                    events = claim_due(db, now)
+                    upcoming = db.execute(
+                        select(Reminder.id, Reminder.fire_at).where(
+                            Reminder.fire_at > now,
+                            Reminder.fire_at <= now + timedelta(seconds=REMINDER_LOOKAHEAD_SECONDS),
+                        )
+                    ).all()
+                for ev in events:
+                    broadcast(ev)
+                    logger.info(
+                        "日程提醒已触发：「%s」开始于 %s（%s）",
+                        ev["title"], ev["start_at"],
+                        f"提前 {ev['lead_min']} 分钟" if ev["lead_min"] is not None else "仅提示音",
                     )
-                ).all()
-            for ev in events:
-                broadcast(ev)
-                logger.info(
-                    "日程提醒已触发：「%s」开始于 %s（%s）",
-                    ev["title"], ev["start_at"],
-                    f"提前 {ev['lead_min']} 分钟" if ev["lead_min"] is not None else "仅提示音",
-                )
-            for rid, fire_at in upcoming:
-                if rid in _pending:
-                    continue
-                _pending.add(rid)
-                delay = (fire_at - datetime.now()).total_seconds()
-                loop.call_later(delay, _spawn_fire, rid)
-        except Exception:
-            logger.exception("提醒扫描循环异常")
-        await asyncio.sleep(REMINDER_TICK_SECONDS)
+                for rid, fire_at in upcoming:
+                    if rid in _pending:
+                        continue
+                    _pending.add(rid)
+                    # +50ms 缓冲：规避单调时钟与系统墙钟微差导致 _fire 早醒几毫秒未命中 <= now
+                    delay = max(0.0, (fire_at - datetime.now()).total_seconds()) + 0.05
+                    loop.call_later(delay, _spawn_fire, rid)
+            except Exception:
+                logger.exception("提醒扫描循环异常")
+            try:
+                await asyncio.wait_for(_wake_event.wait(), timeout=REMINDER_TICK_SECONDS)
+            except asyncio.TimeoutError:
+                pass
+            _wake_event.clear()
+    finally:
+        _wake_event = None
+        _wake_loop = None

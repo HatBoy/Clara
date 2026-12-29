@@ -440,7 +440,10 @@ export async function forwardReminderEvent(payload: ReminderEvent): Promise<bool
   const win = await WebviewWindow.getByLabel("reminder");
   if (!win) return false; // reminder 窗口不存在（被销毁）→ 回落页内呈现
   try {
-    await Promise.all([emitTo("reminder", "reminder-event", payload), win.show()]);
+    await emitTo("reminder", "reminder-event", payload);
+    // 重申置顶（best-effort）：防全屏/切窗后 z-order 被压掉，不因置顶失败阻断显示
+    await win.setAlwaysOnTop(true).catch(() => {});
+    await win.show();
     return true;
   } catch (e) {
     console.error("转发提醒事件到悬浮窗失败", e);

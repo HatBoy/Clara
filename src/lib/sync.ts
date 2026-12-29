@@ -22,16 +22,24 @@ export type SyncPayload =
 const SYNC_EVENT = "peer-sync";
 
 /** 把写操作结果广播给对端窗口（fire-and-forget，失败仅日志；非 Tauri no-op）。
- * reminder 来源只会发给 main（提醒窗无数据副本，无需双向） */
+ * reminder 来源只会发给 main（提醒窗无数据副本，无需双向）；main 发 settings 时
+ * 同步给 widget 与 reminder，确保主题与悬浮框位置（居中/右下角）实时生效。 */
 export function notifyPeer(
   from: "main" | "widget" | "reminder",
   payload: SyncPayload,
 ): void {
   if (!isTauri()) return;
-  const to = from === "main" ? "widget" : "main";
-  emitTo(to, SYNC_EVENT, payload).catch((e) =>
-    console.error("双窗口同步事件发送失败", e),
-  );
+  const targets =
+    from === "main"
+      ? payload.kind === "settings"
+        ? (["widget", "reminder"] as const)
+        : (["widget"] as const)
+      : (["main"] as const);
+  for (const to of targets) {
+    emitTo(to, SYNC_EVENT, payload).catch((e) =>
+      console.error("双窗口同步事件发送失败", e),
+    );
+  }
 }
 
 /** 订阅对端同步事件（返回取消订阅函数；非 Tauri 返回空函数，effect 清理安全） */

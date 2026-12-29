@@ -771,7 +771,9 @@ fn show_actionable_reminder(
     {
         use tauri_winrt_notification::{Duration, Toast};
 
-        let app_id = app.config().identifier.clone();
+        // 开发形态（tauri dev）未通过安装包注册 Start Menu AUMID，WinRT 对未注册
+        // identifier 的 Toast::show() 会返回 Ok(()) 并静默丢弃通知，导致回退逻辑
+        // 永不执行；与 tauri-plugin-notification 同口径，dev 直接用 POWERSHELL_APP_ID。
         let show = |app_id: &str| -> Result<(), String> {
             let handle = app.clone();
             let task_id = payload.task_id.clone();
@@ -789,7 +791,11 @@ fn show_actionable_reminder(
             toast
                 .on_activated(move |action| {
                     let action = action.unwrap_or_else(|| "open".to_string());
-                    let _ = handle.emit(
+                    if action == "open" {
+                        show_main(&handle);
+                    }
+                    let _ = handle.emit_to(
+                        "main",
                         "reminder-toast-action",
                         serde_json::json!({
                             "task_id": task_id,
@@ -802,11 +808,16 @@ fn show_actionable_reminder(
                 .show()
                 .map_err(|e| e.to_string())
         };
-        match show(&app_id) {
-            Ok(()) => Ok(true),
-            Err(first) => show(Toast::POWERSHELL_APP_ID)
-                .map(|()| true)
-                .map_err(|second| format!("toast 显示失败：{first}；回退也失败：{second}")),
+        if cfg!(debug_assertions) {
+            show(Toast::POWERSHELL_APP_ID).map(|()| true)
+        } else {
+            let app_id = app.config().identifier.clone();
+            match show(&app_id) {
+                Ok(()) => Ok(true),
+                Err(first) => show(Toast::POWERSHELL_APP_ID)
+                    .map(|()| true)
+                    .map_err(|second| format!("toast 显示失败：{first}；回退也失败：{second}")),
+            }
         }
     }
     #[cfg(not(windows))]
@@ -887,6 +898,13 @@ pub fn run() {
                         api.prevent_close();
                         let _ = window.hide();
                         write_widget_visible(window.app_handle(), false);
+                        return;
+                    }
+                    // reminder 同为常驻辅助窗：无论关闭行为是 hide 还是 quit，Alt+F4
+                    // 一律只隐藏不销毁，避免本会话后续悬浮框提醒全部退化
+                    if window.label() == "reminder" {
+                        api.prevent_close();
+                        let _ = window.hide();
                         return;
                     }
                     if window.label() == "main" {

@@ -219,12 +219,14 @@ def update_settings(db: Session, patch: SettingsUpdate) -> AppSettings:
     lead_changed = "reminder_lead_min" in data and data["reminder_lead_min"] != old_lead
     sound_changed = "sound" in data and data["sound"] != old_sound
     if lead_changed or sound_changed:
-        from services.reminders import clear_pending
+        from services.reminders import clear_pending, wake_reminder_loop
 
         removed = clear_pending(db)
         if removed:
             logger.info("提醒口径变更（提前量/提示音），清除待发提醒 %d 项", removed)
     db.commit()
     db.refresh(row)
+    if lead_changed or sound_changed:
+        wake_reminder_loop()
     logger.info("更新设置：本次字段 %s", sorted(data))
     return row

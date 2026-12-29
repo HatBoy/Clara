@@ -11,9 +11,22 @@ vi.mock("@tauri-apps/api/core", () => ({
   invoke: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  emitTo: vi.fn(() => Promise.resolve()),
+  listen: vi.fn(() => Promise.resolve(() => {})),
+}));
+
+vi.mock("@tauri-apps/api/webviewWindow", () => ({
+  WebviewWindow: {
+    getByLabel: vi.fn(),
+  },
+}));
+
 import { invoke } from "@tauri-apps/api/core";
+import { emitTo } from "@tauri-apps/api/event";
+import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { fetchServerPortConflict, syncAutostart } from "./tauri";
+import { fetchServerPortConflict, forwardReminderEvent, syncAutostart } from "./tauri";
 
 describe("syncAutostart", () => {
   beforeEach(() => {
@@ -114,5 +127,54 @@ describe("fetchServerPortConflict", () => {
 
     vi.stubGlobal("window", {});
     await expect(fetchServerPortConflict()).resolves.toBeNull();
+  });
+});
+
+describe("forwardReminderEvent", () => {
+  const sampleEvent = {
+    task_id: "t1",
+    title: "测试提醒",
+    start_at: "2026-12-29T17:30:00",
+    end_at: "2026-12-29T18:00:00",
+    lead_min: 5,
+    recurrence: false,
+    project_name: null,
+  };
+
+  beforeEach(() => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.mocked(emitTo).mockReset().mockResolvedValue(undefined);
+    vi.mocked(WebviewWindow.getByLabel).mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("emits reminder-event before showing the always-on-top reminder window", async () => {
+    const order: string[] = [];
+    vi.mocked(emitTo).mockImplementation(async () => {
+      order.push("emitTo");
+    });
+    const fakeWin = {
+      setAlwaysOnTop: vi.fn(async () => {
+        order.push("alwaysOnTop");
+      }),
+      show: vi.fn(async () => {
+        order.push("show");
+      }),
+    };
+    vi.mocked(WebviewWindow.getByLabel).mockResolvedValue(fakeWin as never);
+
+    await expect(forwardReminderEvent(sampleEvent)).resolves.toBe(true);
+    expect(order).toEqual(["emitTo", "alwaysOnTop", "show"]);
+    expect(fakeWin.setAlwaysOnTop).toHaveBeenCalledWith(true);
+  });
+
+  it("returns false when reminder window does not exist", async () => {
+    vi.mocked(WebviewWindow.getByLabel).mockResolvedValue(null);
+    await expect(forwardReminderEvent(sampleEvent)).resolves.toBe(false);
   });
 });

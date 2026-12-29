@@ -478,8 +478,7 @@ def test_claim_payload_reports_effective_lead_and_end():
 
 
 def test_claim_tier_drift_drops_stale_row():
-    # 入列时按 15 档（普通事项）；用户随后把标题改成会议名（档变 60）→ 旧行
-    # fire ≠ start−60 被弃，新时刻由后续扫描按新档重入列
+    # 入列时按 15 档；用户随后改期到 2 小时后 → 旧行既不命中 60 也不命中 15，被弃
     now = datetime.now()
     fire = now - timedelta(seconds=1)
     tid = _add_task(title="普通事项", start_time=fire + timedelta(minutes=LEAD))
@@ -487,11 +486,85 @@ def test_claim_tier_drift_drops_stale_row():
         db.add(Reminder(task_id=tid, fire_at=fire))
         db.commit()
     with TestingSessionLocal() as db:
-        db.get(Task, tid).title = "评审会"
+        t = db.get(Task, tid)
+        t.title = "评审会"
+        t.start_time = fire + timedelta(hours=2)
         db.commit()
     with TestingSessionLocal() as db:
         assert claim_due(db, now) == []
     assert _queue_rows() == []
+
+
+def test_important_meeting_also_fires_at_user_configured_lead():
+    """核心回归：高优/长时/会议任务（抬升 60 档）仍须在用户设置的 reminder_lead_min
+    准点触发，不能只留 60 分钟档而吞掉用户指定时间。"""
+    _set_lead(5)
+    now = datetime.now()
+    # 距离开始仅 5 分 20 秒（早已错过 60 分钟档）的高优长任务
+    start = now + timedelta(minutes=5, seconds=20)
+    tid = _add_task(
+        title="JD·梳理岗位职责与要求",
+        start_time=start,
+        end_time=start + timedelta(minutes=105),
+        duration_mins=105,
+        priority=1,
+    )
+    with TestingSessionLocal() as db:
+        assert scan_due(db, now) == 1
+    rows = _queue_rows()
+    assert len(rows) == 1
+    assert rows[0].task_id == tid
+    assert rows[0].fire_at == start - timedelta(minutes=5)
+
+    with TestingSessionLocal() as db:
+        events = claim_due(db, start - timedelta(minutes=5) + timedelta(seconds=1))
+    assert len(events) == 1
+    assert events[0]["task_id"] == tid
+    assert events[0]["lead_min"] == 5
+    assert datetime.fromisoformat(events[0]["start_at"]) == start
+
+
+def test_series_important_meeting_fires_at_user_lead_and_reports_correct_lead():
+    """重复系列重要会议在用户设定档（如 5 分钟）也会入列并准确上报 lead_min=5。"""
+    _set_lead(5)
+    now = datetime.now()
+    start = now + timedelta(minutes=5, seconds=20)
+    code = next(c for c, i in _BYDAY_TO_ISO.items() if i == start.isoweekday())
+    tid = _add_task(
+        title="评审会",
+        start_time=start,
+        priority=1,
+        recurrence_rule=f"FREQ=WEEKLY;BYDAY={code}",
+    )
+    with TestingSessionLocal() as db:
+        assert scan_due(db, now) == 1
+    rows = [r for r in _queue_rows() if r.task_id == tid]
+    assert len(rows) == 1
+    assert rows[0].fire_at == start - timedelta(minutes=5)
+    with TestingSessionLocal() as db:
+        events = claim_due(db, start - timedelta(minutes=5) + timedelta(seconds=1))
+    assert len(events) == 1
+    assert events[0]["lead_min"] == 5
+    assert datetime.fromisoformat(events[0]["start_at"]) == start
+
+
+def test_wake_reminder_loop_triggers_immediate_rescan():
+    """wake_reminder_loop 应能立即唤醒休眠中的事件等待，不必苦等 20s tick。"""
+    import asyncio
+    from services import reminders as rem
+
+    async def _run():
+        ev = asyncio.Event()
+        rem._wake_event = ev
+        rem._wake_loop = asyncio.get_running_loop()
+        try:
+            rem.wake_reminder_loop()
+            await asyncio.wait_for(ev.wait(), timeout=1.0)
+        finally:
+            rem._wake_event = None
+            rem._wake_loop = None
+
+    asyncio.run(_run())
 
 
 # —— 稍后提醒（2026-11-17 批 1）：只推迟提醒，不移动日程 ————————————————
