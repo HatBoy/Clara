@@ -45,6 +45,7 @@ import {
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useScheduleJump } from "../lib/useScheduleJump";
+import { useNowFollow } from "../lib/useNowFollow";
 import { dayLoad, loadText, loadTitle } from "../lib/scheduleLoad";
 import type { GhostBlock } from "../lib/ai";
 import { lunchWindow } from "../lib/scheduleStrategy";
@@ -425,6 +426,9 @@ function ScheduleCanvas({
 }) {
   // 当前查看的日期（初始为启动当天；日程内容仍是 mock，切换日期不换内容）
   const [viewedDate, setViewedDate] = useState(() => new Date());
+  // 「回到现在」信号：「今天」按钮 / go-today 快捷键递增，让「现在」线跟随重新对齐（已在今天再点也生效；
+  // 不能拿 viewedDate 对象身份当信号——快捷录入 @今天HH:MM 也会 setViewedDate，会在定位链平滑滚动途中把视图拽回现在）
+  const [followNonce, setFollowNonce] = useState(0);
   // 视图模式（初始 day；启动后设置到达时经下方 effect 对齐到"启动默认视图"）
   const [viewMode, setViewMode] = useState<"day" | "week" | "month" | "agenda">(
     "day",
@@ -1367,7 +1371,10 @@ function ScheduleCanvas({
       onShortcutCmd("view-week", () => setViewMode("week")),
       onShortcutCmd("view-month", () => setViewMode("month")),
       // 议程无专属快捷键（16 动作表不动）：视图内点击切换即可
-      onShortcutCmd("go-today", () => setViewedDate(new Date())),
+      onShortcutCmd("go-today", () => {
+        setViewedDate(new Date());
+        setFollowNonce((n) => n + 1);
+      }),
       onShortcutCmd("prev-period", () =>
         viewMode === "week"
           ? shiftDay(-7)
@@ -2105,18 +2112,14 @@ function ScheduleCanvas({
     </div>
   );
 
-  // 打开页面滚到"现在"红线居中，直接看到接下来的日程（仅挂载执行一次；日期切换不重定位）
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (el) {
-      // 红线坐标自算（分钟精度只在挂载这一刻需要，不依赖渲染期派生）
-      const now = new Date();
-      const nowTop =
-        (now.getHours() + now.getMinutes() / 60 - START) * HOUR_HEIGHT;
-      el.scrollTop = nowTop - el.clientHeight / 2;
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 挂载一次滚到红线（上行注释）；此后不随任何变化重定位
-  }, []);
+  // 「现在」线跟随：日视图看今天时红线恒在视口 35% 高度处并随分钟对齐（主窗 / 小部件同一 hook）；
+  // 用户手动滚离即暂停，点「今天」/ go-today 快捷键（followNonce）或切回今天的日视图重新跟随
+  useNowFollow(
+    scrollRef,
+    START,
+    viewMode === "day" && isToday,
+    followNonce,
+  );
 
   // 切视图/翻页即关浮层（视图语境已变，浮层失去视觉锚点）——force 强制关，未决编辑一并
   // 丢弃（浮层无法在已变的语境里保持打开）；拖拽三问气泡与预览态同语义收起（预览的
@@ -2200,7 +2203,10 @@ function ScheduleCanvas({
                 <button
                   type="button"
                   className="schedule-today"
-                  onClick={() => setViewedDate(new Date())}
+                  onClick={() => {
+                    setViewedDate(new Date());
+                    setFollowNonce((n) => n + 1); // 回到今天同时回到「现在」（已在今天再点 = 回到现在）
+                  }}
                 >
                   今天
                 </button>

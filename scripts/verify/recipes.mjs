@@ -2109,6 +2109,120 @@ async function widgetTodayQuickAdd(ctx) {
   return { steps, sideEffects: { taskIds: [row1, row2, row3, row4, row5].map((r) => r?.id), landing: { today: geo1.scrollTop, inboxPath: geo4.scrollTop, expected: geo1.expected } } };
 }
 
+// —— 「现在」线跟随（now-follow）——
+// 两窗「今日」视图：红线恒落在滚动容器视口 35% 高度处（与定位链同一落点公式），每分钟 tick 对齐；用户滚轮滚离
+// 即暂停（下一分钟不拽回）；主窗点「今天」/ 小部件切回收件箱再切回 → 重新对齐并恢复跟随。须等分钟边界（≤70s × 2）。
+
+/** 「现在」线相对 35% 落点的像素偏差 + 当前 scrollTop + HH:MM 标签（主窗 / 小部件同句柄，容器选择器不同）。 */
+function nowLineState(scope, sel) {
+  return scope.evaluate((s) => {
+    const el = document.querySelector(s);
+    const line = el?.querySelector(".timeline-now-line");
+    if (!el || !line) return null;
+    // 落点公式以时间轴原点为基准：.timeline 的 top 随滚动变，加回 scrollTop 才是容器内的时间轴原点（= 容器顶 + padding-top 7px，公式不含、与定位链同一偏差）
+    const origin = el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop;
+    return {
+      offset: Math.round((line.getBoundingClientRect().top - origin - el.clientHeight * 0.35) * 10) / 10,
+      scrollTop: el.scrollTop,
+      label: el.querySelector(".timeline-now-label")?.textContent.trim() ?? null,
+    };
+  }, sel);
+}
+
+/** 等红线贴回落点：落点公式 max(0, (now − START) × 80 − 0.35 × 视口) 钳到 0 时（上午早段红线距轴顶不足 35% 视口）
+    视图在时间轴顶即为对齐；否则 |偏差| ≤ 2px（follow 容差 8px 之内）。 */
+function nowLineAnchored(scope, sel) {
+  return scope.waitForFunction(
+    (s) => {
+      const el = document.querySelector(s);
+      const line = el?.querySelector(".timeline-now-line");
+      if (!el || !line) return false;
+      if (el.scrollTop <= 0) return true;
+      return Math.abs(line.getBoundingClientRect().top - (el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop) - el.clientHeight * 0.35) <= 2;
+    },
+    sel,
+    { timeout: 10_000 },
+  );
+}
+
+/** 等红线离开落点 8px 以外且不在轴顶（用户已滚离）。 */
+function nowLineDetached(scope, sel) {
+  return scope.waitForFunction(
+    (s) => {
+      const el = document.querySelector(s);
+      const line = el?.querySelector(".timeline-now-line");
+      if (!el || !line || el.scrollTop <= 0) return false;
+      return Math.abs(line.getBoundingClientRect().top - (el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop) - el.clientHeight * 0.35) > 8;
+    },
+    sel,
+    { timeout: 5_000 },
+  );
+}
+
+/** 等下一个分钟 tick（HH:MM 标签变化）。 */
+function nextMinute(scope, prevLabel) {
+  return scope.waitForFunction((prev) => {
+    const l = document.querySelector(".timeline-now-label")?.textContent.trim();
+    return !!l && l !== prev;
+  }, prevLabel, { timeout: 75_000 });
+}
+
+/** 真实滚轮：把指针放到容器中央向下滚 delta 像素。 */
+async function wheelAway(scope, sel, delta) {
+  const box = await scope.locator(sel).boundingBox();
+  await scope.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await scope.mouse.wheel(0, delta);
+}
+
+async function nowFollow(ctx) {
+  const { page, widget } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const MAIN = ".schedule-scroll";
+  const WIDGET = ".widget-scroll";
+  const widgetCtx = ctx.on(widget);
+
+  // 激活即对齐：主窗回到今天日视图、小部件切今日 tab
+  steps.push(await ctx.step("主窗点「今天」→ 红线落在 35% 落点（上午早段钳在轴顶）", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-anchored" }));
+  const mainA = await nowLineState(page, MAIN);
+  steps.push(await widgetCtx.step("小部件切「今日」tab → 红线落在视口 35% 高度处", () => widget.getByRole("tab", { name: /今日/ }).click(), () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-anchored" }));
+  const widgetA = await nowLineState(widget, WIDGET);
+  ctx.assert(mainA.label && widgetA.label, `两窗都应有 HH:MM 红线标签：主窗 ${mainA.label} 小部件 ${widgetA.label}`);
+
+  // 用户滚轮滚离 → 暂停：下一分钟 tick 不得拽回
+  await wheelAway(page, MAIN, 240);
+  await wheelAway(widget, WIDGET, 240);
+  await nowLineDetached(page, MAIN);
+  await nowLineDetached(widget, WIDGET);
+  const mainB = await nowLineState(page, MAIN);
+  const widgetB = await nowLineState(widget, WIDGET);
+  ctx.assert(mainB.scrollTop > mainA.scrollTop + 100 && widgetB.scrollTop > widgetA.scrollTop + 100, `滚轮应把两窗时间轴都滚离红线附近：主窗 ${mainA.scrollTop}→${mainB.scrollTop} 小部件 ${widgetA.scrollTop}→${widgetB.scrollTop}`);
+  steps.push({ label: "两窗滚轮滚离红线附近（用户手动滚动 → 跟随暂停）", ok: true, main: mainB, widget: widgetB });
+  steps.push(await ctx.step("主窗等下一分钟 tick → 时间轴不被拽回（红线随时间下移、scrollTop 不变）", () => {}, () => nextMinute(page, mainB.label), { evidence: "now-follow-main-paused" }));
+  steps.push(await widgetCtx.step("小部件等下一分钟 tick → 同样不被拽回", () => {}, () => nextMinute(widget, widgetB.label), { evidence: "now-follow-widget-paused" }));
+  const mainC = await nowLineState(page, MAIN);
+  const widgetC = await nowLineState(widget, WIDGET);
+  ctx.assert(mainC.scrollTop === mainB.scrollTop, `主窗暂停期间 scrollTop 应不变：${mainB.scrollTop} → ${mainC.scrollTop}`);
+  ctx.assert(widgetC.scrollTop === widgetB.scrollTop, `小部件暂停期间 scrollTop 应不变：${widgetB.scrollTop} → ${widgetC.scrollTop}`);
+  ctx.assert(mainC.label !== mainB.label && widgetC.label !== widgetB.label, `红线标签应已跨分钟：主窗 ${mainB.label}→${mainC.label} 小部件 ${widgetB.label}→${widgetC.label}`);
+
+  // 重新跟随：主窗点「今天」（已在今天再点也生效）；小部件切回收件箱再切回
+  steps.push(await ctx.step("主窗再点「今天」→ 红线回到 35%", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-recenter" }));
+  steps.push(await widgetCtx.step("小部件切「收件箱」再切回「今日」→ 红线回到 35%", async () => {
+    await widget.getByRole("tab", { name: /收件箱/ }).click();
+    await widget.getByRole("tab", { name: /今日/ }).click();
+  }, () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-recenter" }));
+  // 恢复跟随后跨一个分钟：两窗都仍贴在 35%
+  const mainD = await nowLineState(page, MAIN);
+  const widgetD = await nowLineState(widget, WIDGET);
+  steps.push(await ctx.step("主窗跟随态跨分钟 → 红线仍贴 35%", () => {}, () => nextMinute(page, mainD.label), { evidence: "now-follow-main-following" }));
+  steps.push(await widgetCtx.step("小部件跟随态跨分钟 → 红线仍贴 35%", () => {}, () => nextMinute(widget, widgetD.label), { evidence: "now-follow-widget-following" }));
+  await nowLineAnchored(page, MAIN);
+  await nowLineAnchored(widget, WIDGET);
+  steps.push({ label: "两窗跟随态各跨一个分钟 tick，红线仍贴落点（35% / 轴顶）", ok: true, main: await nowLineState(page, MAIN), widget: await nowLineState(widget, WIDGET) });
+  return { steps, sideEffects: {} };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -2134,4 +2248,5 @@ export const recipes = {
   "widget-detail-icebreak": widgetDetailIcebreak,
   "widget-today-parity": widgetTodayParity,
   "widget-today-quick-add": widgetTodayQuickAdd,
+  "now-follow": nowFollow,
 };

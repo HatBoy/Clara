@@ -63,6 +63,7 @@ import {
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useScheduleJump } from "../lib/useScheduleJump";
+import { useNowFollow } from "../lib/useNowFollow";
 import { dayLoad, LOAD_TEXT_SEP, loadTextSegments, loadTitle } from "../lib/scheduleLoad";
 import {
   assignLanes,
@@ -713,6 +714,9 @@ function WidgetWindow() {
   // 月 → 日待滚动同款）
   const { jumpTo, highlightedTaskId } = useScheduleJump(scrollRef, START);
   const pendingJumpRef = useRef<{ startHour: number; id: string } | null>(null);
+  // 「现在」线跟随（与主窗同一 hook）：今日 tab 激活即红线落在视口 35% 并随分钟对齐；手动滚离暂停，
+  // 切回今日 tab / 跨日（日期键变化）重新跟随
+  useNowFollow(scrollRef, START, tab === "today", dateKeyOfOffset(0));
 
   // 两处挂载点（收件箱页 / 今日页）共用的快捷录入提交后处理：建任务 → 定位链（只对今天的录入：今日页直接跳、
   // 收件箱页记待定位项；非今日日期无处可跳，只提示）→ 专注熔断（与主窗同一条 checkCreated、同宽）→ 裸输入 /
@@ -922,18 +926,16 @@ function WidgetWindow() {
     );
   };
 
-  // 时间轴初始滚动到当前时刻；收件箱页带今天日期录入切回时优先消费待定位项（滚到录入时刻 + 脉冲新卡，
-  // 从「现在」起平滑滚过去）
+  // 收件箱页带今天日期录入切回时消费待定位项（滚到录入时刻 + 脉冲新卡）：「现在」线跟随已在挂载时把视图
+  // 放到现在（layout 对齐），这里再从那里平滑滚到录入时刻
   useEffect(() => {
     if (tab !== "today") return;
-    const el = scrollRef.current;
-    if (el) el.scrollTop = nowTop - el.clientHeight / 2;
     const pending = pendingJumpRef.current;
     if (pending) {
       pendingJumpRef.current = null;
       jumpTo(pending.startHour, pending.id);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 tab 变化触发（设置晚到不重滚）；nowTop / jumpTo 取当次渲染值
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 tab 变化触发；jumpTo 取当次渲染值
   }, [tab]);
 
   // 切 tab：两页展开态先落盘再收——浮层 force 关（锚点随页失效）；待办卡走 closeExpanded 而非直接
