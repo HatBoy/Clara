@@ -76,7 +76,53 @@
 
 - **stats-chat 首 token 32.4s / 总 42.5s**（copilot-chat 首 token 2.9s / 总 3.5s）：思考模式模型在统计问答的长提示下思考期无可见输出，用户盯「思考中…」半分钟。模型侧数字不作阈值，仅记录；换 deepseek-flash 时技能参考值为 1.8s / 3.5–9s。
 - **首启访谈向导第一步**「午休 11:30 - 13:30」行两个输入框显示 `11.5` / `13.5`（小数小时），与左侧标签的时分格式不一致（`shots/boot.png`，onboarding 实例）。UX 细节，未列入缺陷。
+  - **改判为缺陷并修复（2026-12-29）**：同一设置在设置页用 `SetTimeRangeSelect`（HH:MM 下拉对），向导却用 `step=0.5` 的十进制小时数字输入并靠标签回显 HH:MM——用户要表达 11:30 得知道输 `11.5`。`src/components/OnboardingWizard.tsx` 午休行改为复用 `SetTimeRangeSelect`（`minSpan=30`，与设置页同参），标签改「午休时间」（回显失去存在意义；`fmtHour` 仍用于提交的记忆规则文案）；新增 `OnboardingWizard.test.tsx` 静态标记断言（触发器回显 11:30 / 13:30、不再有 `value="11.5"`），红 → 绿。真机复验 run `20261229-134247-127x`（`up --empty`）：`shots/onboarding-lunch-row.png` 与上方数字输入等高对齐；自定义旅程 `onboarding-lunch-commit.mjs` 选 12:00 / 14:00 → 走完向导 → 后端 `lunch_start_min=720` / `lunch_end_min=840`，弹层 fixed 浮于遮罩之上、早于 12:30 的档位置灰，控制台零错。同一步「每天开始工作 / 结束工作」仍是十进制数字输入（默认 8 / 22 为整数不显形，半点值会显 8.5），同一根因但未在报障范围，未动。
 - `nav-reports.png` 中「每日趋势」图空白为截图时序（点击后 85ms 即截），自定义旅程 `stats-chart-check` 实测进入 33ms 内 Canvas 已绘制（paintedRatio 0.049），非缺陷。
 - 后端 `backend.log` 两条 `WARNING 洞察生成失败，回落规则文案：未激活任何模型` 为无模型实例 A 的预期降级。
 - **`up` 启动期偶发 `favicon.ico` 404**（2026-12-21 22:17 run `20261221-141708-cais` 首见，同日此前四轮 `up` 均无）：`console.error: Failed to load resource: 404` 且 url=`http://localhost:1420/favicon.ico`——WebView2 对隐式默认图标路径的探测，`index.html` 已声明 `<link rel="icon" href="/clara.svg">`，`public/` 无 `favicon.ico`；与任何代码改动无关（时序性，监听器挂上后重载时恰被捕获）。影响仅 `up` 退出码 1（实例就绪、旅程不受影响）。处置待拍板：补 `public/favicon.ico`（消除请求）或加入 `BENIGN_CONSOLE_ERRORS` 精确子串豁免（掩盖请求）；按技能纪律未自行加豁免。
   - **已修（2026-12-21 22:36，用户要求；code-review 后修正措辞）**：来源页**不可归属**——当时 console 记录只有资源 URL（三个 webview 共享 origin），且同实例内事后去缓存导航复现不出（探测先于监听器挂载、或浏览器对 404 图标的会话内负缓存，均可解释；首轮探针还因脚本 `endsWith` 缺陷漏测了 `reminder.html`）。两假设并列：H1 主窗只声明 SVG favicon，WebView2 对 SVG 候选失败后回落探测隐式 `/favicon.ico`；H2 `widget/reminder.html` 无任何声明，探测默认路径。修法覆盖两者：`src-tauri/icons/icon.ico`（同源 C 时钟图形，6 尺寸）→ `public/favicon.ico`（dev 由 Vite 服务，打包随 `dist/` 进 Tauri 资源）；三个入口页首位声明 `<link rel="icon" href="/favicon.ico" />`，`index.html` 保留 SVG 行。验证：HTTP 层 `GET /favicon.ico` 404→**200 `image/x-icon`**；新实例 run `20261221-143620-ckdi` `up` 退出 0、启动窗口零 console.error；自定义旅程对三入口页去缓存导航——候选含 `/favicon.ico`、页内 fetch 200、`<img>` 解码 256×256、导航窗口 console 零错；`down` 绊线 0。未加任何豁免；打包形态未实跑（`public/` → `dist/` 链路为配置推断）。审查后补：`lib.mjs` console 记录增 `page` 来源页字段，此类问题下次可直接归属。
+
+## 2026-12-29 21:04–21:21 全 20 模块验证批（4 实例）
+
+运行目录：`20261229-130444-asho`（种子+模型 `zai/glm-5.3-flash`，27 条旅程：25 过 / 3 失败）、`20261229-131935-0j5d`（种子无模型：`copilot` + 零模型路径 `widget-detail-icebreak`，2 过）、`20261229-132012-a3np`（空库：`onboarding`，1 过）、`20261229-132035-0bde`（新鲜种子+模型：`chat-plan-draft`，1 过）。四次 `down` 均 ok（端口释放 / 验证目录删除 / 绊线 0 触碰 / `skippedForeign` 空）。四运行 console 零 error 零未捕获、host.log 零 error、backend.log 零 ERROR。按模块归集证据在 `.scratch/verification-evidence/<模块名>/`（上一轮模块目录已整体移入 `.scratch/backup/verify-evidence-prev-20261229-1320/`）。**本轮未发现产品缺陷**；三处失败均为旅程 / 编排 / 前置问题，记录如下供维护技能参考。
+
+### HARNESS-1 `widget-detail-icebreak` 在 `--with-model` 实例上断言失败：破冰子任务标题由 LLM 拆步生成，旅程只认零模型回退文案
+
+- **所属模块**：detail-popover（`widget-icebreak` 子特性，F6）；旅程 `scripts/verify/recipes.mjs` `widgetDetailIcebreak`；特性文件 `features/detail-popover.md` F6
+- **性质**：旅程前置缺口（非产品缺陷）——该旅程归在「无需模型」组，但前置未声明「须不带 `--with-model`」，与 `copilot` 无模型旅程的显式前置不对等
+- **复现步骤**：
+  1. `node scripts/verify/verify-clara.mjs up --with-model`（激活模型 glm-5.3-flash）
+  2. `node scripts/verify/verify-clara.mjs drive widget-detail-icebreak`
+- **实际表现**：破冰块 +1 ✓、15 分钟块 ✓、通知与落位一致 ✓；`GET /api/tasks/<src>` 的 `subtasks` 为 4 条 LLM 拆步（「打开小部件相关代码/文档，只浏览现状15分钟」「列出破冰卡点：…」…），无一条含「15 分钟启动」→ 断言 `原任务应同步获得一条 15 分钟启动子任务` 失败。点击「排 15 分钟」到通知出现 **4996 ms**（零模型实例上 99 ms）——差额即 `agents_briefs.build_hardtask_brief` 的 LLM 调用。后端 `services/time_strategy.py:322` `steps_to_add = llm_steps if llm_steps else ['15 分钟启动：…']`：有模型走 LLM 拆步、无模型 / LLM 失败才回退固定文案，两条路径都是设计内行为。
+- **期望表现**：产品行为无需改动。旅程侧二选一：① 特性文件 / 旅程前置加「须不带 `--with-model`」（与 `copilot` 同款，在第一条断言处报前置不满足）；② 断言改为「原任务子任务数 ≥ 1 且（含『15 分钟启动』或处于模型激活态）」。按只测不改纪律本轮未动。
+- **证据路径**：`.scratch/verification-evidence/detail-popover/results/widget-detail-icebreak.shared-instance-with-model.FAILED.json`、`shots/failure-widget-detail-icebreak.png`、`shots/widget-detail-icebreak-done.png`；零模型路径通过：`results/widget-detail-icebreak.json`（来源 `20261229-131935-0j5d`，破冰块落位 21:30、子任务「15 分钟启动」）；后端日志 `backend.log` 1731–1747 行（`[llm] 调用 system[你是 Clara…` → `滞留任务破冰：src=5df8926b…steps=4`）；源码定位 `backend/services/time_strategy.py:270-330`、`backend/tests/test_batch4_innovations.py:39`（单测只覆盖零模型回退）。
+- **修复记录（2026-12-29，选期望 ②）**：`scripts/verify/recipes.mjs` `widgetDetailIcebreak` 改为「原任务子任务 ≥ 1」恒断言，`!state.model` 时额外断言含「15 分钟启动」；浮层 / 通知等待上限 10s → 60s 容纳 LLM 拆步；末步标签按模型态标注「LLM 拆步 / 15 分钟启动」。`features/detail-popover.md` F6 与 Gotchas 同步。真机复验 run `20261229-134107-hs3e`（新鲜 `--with-model`）：4/4 通过，点击步 6042 ms，末步「原任务挂 LLM 拆步子任务」，控制台零错。
+
+### HARNESS-2 `chat-plan-draft` 在串跑 26 条旅程后的共享实例上 180s 超时：前序旅程的 `FREQ=DAILY` 系列撑爆每日预算，规划器 0 槽
+
+- **所属模块**：chat-plan-draft（`plan-bulk` / `plan-draft`）；编排顺序（本轮把会排空收件箱的旅程刻意放在最后，反而踩中此坑）
+- **性质**：编排缺口（非产品缺陷）——规划器拒绝排入超预算日并解释，是正确行为；特性文件 Gotchas 已预判「没有弹窗也没有草案卡时旅程超时失败是产品行为信号」，本轮证实信号来源是测试数据密度而非模型 / 规划器异常
+- **复现步骤**：
+  1. `node scripts/verify/verify-clara.mjs up --with-model`
+  2. 依次跑 `detail-five-state` / `widget-detail-five-state` / `widget-detail-scroll-guard` / `widget-detail-scope-ask-pos` / `detail-recurring-done` / `blur-detail-recurring` / `blur-scope-ask`（各落 1–2 条 `FREQ=DAILY` 系列，共 9 条 × 60 min）
+  3. `node scripts/verify/verify-clara.mjs drive chat-plan-draft`
+- **实际表现**：后端 `[scheduler] intake：候选待排 20 / 已排任务 102（busy 区间 222）` → `[scheduler] profiler：批量排期短路 0 条草案（无槽 20）` → 轮 0.1s 完成（纯规则、未走 LLM 微调）→ 助手文字回复「20 条待办近一周都没有可用全档——告诉我放宽时段，或到日历手动安排。」，无弹窗 / 草案卡，旅程等 180s 超时。量化：种子日基础负荷 375 min + 9 条旅程系列展开 540 min = **915 min/日 ≫ 480 预算**（`_bulk_shortcut` 对 `duration_mins=None` 取 60 min；`is_valid_slot` 预算闸 `used > 0 and used + duration > day_budget` 恒拒）。逐日基础行查询看不到系列展开，须按 `recurrence_rule` 展开（本轮踩坑点）。
+- **期望表现**：产品无需改动。编排侧：AI 三条旅程应在**独立新鲜实例**上跑（12-21 批即如此，故通过；本轮实例 D 复跑通过：bulk 路径 7 条落排期、弹窗 2396 ms、确认 133 ms）；或旅程前置加「规划视野 [-1,+14) 内每日展开负荷 + 60 ≤ 预算」的护栏，在第一条断言处报前置不满足而非白等 180s。按只测不改纪律本轮未动。
+- **证据路径**：`.scratch/verification-evidence/chat-plan-draft/results/chat-plan-draft.shared-instance-dense.FAILED.json`、`shots/failure-chat-plan-draft.png`（右栏可见文字回复）；新鲜实例通过：`results/chat-plan-draft.json`、`shots/chat-plan-draft.png`、`shots/chat-plan-applied.png`（来源 `20261229-132035-0bde`）；后端日志 `20261229-130444-asho/backend.log` 1797–1811 行；源码定位 `backend/agents/scheduler/profiler.py::_bulk_shortcut`（`(c.get("duration") or 0) or 60`）、`backend/services/tasks.py::_gates_ok`（预算闸）。
+- **修复记录（2026-12-29，选「旅程前置护栏」）**：新增纯函数 `scripts/verify/budget-guard.mjs::dayHeadroom`（镜像 `_task_dur` / busy = start + 时长 / `day_busy_minutes` 按日拆分 / DAILY 展开与 `cancelled_dates` 挖空；非 DAILY 频率不计——少算只会让护栏不触发）+ 4 例单测 `budget-guard.test.ts`；`recipes.mjs` `chatPlanDraft` 在「≥3 条未排期」之后加护栏：取 `GET /api/tasks?start=今天&end=今天+8日` 与 `/api/settings`，算 8 日（`range(SLOT_MAX_DAYS + 1)`）每日余量，今天另受 `calendar_end_min − now` 钟点上界（种子今天恒空，纯预算口径会把深夜的今天当无限余量），`max(余量) < min(候选时长 or 60)` 即断言失败并逐日列出。`features/chat-plan-draft.md` Gotchas 同步。真机复验 run `20261229-134107-hs3e`：新鲜实例护栏不触发、旅程 3/3 通过（bulk 7 条）；跑 `detail-five-state` / `blur-detail-recurring` / `blur-scope-ask` 后再跑 → **2s** 内报「规划视野 8 日内每日预算余量都放不下最短候选（60 分钟）：12-29 钟点仅余 Nm、12-30 余 -315m、12-31 … -195m…」（原 180s 超时），余量与手算吻合。
+
+### PRECOND-1 `now-follow` 于 21:20 跑：护栏按设计即时拒绝（verified-unreachable）
+
+- **所属模块**：now-follow（F1–F5；F6 `midnight-flip` 本轮通过）
+- **复现步骤**：21:20 `node scripts/verify/verify-clara.mjs drive now-follow`
+- **实际表现**：`断言失败：主窗 30% 落点钳在轴顶 / 轴底（scrollTop 498，可滚 0–498）：视口 721px 下须在约 10:42–16:56 之间运行`——护栏未白等超时，直接报出当前视口下的合法时段（与特性文件「钳位时段立刻报出」一致）。
+- **期望表现**：在 10:42–16:56（视口 721px 口径；当天有全天条 / 过载条时视口比 761px 矮、窗口相应偏移）内复跑。
+- **证据路径**：`.scratch/verification-evidence/now-follow/results/now-follow.json`、`shots/failure-now-follow.png`；`midnight-flip` 5 步通过 `results/midnight-flip.json`、`shots/midnight-flip-after.png`（日期已切 12月30日）/ `midnight-flip-other-day.png`。
+
+### 观察项（非缺陷，供参考）
+
+- **收件箱导航 / 收起 4 个 55–75 ms 长任务**（`blur-todo-main` 60 / 75、`blur-todo-widget` 57、`todo-manual-sort` 55）：dev 构建 React 提交口径，特性文件参考值 50–60 ms，75 ms 略超但在 dev 口径噪声内；其余 150+ 步零长任务。发布形态以 `npm run perf:baseline` 为准。
+- **`settings-shortcuts.png` 证据缺口**：旅程切到「快捷键」分区后立即截图，停在分区顶部；底部「交互修饰键 / 时间轴 5 分钟精细吸附」只读块由 DOM 断言核验通过但不在画面内。建议旅程为该步补一张滚到底部的截图（本轮未改）。
+- **统计页「本期心跳」在模型激活态约 1–2 分钟内落定 AI 正文**（`nav-reports.png` 为「加载中…」，`stats-chat-reply.png` 已是「21:05 更新 排了很多、做了一件没做…」）——12-21 BUG-1 修复后无回归，后端日志零 `Retrying request`。
+- **AI 旅程时延参考**（模型侧不作阈值）：copilot-chat 首 token 2198 ms / 29 delta 帧 / 2880 ms；stats-chat 首 token 989 ms / 12590 ms；chat-plan-draft 弹窗 2396 ms。
+- **五态两窗 DOM 摘要对照**（F1/F2 判据）：剔除「纪要」门控后 topbar / titleTag / projectBtn / icebreak / alldayLabel / note / durationGroup / prio / repeatBar / hasWhen / 底栏钮集合 11 个语义字段五态全部一致，底栏分组尺寸一致（124×26 / 59×26，浮层 300×375）；差异仅测试数据 title/meta 与窗口绝对坐标 / 相对视口 maxHeight（特性文件已声明像素不可比）。
