@@ -1766,3 +1766,116 @@ def test_apply_plan_entries_unknown_task_id_raises():
                 "task_id": "no-such-task", "title": "改排期",
                 "start": _today_zero().isoformat(), "duration": 30,
             }])
+
+
+# —— 已完成未排期待办回看查询（unscheduled=true&done=true）——
+
+
+def test_list_completed_unscheduled_filters_and_subtasks(client: TestClient, seeded_db):
+    from models import Project, Subtask
+
+    with TestingSessionLocal() as db:
+        proj_id = db.scalar(select(Project.id).where(Project.name == "Alpha Launch"))
+        t0 = _today_zero()
+        done_inbox = Task(
+            title="已完成纯收件箱",
+            notes="备注内容",
+            done_at=t0 + timedelta(hours=10),
+            sort_order=901,
+        )
+        done_proj = Task(
+            title="已完成项目待办",
+            project_id=proj_id,
+            done_at=t0 + timedelta(hours=12),
+            sort_order=902,
+        )
+        done_scheduled = Task(
+            title="已完成已排期日程",
+            start_time=t0 + timedelta(hours=9),
+            end_time=t0 + timedelta(hours=10),
+            done_at=t0 + timedelta(hours=11),
+            sort_order=903,
+        )
+        done_deleted = Task(
+            title="已完成已软删",
+            done_at=t0 + timedelta(hours=13),
+            is_deleted=True,
+            sort_order=904,
+        )
+        db.add_all([done_inbox, done_proj, done_scheduled, done_deleted])
+        db.flush()
+        db.add(Subtask(task_id=done_inbox.id, title="子项一", done_at=t0 + timedelta(hours=9), sort_order=0))
+        db.add(Subtask(task_id=done_inbox.id, title="子项二", done_at=None, sort_order=1))
+        db.commit()
+        inbox_id = done_inbox.id
+
+    # 默认 unscheduled=true 不包含已完成待办（向后兼容）
+    active_titles = [t["title"] for t in client.get("/api/tasks", params={"unscheduled": "true"}).json()]
+    assert "已完成纯收件箱" not in active_titles
+    assert "已完成项目待办" not in active_titles
+
+    # done=true 全部归属：按 done_at 倒序，严格排除已排期与软删
+    all_done = client.get("/api/tasks", params={"unscheduled": "true", "done": "true"}).json()
+    assert [t["title"] for t in all_done] == ["已完成项目待办", "已完成纯收件箱"]
+    inbox_row = next(t for t in all_done if t["id"] == inbox_id)
+    assert inbox_row["done_at"] is not None
+    assert inbox_row["notes"] == "备注内容"
+    assert [(s["title"], s["done"]) for s in inbox_row["subtasks"]] == [("子项一", True), ("子项二", False)]
+
+    # no_project=true 仅无项目
+    no_proj = client.get(
+        "/api/tasks", params={"unscheduled": "true", "done": "true", "no_project": "true"}
+    ).json()
+    assert [t["title"] for t in no_proj] == ["已完成纯收件箱"]
+
+    # project_id 仅指定项目
+    by_proj = client.get(
+        "/api/tasks", params={"unscheduled": "true", "done": "true", "project_id": proj_id}
+    ).json()
+    assert [t["title"] for t in by_proj] == ["已完成项目待办"]
+
+
+def test_list_completed_unscheduled_pagination_and_roundtrip(client: TestClient):
+    t0 = _today_zero()
+    same_ts = t0 + timedelta(hours=8)
+    ids: list[str] = []
+    with TestingSessionLocal() as db:
+        for i in range(5):
+            # 前两条相同 done_at 验证稳定次序，后三条严格递增
+            ts = same_ts if i < 2 else t0 + timedelta(hours=9 + i)
+            row = Task(title=f"完成项-{i}", done_at=ts, sort_order=i)
+            db.add(row)
+            db.flush()
+            ids.append(row.id)
+        db.commit()
+
+    # 分页无重复无遗漏
+    page1 = client.get(
+        "/api/tasks", params={"unscheduled": "true", "done": "true", "limit": 3, "offset": 0}
+    ).json()
+    page2 = client.get(
+        "/api/tasks", params={"unscheduled": "true", "done": "true", "limit": 3, "offset": 3}
+    ).json()
+    assert len(page1) == 3
+    assert len(page2) == 2
+    combined_ids = [t["id"] for t in page1 + page2]
+    assert len(set(combined_ids)) == 5
+    # 最新三条在首屏按 done_at 倒序
+    assert [t["title"] for t in page1] == ["完成项-4", "完成项-3", "完成项-2"]
+
+    # 取消完成 → 从已完成列表消失，重新进入未完成待办列表
+    target_id = page1[0]["id"]
+    res = client.patch(f"/api/tasks/{target_id}", json={"done": False})
+    assert res.status_code == 200 and res.json()["done_at"] is None
+    done_ids = [t["id"] for t in client.get("/api/tasks", params={"unscheduled": "true", "done": "true"}).json()]
+    active_ids = [t["id"] for t in client.get("/api/tasks", params={"unscheduled": "true"}).json()]
+    assert target_id not in done_ids
+    assert target_id in active_ids
+
+    # 删除 → 从已完成列表消失
+    del_id = page1[1]["id"]
+    assert client.delete(f"/api/tasks/{del_id}").status_code == 204
+    done_ids_after_del = [
+        t["id"] for t in client.get("/api/tasks", params={"unscheduled": "true", "done": "true"}).json()
+    ]
+    assert del_id not in done_ids_after_del

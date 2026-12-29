@@ -513,4 +513,52 @@ describe("taskStore", () => {
       true,
     );
   });
+
+  it("updateTaskFields uncompletes an off-store completed todo, inserts it into store, and notifies peer", async () => {
+    const { port, peerEvents } = createMemoryPort();
+    port.updateTask = vi.fn(async (id) =>
+      makeApiTask({
+        id,
+        title: "已恢复的待办",
+        project_id: "p-1",
+        done_at: null,
+      }),
+    );
+    setTaskStorePort(port);
+    setProjects([{ id: "p-1", name: "研发", color: "#3b82f6" }]);
+    upsertTasks([makeTask("t-active", "现有待办")]);
+
+    await updateTaskFields("t-done-1", { done: false }, { source: "main" });
+
+    expect(port.updateTask).toHaveBeenCalledWith("t-done-1", { done: false });
+    const snap = getSnapshot();
+    expect(snap.tasks.map((t) => t.id)).toEqual(["t-active", "t-done-1"]);
+    const restored = snap.tasks.find((t) => t.id === "t-done-1");
+    expect(restored?.title).toBe("已恢复的待办");
+    expect(restored?.project).toBe("研发");
+    expect(restored?.done).toBeUndefined();
+    expect(peerEvents).toEqual([
+      {
+        from: "main",
+        payload: {
+          kind: "upsert",
+          tasks: [restored!],
+        },
+      },
+    ]);
+  });
+
+  it("deleteTaskById on an off-store completed todo preserves existing tasks and notifies peer", async () => {
+    const { port, peerEvents } = createMemoryPort();
+    setTaskStorePort(port);
+    upsertTasks([makeTask("t-active", "现有待办")]);
+
+    await deleteTaskById("t-done-off", { source: "main" });
+
+    expect(port.deleteTask).toHaveBeenCalledWith("t-done-off", undefined);
+    expect(getSnapshot().tasks.map((t) => t.id)).toEqual(["t-active"]);
+    expect(peerEvents).toEqual([
+      { from: "main", payload: { kind: "delete", taskIds: ["t-done-off"] } },
+    ]);
+  });
 });

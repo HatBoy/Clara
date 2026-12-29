@@ -549,7 +549,12 @@ export async function updateTaskFields(
   }
   try {
     const saved = await port.updateTask(taskId, patchBody);
-    opts.onSuccess?.(mapApiTask(saved), prevDurationMins, doneOnly);
+    const frontend = mapApiTask(saved);
+    if (!src && (!frontend.done || isScheduled(frontend))) {
+      upsertTasks([frontend]);
+      port.notifyPeer(opts.source, { kind: "upsert", tasks: [frontend] });
+    }
+    opts.onSuccess?.(frontend, prevDurationMins, doneOnly);
   } catch (e) {
     recoverFromWriteError(opts.source, "任务编辑写回后端失败", e, opts.onError);
   }

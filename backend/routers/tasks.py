@@ -37,6 +37,11 @@ def list_tasks(
     start: datetime | None = Query(default=None, description="范围起点（含），ISO 8601；与任务区间取交集，重复系列恒返回（对 unscheduled=true 无效）"),
     end: datetime | None = Query(default=None, description="范围终点（不含），ISO 8601（对 unscheduled=true 无效）"),
     unscheduled: bool = Query(default=False, description="只返回未排期待办；为 true 时忽略 start/end"),
+    done: bool = Query(default=False, description="仅 unscheduled=true 时生效：true 返回已完成未排期待办（按 done_at 倒序分页），false 维持未完成待办"),
+    project_id: str | None = Query(default=None, description="仅 unscheduled=true&done=true 时生效：按指定项目过滤"),
+    no_project: bool = Query(default=False, description="仅 unscheduled=true&done=true 时生效：仅返回无归属项目待办（project_id 非空时忽略）"),
+    limit: int | None = Query(default=None, ge=1, le=200, description="分页条数上限（unscheduled=true&done=true 默认 50）"),
+    offset: int = Query(default=0, ge=0, description="分页偏移量"),
     db: Session = Depends(get_db),
 ):
     return task_service.list_tasks(
@@ -44,6 +49,11 @@ def list_tasks(
         start=_to_naive_local(start) if start is not None else None,
         end=_to_naive_local(end) if end is not None else None,
         unscheduled=unscheduled,
+        done=done,
+        project_id=project_id,
+        no_project=no_project,
+        limit=limit,
+        offset=offset,
     )
 
 

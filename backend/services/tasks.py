@@ -184,11 +184,18 @@ def list_tasks(
     start: datetime | None = None,
     end: datetime | None = None,
     unscheduled: bool = False,
+    done: bool = False,
+    project_id: str | None = None,
+    no_project: bool = False,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[Task]:
     """查任务，三种口径（互斥）：
 
-    - unscheduled=True：只返回未排期待办（start_time 为空），忽略 start/end；已完成
-      （done_at 非空）不再出现——收件箱/排期候选/高难挑选的"待办"语义统一在此收口
+    - unscheduled=True：只返回未排期待办（start_time 为空），忽略 start/end；
+      done=False（默认）仅未完成待办，按 sort_order 排序；
+      done=True 按需回看已完成未排期待办，支持 project_id / no_project 归属过滤，
+      固定按 done_at 倒序 + id 倒序稳定分页（默认 limit=50）
     - 给了 start/end（至少一项）：窗口内单次任务 ∪ 全部重复系列；已完成任务**保留**
       （busy 避让源——已开完的会时段照样被占用，剔除会双订）
     - 无参数：全量（含未排期；调试口径，前端不使用）
@@ -198,6 +205,25 @@ def list_tasks(
     """
     base = select(Task).where(Task.is_deleted.is_(False))
     if unscheduled:
+        if done:
+            stmt = base.where(Task.start_time.is_(None), Task.done_at.is_not(None))
+            if project_id is not None:
+                stmt = stmt.where(Task.project_id == project_id)
+            elif no_project:
+                stmt = stmt.where(Task.project_id.is_(None))
+            page_limit = limit if limit is not None else 50
+            tasks = list(db.scalars(
+                stmt.order_by(Task.done_at.desc(), Task.id.desc())
+                .offset(offset)
+                .limit(page_limit)
+            ))
+            _attach_cancelled_dates(db, tasks)
+            _attach_subtasks(db, tasks)
+            logger.debug(
+                "查询任务：已完成未排期 %d 条（offset=%d, limit=%d）",
+                len(tasks), offset, page_limit,
+            )
+            return tasks
         tasks = list(db.scalars(
             base.where(Task.start_time.is_(None), Task.done_at.is_(None)).order_by(Task.sort_order)
         ))

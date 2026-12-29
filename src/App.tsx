@@ -181,10 +181,12 @@ function App() {
   // 搜索弹层开关（侧栏搜索框 / Ctrl+K 触发，2026-11-06 搜索批）
   const [searchOpen, setSearchOpen] = useState(false);
   // 搜索待办定位请求（SearchModal 上报 → 切页后 InboxPanel 消费）：seq 计数器
-  // 保证同一任务可重复触发（props 驱动零竞态——sync-now 回归教训的稳妥形态）
+  // 保证同一任务可重复触发（props 驱动零竞态——sync-now 回归教训的稳妥形态）；
+  // done=true 时 InboxPanel 自动切入「已完成」视图并兜底单条加载
   const [searchFocus, setSearchFocus] = useState<{
     id: string;
     seq: number;
+    done?: boolean;
   } | null>(null);
   // 应用设置（"通用偏好"9 项；初始 DEFAULT_SETTINGS 兜底，启动从后端拉取覆盖——数据归 Python，
   // 不引入 localStorage）。时间轴参数化消费在 ScheduleCanvas（dayStart/dayEnd/workHours/午休）
@@ -1346,8 +1348,8 @@ function App() {
     setActiveProject(name);
   }, []);
 
-  // 搜索待办定位（2026-11-06 搜索批）：未排期未完成待办 → 有归属切项目页、
-  // 否则收件箱页；递增 seq 供 InboxPanel effect 消费（展开+滚动+高亮）
+  // 搜索待办定位（2026-11-06 搜索批）：未排期待办（含已完成）→ 有归属切项目页、
+  // 否则收件箱页并展开右栏；递增 seq 供 InboxPanel effect 消费（展开+滚动+高亮）
   const handleLocateTodo = (row: SearchTaskRow) => {
     if (row.project_name) {
       setActiveView("project");
@@ -1356,7 +1358,12 @@ function App() {
       setActiveView("inbox");
       setActiveProject(null);
     }
-    setSearchFocus((f) => ({ id: row.id, seq: (f?.seq ?? 0) + 1 }));
+    setRightCollapsed(false);
+    setSearchFocus((f) => ({
+      id: row.id,
+      seq: (f?.seq ?? 0) + 1,
+      done: Boolean(row.done_at),
+    }));
   };
 
   // 搜索快速创建（120 分档，滴答同款行为）：直接建未排期待办 → 切收件箱定位

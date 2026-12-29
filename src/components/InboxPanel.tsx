@@ -1,4 +1,4 @@
-import { memo, useEffect, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import type { CSSProperties } from "react";
 import {
   ArrowUpDown,
@@ -29,7 +29,21 @@ import {
   type Task,
 } from "../data/tasks";
 import { TODO_MIME } from "../lib/dnd";
-import { errDetail, fetchEstimateHint, manualPickToRelative, scheduleToISO } from "../lib/api";
+import {
+  errDetail,
+  fetchEstimateHint,
+  fetchTask,
+  fetchTasks,
+  formatDoneAt,
+  manualPickToRelative,
+  scheduleToISO,
+  toFrontendTask,
+} from "../lib/api";
+import {
+  applyCompletedPage,
+  buildCompletedQueryParams,
+  mergeFocusedCompletedTodo,
+} from "../lib/completedTodos";
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
   applyEstimateHint,
@@ -94,6 +108,140 @@ const scheduledPickValue = (t: ScheduledTask) => {
   return `${iso}T${fmtTime(t.start)}`;
 };
 
+// 已完成未排期待办只读轻操作卡：支持取消完成、只读展开查看备注与清单、二次确认删除；
+// 禁拖、无原地编辑与排期类行动按钮。导出供组件回归测试直测。
+export function CompletedTodoCard({
+  todo,
+  mode,
+  project,
+  expanded,
+  focusFlash,
+  onToggleExpand,
+  onUncomplete,
+  onDelete,
+}: {
+  todo: Task;
+  mode: "inbox" | "project";
+  project?: Project;
+  expanded: boolean;
+  focusFlash: boolean;
+  onToggleExpand: (id: string) => void;
+  onUncomplete: (todo: Task) => void;
+  onDelete: (todo: Task) => void;
+}) {
+  const doneTimeText = formatDoneAt(todo.doneAt);
+  const checklist = todo.checklist ?? [];
+  const doneSubtasks = checklist.filter((c) => c.done).length;
+  const proj = mode === "inbox" ? project : undefined;
+  const hasMeta = Boolean(doneTimeText || checklist.length > 0 || proj);
+
+  return (
+    <div
+      id={`inbox-item-${todo.id}`}
+      role="option"
+      aria-selected={expanded}
+      className={`inbox-todo prio-${todo.priority} plain done completed-card${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${focusFlash ? " focus-flash" : ""}`}
+      data-task-id={todo.id}
+      draggable={false}
+      onClick={() => onToggleExpand(todo.id)}
+    >
+      <button
+        type="button"
+        className="inbox-todo-check on"
+        aria-label="取消完成"
+        title="取消完成"
+        onClick={(e) => {
+          e.stopPropagation();
+          onUncomplete(todo);
+        }}
+      >
+        <Check size={13} strokeWidth={2.5} />
+      </button>
+      <div className="inbox-todo-body">
+        <p className="inbox-todo-title">{todo.title}</p>
+        {hasMeta ? (
+          <div className="inbox-todo-meta">
+            {doneTimeText ? (
+              <>
+                <Clock size={13} strokeWidth={2} />
+                <span>{doneTimeText}</span>
+              </>
+            ) : null}
+            {checklist.length > 0 ? (
+              <span className="inbox-todo-checklist-badge">
+                子任务 {doneSubtasks}/{checklist.length}
+              </span>
+            ) : null}
+            {proj ? (
+              <span className="inbox-todo-project">
+                <i style={{ background: proj.color }} />
+                {proj.name}
+              </span>
+            ) : null}
+          </div>
+        ) : null}
+        {expanded ? (
+          <div
+            className="inbox-completed-detail"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {todo.note ? (
+              <p className="inbox-completed-note">{todo.note}</p>
+            ) : null}
+            {checklist.length > 0 ? (
+              <ul className="inbox-completed-checklist" aria-label="子任务清单">
+                {checklist.map((item, idx) => (
+                  <li
+                    key={item.id ?? `${item.title}-${idx}`}
+                    className={`inbox-completed-subtask${item.done ? " done" : ""}`}
+                  >
+                    <span
+                      className="inbox-completed-subtask-mark"
+                      aria-hidden="true"
+                    >
+                      {item.done ? <Check size={11} strokeWidth={2.5} /> : null}
+                    </span>
+                    <span>{item.title}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {!todo.note && checklist.length === 0 ? (
+              <p className="inbox-completed-empty-note">无备注或子任务</p>
+            ) : null}
+          </div>
+        ) : null}
+      </div>
+      <div
+        className="inbox-todo-actions"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <ConfirmPopover
+          message="确认删除？"
+          onConfirm={() => onDelete(todo)}
+          buttonClass="inbox-todo-icon del"
+          buttonTitle="删除"
+          icon={<Trash2 size={14} strokeWidth={2} />}
+        />
+        <button
+          type="button"
+          className="inbox-todo-icon"
+          aria-label={expanded ? "收起" : "查看详情"}
+          aria-expanded={expanded}
+          title={expanded ? "收起" : "查看详情"}
+          onClick={() => onToggleExpand(todo.id)}
+        >
+          <ChevronDown
+            size={14}
+            strokeWidth={2}
+            className={`inbox-todo-chevron${expanded ? " open" : ""}`}
+          />
+        </button>
+      </div>
+    </div>
+  );
+}
+
 // 收件箱/项目两页共用的任务清单面板：
 // inbox 模式 = 未排期任务（开关开时含已归属项目的），project 模式 = 该项目任务（开关开时含已排期的）
 function InboxPanel({
@@ -148,16 +296,30 @@ function InboxPanel({
   projectToggleOn?: boolean;
   onProjectToggleChange?: (on: boolean) => void;
   // 搜索定位请求（2026-11-06 搜索批，App 递增 seq 触发）：展开目标卡 + 滚入
-  // 视口 + 短暂高亮。props 驱动（seq 依赖）——挂载后必达且同 id 可重复触发
-  focusTask?: { id: string; seq: number } | null;
+  // 视口 + 短暂高亮；done=true 时自动切入已完成回看视图并兜底单条加载。props 驱动
+  focusTask?: { id: string; seq: number; done?: boolean } | null;
   // 空态动作（2026-11-17 批 1）：快速添加 / 去数据源 / 启动失败重试
   onQuickAdd?: () => void;
   onOpenData?: () => void;
   loadError?: string | null;
   onRetry?: () => void;
 }) {
-  // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务
+  // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务；右侧互斥「已完成」回看视图
   const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
+  const [showCompleted, setShowCompleted] = useState(false);
+  const [completedItems, setCompletedItems] = useState<Task[]>([]);
+  const [completedOffset, setCompletedOffset] = useState(0);
+  const [completedHasMore, setCompletedHasMore] = useState(false);
+  const [completedLoading, setCompletedLoading] = useState(false);
+  const [completedLoadingMore, setCompletedLoadingMore] = useState(false);
+  const [completedError, setCompletedError] = useState<string | null>(null);
+  const [completedExpandedId, setCompletedExpandedId] = useState<string | null>(null);
+  const [completedRetrySeq, setCompletedRetrySeq] = useState(0);
+  const completedReqSeqRef = useRef(0);
+  const pendingDoneFocusIdRef = useRef<string | null>(null);
+  const projectsRef = useRef(projects);
+  // eslint-disable-next-line react-hooks/refs -- latest-ref 模式：供异步分页请求回调映射最新项目名
+  projectsRef.current = projects;
   // 头部开关（默认关）：inbox=只看未归属项目的，project=只看未排期的；
   // project 模式受控化（2026-11-10 项目筛选联动）——App 传入 projectToggleOn 时
   // 开关值走 App 态（打开同步触发中栏日历过滤），本地 state 仅 inbox 模式使用
@@ -379,18 +541,189 @@ function InboxPanel({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- tasks 变化不重拉：展开时刻快照即可，下次展开自然刷新（同 title 口径）
   }, [expandedId]); // title 变更不重拉（编辑中提示跳变扰人）；下次展开自然刷新
+  const focusFlashTimerRef = useRef<number | null>(null);
+  const triggerFocusFlash = (id: string) => {
+    setFocusFlash(id);
+    if (focusFlashTimerRef.current !== null) {
+      window.clearTimeout(focusFlashTimerRef.current);
+    }
+    focusFlashTimerRef.current = window.setTimeout(() => {
+      setFocusFlash(null);
+      focusFlashTimerRef.current = null;
+    }, 1600);
+    window.requestAnimationFrame(() => {
+      document
+        .querySelector(`[data-task-id="${id}"]`)
+        ?.scrollIntoView({ block: "center" });
+    });
+  };
+
+  useEffect(
+    () => () => {
+      if (focusFlashTimerRef.current !== null) {
+        window.clearTimeout(focusFlashTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  // 已完成待办按需加载：仅在 showCompleted=true 时拉取首屏 50 条；
+  // inbox 模式响应「所有待办」开关，project 模式固定按当前项目查且不受「已排期」开关影响
+  const completedProjectId = mode === "project" ? project?.id : undefined;
+  const completedInboxToggle = mode === "inbox" ? toggleOn : false;
+  useEffect(() => {
+    if (!showCompleted) return;
+    const seq = ++completedReqSeqRef.current;
+    if (mode === "project" && !completedProjectId) {
+      setCompletedItems([]);
+      setCompletedOffset(0);
+      setCompletedHasMore(false);
+      setCompletedError(null);
+      setCompletedLoading(false);
+      return;
+    }
+    setCompletedLoading(true);
+    setCompletedError(null);
+    if (!pendingDoneFocusIdRef.current) {
+      setCompletedExpandedId(null);
+    }
+    const query = buildCompletedQueryParams(
+      { mode, toggleOn: completedInboxToggle, projectId: completedProjectId },
+      0,
+    );
+    fetchTasks(query)
+      .then(async (apiRows) => {
+        if (seq !== completedReqSeqRef.current) return;
+        const nameById = new Map(
+          projectsRef.current.flatMap((p) => (p.id ? [[p.id, p.name] as const] : [])),
+        );
+        const mapped = apiRows.map((t) => toFrontendTask(t, nameById));
+        const page = applyCompletedPage([], mapped, 0);
+        let finalItems = page.items;
+        const pendingFocusId = pendingDoneFocusIdRef.current;
+        if (pendingFocusId) {
+          pendingDoneFocusIdRef.current = null;
+          if (!finalItems.some((t) => t.id === pendingFocusId)) {
+            try {
+              const single = await fetchTask(pendingFocusId);
+              if (seq !== completedReqSeqRef.current) return;
+              if (single.done_at && !single.start_time) {
+                finalItems = mergeFocusedCompletedTodo(
+                  finalItems,
+                  toFrontendTask(single, nameById),
+                );
+              }
+            } catch {
+              /* 单条兜底失败不阻断已拉取列表 */
+            }
+          }
+          if (finalItems.some((t) => t.id === pendingFocusId)) {
+            setCompletedExpandedId(pendingFocusId);
+            triggerFocusFlash(pendingFocusId);
+          }
+        }
+        setCompletedItems(finalItems);
+        setCompletedOffset(page.nextOffset);
+        setCompletedHasMore(page.hasMore);
+        setCompletedLoading(false);
+      })
+      .catch((e) => {
+        if (seq !== completedReqSeqRef.current) return;
+        setCompletedError(errDetail(e, "已完成待办加载失败"));
+        setCompletedLoading(false);
+      });
+  }, [
+    showCompleted,
+    mode,
+    completedProjectId,
+    completedInboxToggle,
+    completedRetrySeq,
+  ]);
+
+  const loadMoreCompleted = () => {
+    if (completedLoading || completedLoadingMore || !completedHasMore) return;
+    if (mode === "project" && !completedProjectId) return;
+    const seq = completedReqSeqRef.current;
+    const offset = completedOffset;
+    setCompletedLoadingMore(true);
+    const query = buildCompletedQueryParams(
+      { mode, toggleOn: completedInboxToggle, projectId: completedProjectId },
+      offset,
+    );
+    fetchTasks(query)
+      .then((apiRows) => {
+        if (seq !== completedReqSeqRef.current) return;
+        const nameById = new Map(
+          projectsRef.current.flatMap((p) => (p.id ? [[p.id, p.name] as const] : [])),
+        );
+        const mapped = apiRows.map((t) => toFrontendTask(t, nameById));
+        setCompletedItems((prev) => {
+          const next = applyCompletedPage(prev, mapped, offset);
+          setCompletedOffset(next.nextOffset);
+          setCompletedHasMore(next.hasMore);
+          return next.items;
+        });
+      })
+      .catch((e) => {
+        if (seq !== completedReqSeqRef.current) return;
+        showNotice(errDetail(e, "加载更多失败，请重试"), true);
+      })
+      .finally(() => {
+        if (seq === completedReqSeqRef.current) setCompletedLoadingMore(false);
+      });
+  };
+
+  const uncompleteTodo = (todo: Task) => {
+    setCompletedItems((prev) => prev.filter((t) => t.id !== todo.id));
+    if (completedExpandedId === todo.id) setCompletedExpandedId(null);
+    onUpdateTask(todo.id, { done: false });
+    showNotice(`已恢复「${todo.title}」为待办`);
+  };
+
+  const deleteCompletedTodo = (todo: Task) => {
+    setCompletedItems((prev) => prev.filter((t) => t.id !== todo.id));
+    if (completedExpandedId === todo.id) setCompletedExpandedId(null);
+    onDeleteTask(todo.id);
+  };
+
   useEffect(() => {
     if (!focusTask) return;
+    if (focusTask.done) {
+      resetExpanded();
+      if (!showCompleted) {
+        pendingDoneFocusIdRef.current = focusTask.id;
+        setShowCompleted(true);
+        return;
+      }
+      if (completedItems.some((t) => t.id === focusTask.id)) {
+        setCompletedExpandedId(focusTask.id);
+        triggerFocusFlash(focusTask.id);
+        return;
+      }
+      // 已在已完成视图且目标早于当前已加载分页：按单条 ID 兜底并入
+      const seq = completedReqSeqRef.current;
+      void fetchTask(focusTask.id)
+        .then((single) => {
+          if (seq !== completedReqSeqRef.current) return;
+          if (!single.done_at || single.start_time) return;
+          const nameById = new Map(
+            projectsRef.current.flatMap((p) => (p.id ? [[p.id, p.name] as const] : [])),
+          );
+          const mapped = toFrontendTask(single, nameById);
+          setCompletedItems((prev) => mergeFocusedCompletedTodo(prev, mapped));
+          setCompletedExpandedId(mapped.id);
+          triggerFocusFlash(mapped.id);
+        })
+        .catch(() => {});
+      return;
+    }
+    pendingDoneFocusIdRef.current = null;
+    if (showCompleted) setShowCompleted(false);
     const target = tasks.find((t) => t.id === focusTask.id);
     if (target) {
       openCard(target);
     }
-    setFocusFlash(focusTask.id);
-    document
-      .querySelector(`[data-task-id="${focusTask.id}"]`)
-      ?.scrollIntoView({ block: "center" });
-    const t = window.setTimeout(() => setFocusFlash(null), 1600);
-    return () => window.clearTimeout(t);
+    triggerFocusFlash(focusTask.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusTask?.seq]);
 
@@ -471,10 +804,17 @@ function InboxPanel({
         <div className="inbox-header-actions">
           <button
             type="button"
-            className={`inbox-sort${byPriority ? " on" : ""}`}
-            title={byPriority ? "按优先级排序" : "按默认排序"}
+            className={`inbox-sort${!showCompleted && byPriority ? " on" : ""}`}
+            title={
+              showCompleted
+                ? "已完成列表固定按完成时间倒序"
+                : byPriority
+                  ? "按优先级排序"
+                  : "按默认排序"
+            }
             aria-label="切换优先级排序"
-            aria-pressed={byPriority}
+            aria-pressed={!showCompleted && byPriority}
+            disabled={showCompleted}
             onClick={() => setByPriority((v) => !v)}
           >
             <ArrowUpDown size={16} strokeWidth={2} />
@@ -520,14 +860,101 @@ function InboxPanel({
             <button
               key={id}
               type="button"
-              aria-pressed={quickFilter === id}
-              className={`inbox-filter-pill${quickFilter === id ? " active" : ""}`}
-              onClick={() => setQuickFilter(id)}
+              aria-pressed={!showCompleted && quickFilter === id}
+              className={`inbox-filter-pill${!showCompleted && quickFilter === id ? " active" : ""}`}
+              onClick={() => {
+                setShowCompleted(false);
+                setQuickFilter(id);
+              }}
             >
               {label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={showCompleted}
+            className={`inbox-filter-pill completed${showCompleted ? " active" : ""}`}
+            onClick={() => {
+              if (!showCompleted) {
+                resetExpanded();
+                setShowCompleted(true);
+              }
+            }}
+          >
+            <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+            <span>已完成</span>
+          </button>
         </div>
+        {showCompleted ? (
+          <div
+            className="inbox-list"
+            role="listbox"
+            aria-label={mode === "project" ? "项目已完成待办列表" : "收件箱已完成待办列表"}
+          >
+            {completedLoading ? (
+              <p className="inbox-empty">加载中…</p>
+            ) : completedError ? (
+              <EmptyState
+                compact
+                tone="error"
+                title="已完成待办加载失败"
+                description={completedError}
+                action={{
+                  label: "重试",
+                  onClick: () => setCompletedRetrySeq((n) => n + 1),
+                }}
+              />
+            ) : completedItems.length === 0 ? (
+              <EmptyState
+                compact
+                icon={<Check size={22} strokeWidth={1.6} />}
+                title="暂无已完成待办"
+                description={
+                  mode === "inbox" && !toggleOn
+                    ? "当前仅展示未归属项目的已完成待办"
+                    : "勾选完成的未排期待办会出现在这里"
+                }
+                action={
+                  mode === "inbox" && !toggleOn
+                    ? { label: "显示所有待办", onClick: () => setToggleOn(true) }
+                    : undefined
+                }
+              />
+            ) : (
+              <>
+                {completedItems.map((todo) => (
+                  <CompletedTodoCard
+                    key={todo.id}
+                    todo={todo}
+                    mode={mode}
+                    project={
+                      mode === "inbox" && todo.project
+                        ? projects.find((p) => p.name === todo.project)
+                        : undefined
+                    }
+                    expanded={completedExpandedId === todo.id}
+                    focusFlash={focusFlash === todo.id}
+                    onToggleExpand={(id) =>
+                      setCompletedExpandedId((cur) => (cur === id ? null : id))
+                    }
+                    onUncomplete={uncompleteTodo}
+                    onDelete={deleteCompletedTodo}
+                  />
+                ))}
+                {completedHasMore ? (
+                  <button
+                    type="button"
+                    className="inbox-load-more"
+                    disabled={completedLoadingMore}
+                    onClick={loadMoreCompleted}
+                  >
+                    {completedLoadingMore ? "加载中…" : "加载更多"}
+                  </button>
+                ) : null}
+              </>
+            )}
+          </div>
+        ) : (
         <div
           className="inbox-list"
           role="listbox"
@@ -1079,6 +1506,7 @@ function InboxPanel({
             })
           )}
         </div>
+        )}
       </div>
 
       {/* 底部单一瞬时反馈槽位（合并排期定位与完成撤销） */}
@@ -1116,8 +1544,17 @@ function InboxPanel({
       )}
 
       <footer className="inbox-footer">
-        <Calendar size={13} strokeWidth={2} />
-        <span>拖入日历排期 · 方向键 / Enter 导航</span>
+        {showCompleted ? (
+          <>
+            <Check size={13} strokeWidth={2} />
+            <span>按完成时间倒序 · 点击卡片查看备注与清单</span>
+          </>
+        ) : (
+          <>
+            <Calendar size={13} strokeWidth={2} />
+            <span>拖入日历排期 · 方向键 / Enter 导航</span>
+          </>
+        )}
       </footer>
     </section>
   );

@@ -87,6 +87,16 @@ function fmtWhenRelative(iso: string): string {
   return `${ym}${d.getMonth() + 1}月${d.getDate()}日（${rel}）${hm}`;
 }
 
+/** 搜索任务行点击行为判定：未排期待办（含已完成）一律定位至收件箱/项目页；已排期日程跳转画布 */
+export function resolveSearchTaskAction(
+  row: SearchTaskRow,
+):
+  | { kind: "todo"; row: SearchTaskRow }
+  | { kind: "event"; startTime: string } {
+  if (!row.start_time) return { kind: "todo", row };
+  return { kind: "event", startTime: row.start_time };
+}
+
 export default function SearchModal({
   onClose,
   onLocateTodo,
@@ -95,7 +105,7 @@ export default function SearchModal({
   onCreateTodo,
 }: {
   onClose: () => void;
-  /** 未排期未完成待办的定位请求（App 决定切收件箱页还是项目页并递增 seq） */
+  /** 未排期待办（含已完成）的定位请求（App 决定切收件箱页还是项目页并递增 seq） */
   onLocateTodo: (row: SearchTaskRow) => void;
   /** 项目行定位（切项目页） */
   onLocateProject: (name: string) => void;
@@ -180,16 +190,16 @@ export default function SearchModal({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [onClose]);
 
-  // 行为：未排期未完成 → App 定位（收件箱/项目页）；已排期（含已完成）→ 画布
-  // 跳该日；已完成未排期 → 不可定位（列表已不显示），灰显不响应
+  // 行为：未排期待办（含已完成）→ App 定位（收件箱/项目页，已完成自动切入已完成视图）；
+  // 已排期日程（含已完成）→ 画布跳该日
   const activate = (row: SearchTaskRow) => {
-    if (!row.start_time) {
-      if (row.done_at) return;
-      onLocateTodo(row);
+    const action = resolveSearchTaskAction(row);
+    if (action.kind === "todo") {
+      onLocateTodo(action.row);
       onClose();
       return;
     }
-    dispatchCanvasJump(row.start_time);
+    dispatchCanvasJump(action.startTime);
     onClose();
   };
 
@@ -229,20 +239,19 @@ export default function SearchModal({
       ?.scrollIntoView({ block: "nearest" });
   }, [activeIdx]);
 
-  // 行外壳（键盘 active / 灰显 / 悬停联动全局序号），内容按行类型注入
+  // 行外壳（键盘 active / 悬停联动全局序号），内容按行类型注入
   const rowShell = (
     idx: number,
     key: string,
-    dead: boolean,
     content: ReactNode,
     onPick: () => void,
   ) => (
     <button
       type="button"
       key={key}
-      className={`search-row${idx === activeIdx ? " active" : ""}${dead ? " dead" : ""}`}
+      className={`search-row${idx === activeIdx ? " active" : ""}`}
       onMouseEnter={() => setActiveIdx(idx)}
-      onClick={() => !dead && onPick()}
+      onClick={onPick}
     >
       {content}
     </button>
@@ -259,7 +268,9 @@ export default function SearchModal({
     if (!titleHit && notesHit) sub = excerpt(row.notes as string, query);
     else if (isTodo)
       sub = row.done_at
-        ? "已完成"
+        ? row.project_name
+          ? `已完成 · ${row.project_name}`
+          : "已完成 · 收件箱"
         : row.project_name
           ? `项目 · ${row.project_name}`
           : "收件箱";
@@ -295,7 +306,6 @@ export default function SearchModal({
     rowShell(
       idx,
       `${row.id}-${row.start_time ?? "t"}-${idx}`,
-      !row.start_time && !!row.done_at,
       taskContent(row),
       () => activate(row),
     );
@@ -304,7 +314,6 @@ export default function SearchModal({
     rowShell(
       idx,
       `proj-${p.id}`,
-      false,
       <>
         <Folder size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">
@@ -324,7 +333,6 @@ export default function SearchModal({
     rowShell(
       idx,
       `prop-${item.proposal_id}-${item.idx}`,
-      false,
       <>
         <Database size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">
@@ -347,7 +355,6 @@ export default function SearchModal({
     rowShell(
       idx,
       "create-row",
-      false,
       <>
         <Plus size={15} strokeWidth={2} className="search-row-icon" />
         <span className="search-row-main">

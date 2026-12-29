@@ -182,12 +182,6 @@
   outline-offset: -2px;
 }
 
-/* 已完成未排期：不可定位，整行降淡 */
-.search-row.dead {
-  opacity: 0.5;
-  cursor: default;
-}
-
 .search-row-icon {
   color: var(--text-secondary);
   flex-shrink: 0;

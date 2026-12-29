@@ -150,6 +150,14 @@
   color: var(--accent);
 }
 
+.inbox-sort:disabled,
+.inbox-sort:disabled:hover {
+  background: transparent;
+  color: var(--text-muted);
+  opacity: 0.35;
+  cursor: default;
+}
+
 /* —— 键盘焦点态（票 13 收件箱批；规格同全局按钮族 tokens.css：outline 2px
    accent-border + offset 2——只影响 Tab 导航视觉，鼠标点击零变化。面板内全部
    可聚焦控件一族收口；.inbox-todo-when 族惠及 WhenPicker 三处消费（收件箱/
@@ -1407,6 +1415,121 @@
 }
 
 .inbox-filter-pill:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.inbox-filter-pill.completed {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* 已完成待办只读轻操作卡 */
+.inbox-todo.completed-card {
+  cursor: pointer;
+}
+
+.inbox-todo.completed-card .inbox-todo-title {
+  text-decoration: line-through;
+  text-decoration-color: var(--text-muted);
+}
+
+.inbox-todo.completed-card.expanded .inbox-todo-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.inbox-completed-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--grid-line);
+  cursor: text;
+}
+
+.inbox-completed-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.inbox-completed-checklist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.inbox-completed-subtask {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+
+.inbox-completed-subtask.done {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.inbox-completed-subtask-mark {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  border: 1px solid var(--border);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--green);
+}
+
+.inbox-completed-subtask.done .inbox-completed-subtask-mark {
+  border-color: var(--green);
+  background: color-mix(in srgb, var(--green) 12%, transparent);
+}
+
+.inbox-completed-empty-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.inbox-load-more {
+  align-self: center;
+  margin: 4px 0 8px;
+  height: 28px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.inbox-load-more:hover:not(:disabled) {
+  background: var(--grid-line);
+  color: var(--text-primary);
+}
+
+.inbox-load-more:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.inbox-load-more:focus-visible {
   outline: 2px solid var(--accent-border);
   outline-offset: 2px;
 }

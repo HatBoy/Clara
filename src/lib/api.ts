@@ -155,6 +155,24 @@ export function formatRelativeDay(
   return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
+/** 格式化完成时刻：今天/昨天/前天 + HH:MM，其余 M月D日 HH:MM（跨年带年份） */
+export function formatDoneAt(
+  iso: string | undefined,
+  todayEpoch = epochDayOf(new Date()),
+  nowYear = new Date().getFullYear(),
+): string {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const hm = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+  const diff = epochDayOf(d) - todayEpoch;
+  if (diff === 0) return `今天 ${hm}`;
+  if (diff === -1) return `昨天 ${hm}`;
+  if (diff === -2) return `前天 ${hm}`;
+  const ym = d.getFullYear() !== nowYear ? `${d.getFullYear()}年` : "";
+  return `${ym}${d.getMonth() + 1}月${d.getDate()}日 ${hm}`;
+}
+
 /** 读取后端错误响应的 detail 文案（InboxPanel / ScheduleCanvas 等写回失败提示共源） */
 export function errDetail(e: unknown, fallback: string): string {
   const d = (e as { detail?: unknown } | null)?.detail;
@@ -163,7 +181,7 @@ export function errDetail(e: unknown, fallback: string): string {
 
 /**
  * 拉任务，三种口径（对应后端 GET /api/tasks 的互斥分支）：
- * - unscheduled: true → 只拉未排期待办（忽略 start/end）
+ * - unscheduled: true → 只拉未排期待办（忽略 start/end）；done: true 时按需分页拉已完成未排期待办
  * - 给 start（可不给 end = 未来侧开放）→ 窗口内单次任务 ∪ 全部重复系列
  * - 无参数 → 全量（调试口径，前端正常流程不使用）
  */
@@ -171,14 +189,27 @@ export function fetchTasks(params?: {
   start?: Date;
   end?: Date;
   unscheduled?: boolean;
+  done?: boolean;
+  projectId?: string;
+  noProject?: boolean;
+  limit?: number;
+  offset?: number;
 }): Promise<ApiTask[]> {
   const q = new URLSearchParams();
   if (params?.unscheduled) q.set("unscheduled", "true");
+  if (params?.done) q.set("done", "true");
+  if (params?.projectId) q.set("project_id", params.projectId);
+  if (params?.noProject) q.set("no_project", "true");
+  if (params?.limit !== undefined) q.set("limit", String(params.limit));
+  if (params?.offset !== undefined && params.offset > 0) q.set("offset", String(params.offset));
   if (params?.start) q.set("start", toNaiveLocalISO(params.start));
   if (params?.end) q.set("end", toNaiveLocalISO(params.end));
   const qs = q.toString();
   return getJson<ApiTask[]>(`/api/tasks${qs ? `?${qs}` : ""}`);
 }
+
+/** 按单条 ID 获取任务（搜索定位跨分页边界兜底用） */
+export const fetchTask = (id: string) => getJson<ApiTask>(`/api/tasks/${id}`);
 
 // ── 统一搜索（2026-11-06 搜索批）：标题/备注关键词搜任务；日程/待办分组由
 //    前端按 start_time 有无判定。project_name 后端 join 好直显归属 ──
@@ -672,6 +703,7 @@ export function toFrontendTask(t: ApiTask, projectNameById: Map<string, string>)
     isException: t.parent_id !== null,
     cancelledDates: t.cancelled_dates?.length ? t.cancelled_dates : undefined,
     done: t.done_at !== null ? true : undefined,
+    doneAt: t.done_at ?? undefined,
     sourceKey: t.source_key ?? undefined,
     rescheduleCount: t.reschedule_count && t.reschedule_count > 0 ? t.reschedule_count : undefined,
     dateOffset,

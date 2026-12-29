@@ -50,6 +50,8 @@ export type Task = {
    *  已排期任务保留在日历（时段已消耗，排期 busy 避让不受影响）。撤销走
    *  PATCH done:false（写路径经 toTaskPatch 翻译）；系列任务 V1 不支持完成（入口隐藏） */
   done?: boolean;
+  /** 完成时刻（后端 done_at 原样透传，naive 本地 ISO）：已完成回看列表展示与排序用 */
+  doneAt?: string;
   /** 溯源键（后端 source_key 派生，2026-11-10 批 2）："minutes:<会议id>" = 会后
    *  纪要行动项（详情浮层回看区块按此前缀匹配）；采集溯源键同字段，前端只读 */
   sourceKey?: string;
