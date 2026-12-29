@@ -7,8 +7,13 @@ vi.mock("@tauri-apps/plugin-autostart", () => ({
   disable: vi.fn(),
 }));
 
+vi.mock("@tauri-apps/api/core", () => ({
+  invoke: vi.fn(),
+}));
+
+import { invoke } from "@tauri-apps/api/core";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
-import { syncAutostart } from "./tauri";
+import { fetchServerPortConflict, syncAutostart } from "./tauri";
 
 describe("syncAutostart", () => {
   beforeEach(() => {
@@ -81,5 +86,33 @@ describe("syncAutostart", () => {
     expect(isEnabled).not.toHaveBeenCalled();
     expect(console.warn).toHaveBeenCalledTimes(1);
     expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("fetchServerPortConflict", () => {
+  beforeEach(() => {
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    vi.mocked(invoke).mockReset();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("returns conflicted port from Tauri command", async () => {
+    vi.mocked(invoke).mockResolvedValue(8086);
+    await expect(fetchServerPortConflict()).resolves.toBe(8086);
+    expect(invoke).toHaveBeenCalledWith("get_server_port_conflict");
+  });
+
+  it("returns null outside Tauri or when invoke fails", async () => {
+    vi.mocked(invoke).mockRejectedValue(new Error("boom"));
+    await expect(fetchServerPortConflict()).resolves.toBeNull();
+    expect(console.error).toHaveBeenCalledTimes(1);
+
+    vi.stubGlobal("window", {});
+    await expect(fetchServerPortConflict()).resolves.toBeNull();
   });
 });

@@ -70,6 +70,20 @@ export async function fetchServerPort(): Promise<number | null> {
 }
 
 /**
+ * 读 Tauri 启动时探测到的端口冲突（null = 正常；number = 该端口被其他程序占用，
+ * 边车未拉起，设置页"服务端口"行据此持续提示用户修改后重启）。
+ */
+export async function fetchServerPortConflict(): Promise<number | null> {
+  if (!isTauri()) return null;
+  try {
+    return await invoke<number | null>("get_server_port_conflict");
+  } catch (e) {
+    console.error("读取服务端口冲突状态失败", e);
+    return null;
+  }
+}
+
+/**
  * 写 Tauri 侧服务端口配置（设置页"服务端口"行提交用；修改后重启应用生效——
  * 已在跑的边车不迁移）。返回是否成功。
  */

@@ -45,6 +45,10 @@ struct SidecarJob;
 // 边车子进程句柄（含 Job Object 灭树句柄）；重启或应用退出时取出并安全收尾
 struct SidecarChild(Mutex<Option<(CommandChild, std::sync::mpsc::Receiver<()>, Option<SidecarJob>)>>);
 
+// 启动时探测到的端口冲突（Some(port) = 该端口被其他程序占用，未拉起边车）；
+// 设置页"服务端口"行据此显示持续提示，避免关掉启动弹窗后用户无从定位
+struct ServerPortConflict(Mutex<Option<u16>>);
+
 // 关闭主窗口的行为："hide" = 隐藏到托盘（默认，与后端 AppSettings.close_action
 // 默认一致）/ "quit" = 完全退出。前端拉到设置后经 set_close_behavior 命令同步，
 // CloseRequested 拦截读它——启动初期未同步前按默认 hide 兜底
@@ -93,6 +97,12 @@ fn read_server_port(app: &tauri::AppHandle) -> u16 {
 #[tauri::command]
 fn get_server_port(app: tauri::AppHandle) -> u16 {
     read_server_port(&app)
+}
+
+#[tauri::command]
+fn get_server_port_conflict(app: tauri::AppHandle) -> Option<u16> {
+    app.try_state::<ServerPortConflict>()
+        .and_then(|s| s.0.lock().ok().and_then(|g| *g))
 }
 
 #[tauri::command]
@@ -851,6 +861,7 @@ pub fn run() {
             greet,
             set_close_behavior,
             get_server_port,
+            get_server_port_conflict,
             set_server_port,
             get_layout,
             set_layout,
@@ -911,6 +922,7 @@ pub fn run() {
         .setup(|app| {
             app.manage(CloseBehavior(Mutex::new("hide".to_string())));
             app.manage(WindowStateFlush(std::sync::atomic::AtomicU64::new(0)));
+            app.manage(ServerPortConflict(Mutex::new(None)));
 
             // —— 全局快捷键：读绑定表（shortcuts.json 合并默认）逐条 best-effort 注册——
             // 个别失败记入 failed 集合（可能被其他应用占用/系统保留键，设置页标橙引导
@@ -1004,6 +1016,11 @@ pub fn run() {
                 }
             };
             if conflict {
+                if let Some(state) = app.try_state::<ServerPortConflict>() {
+                    if let Ok(mut slot) = state.0.lock() {
+                        *slot = Some(port);
+                    }
+                }
                 warn_port_conflict(port);
                 return Ok(());
             }

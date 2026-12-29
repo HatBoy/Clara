@@ -21,7 +21,12 @@ import type {
   ThemeMode,
 } from "../../lib/settings";
 import { playSound } from "../../lib/sound";
-import { fetchServerPort, isTauri, setServerPort } from "../../lib/tauri";
+import {
+  fetchServerPort,
+  fetchServerPortConflict,
+  isTauri,
+  setServerPort,
+} from "../../lib/tauri";
 import {
   SetSegmented,
   SetSelect,
@@ -102,6 +107,31 @@ const SOUND_OPTIONS: SelectOption<Sound>[] = [
 
 // 服务端口行仅在打包版（Tauri + PROD）可编辑；dev 手动 uvicorn 固定 15678 置灰
 const PORT_EDITABLE = isTauri() && import.meta.env.PROD;
+const DEFAULT_PORT_LABEL = PORT_EDITABLE ? 8086 : 15678;
+
+export function getPortStatusHint(opts: {
+  serverPort: number;
+  conflictPort: number | null;
+  portError: string | null;
+  portSaved: boolean;
+}): { tone: "bad" | "ok"; text: string } | null {
+  if (opts.portError) {
+    return { tone: "bad", text: opts.portError };
+  }
+  if (opts.conflictPort !== null && opts.serverPort === opts.conflictPort) {
+    return {
+      tone: "bad",
+      text: `端口 ${opts.conflictPort} 已被其他程序占用，无法启动后台服务，请修改为其他端口后重启应用`,
+    };
+  }
+  if (opts.portSaved) {
+    return {
+      tone: "ok",
+      text: `已保存新端口 ${opts.serverPort}，请重启应用以生效`,
+    };
+  }
+  return null;
+}
 
 function GeneralSettings({
   settings: s,
@@ -112,8 +142,10 @@ function GeneralSettings({
 }) {
   // 服务端口（组件内自治行）：serverPort = 已存配置（dev 显示固定 15678），
   // portDraft = 输入框草稿；挂载拉一次 Tauri 配置（StrictMode 双跑幂等无害）
-  const [serverPort, setServerPortState] = useState(15678);
-  const [portDraft, setPortDraft] = useState("15678");
+  const [serverPort, setServerPortState] = useState(DEFAULT_PORT_LABEL);
+  const [portDraft, setPortDraft] = useState(String(DEFAULT_PORT_LABEL));
+  const [conflictPort, setConflictPort] = useState<number | null>(null);
+  const [portSaved, setPortSaved] = useState(false);
   const [portError, setPortError] = useState<string | null>(null);
   const [energyError, setEnergyError] = useState<string | null>(null);
   const updateEnergyRange = (
@@ -132,12 +164,15 @@ function GeneralSettings({
   };
   useEffect(() => {
     if (!PORT_EDITABLE) return;
-    void fetchServerPort().then((p) => {
-      if (p !== null) {
-        setServerPortState(p);
-        setPortDraft(String(p));
-      }
-    });
+    void Promise.all([fetchServerPort(), fetchServerPortConflict()]).then(
+      ([p, conflict]) => {
+        if (p !== null) {
+          setServerPortState(p);
+          setPortDraft(String(p));
+        }
+        setConflictPort(conflict);
+      },
+    );
   }, []);
 
   // 失焦提交：整数且 1024–65535 且有变化才写 Tauri 配置；非法时显式提示范围并回退
@@ -153,6 +188,7 @@ function GeneralSettings({
       void setServerPort(p).then((ok) => {
         if (ok) {
           setServerPortState(p);
+          setPortSaved(true);
         } else {
           setPortError("端口保存失败，已恢复原值");
           setPortDraft(String(serverPort));
@@ -162,6 +198,13 @@ function GeneralSettings({
       setPortDraft(String(serverPort));
     }
   };
+
+  const portHint = getPortStatusHint({
+    serverPort,
+    conflictPort,
+    portError,
+    portSaved,
+  });
 
   return (
     <div className="settings-body">
@@ -209,15 +252,18 @@ function GeneralSettings({
                   ? "修改后重启生效"
                   : "开发模式固定 15678，仅正式版可改"}
               </span>
-              {portError && (
-                <span role="status" className="settings-feedback-line bad">
-                  {portError}
+              {portHint && (
+                <span
+                  role="status"
+                  className={`settings-feedback-line ${portHint.tone}`}
+                >
+                  {portHint.text}
                 </span>
               )}
             </div>
             <div className="settings-row-control">
               <input
-                className={`set-port-input${portError ? " invalid" : ""}`}
+                className={`set-port-input${portHint?.tone === "bad" ? " invalid" : ""}`}
                 aria-label="服务端口"
                 disabled={!PORT_EDITABLE}
                 inputMode="numeric"
