@@ -70,14 +70,15 @@ export function useNowFollow(
     const tick = window.setInterval(() => {
       if (following) align();
     }, 60_000);
-    // observe() 的首次通知只报初始尺寸：跳过——它会落在同次提交后定位链 jumpTo 的 rAF 平滑滚动起步之后、
-    // 首个 scroll 事件之前（following 还是 true），即时 align 会把平滑滚动打断（小部件收件箱页路径真机实证）
-    let skippedInitialResize = false;
+    // 只对真正的尺寸变化对齐：observe() 的首次通知只报初始尺寸，而它会落在同次提交后定位链 jumpTo 的
+    // rAF 平滑滚动起步之后、首个 scroll 事件之前（following 还是 true），即时 align 会把平滑滚动打断
+    //（小部件收件箱页路径真机实证）。按尺寸是否变了判、不按"第几次通知"判——激活后同一帧内就缩窗，
+    // 那次变化会并进首次通知里，按次数跳过会把它吞掉（2026-12-29 探针实证）
+    let lastSize = `${el.clientWidth}x${el.clientHeight}`;
     const observer = new ResizeObserver(() => {
-      if (!skippedInitialResize) {
-        skippedInitialResize = true;
-        return;
-      }
+      const size = `${el.clientWidth}x${el.clientHeight}`;
+      if (size === lastSize) return;
+      lastSize = size;
       if (following) align();
     });
     observer.observe(el);

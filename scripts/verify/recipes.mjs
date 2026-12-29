@@ -2132,7 +2132,7 @@ function nowLineState(scope, sel) {
     ([s, ratio]) => {
       const el = document.querySelector(s);
       const line = el?.querySelector(".timeline-now-line");
-      if (!el || !line) return null;
+      if (!el || !line) throw new Error(`nowLineState：${s} 或其 .timeline-now-line 不存在（不在今日视图 / 红线未渲染？）`);
       // 落点公式以时间轴原点为基准：.timeline 的 top 随滚动变，加回 scrollTop 才是容器内的时间轴原点（= 容器顶 + padding-top 7px，公式不含、与定位链同一偏差）
       const origin = el.querySelector(".timeline").getBoundingClientRect().top + el.scrollTop;
       return {
