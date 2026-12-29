@@ -159,6 +159,26 @@ def test_range_end_exclusive(client: TestClient, seeded_db):
     assert "边界任务" not in [t["title"] for t in resp.json()]
 
 
+def test_range_start_inclusive_for_endless_rows(client: TestClient, seeded_db):
+    # start 边界对无 end 的行含起点：单日全天行（规范形 start=当日 0 点、end=None）在恰一天的
+    # 窄窗口 [当日 0 点, 明日 0 点) 里必须返回——小部件今日页 reloadToday 正用此窗口，此前
+    # coalesce(end_time, start_time) > start 把它当"点落在开区间外"丢掉（2026-12-29 修复）；
+    # 有 end 的行仍是半开区间：昨天 23:00–24:00 的任务结束恰等于窗口起点 → 不返回
+    zero = _today_zero()
+    with TestingSessionLocal() as db:
+        db.add(Task(title="今日全天", start_time=zero, end_time=None, all_day=True, sort_order=997))
+        db.add(Task(title="昨夜收尾", start_time=zero - timedelta(hours=1), end_time=zero, sort_order=996))
+        db.commit()
+    resp = client.get(
+        "/api/tasks",
+        params={"start": zero.isoformat(), "end": (zero + timedelta(days=1)).isoformat()},
+    )
+    assert resp.status_code == 200
+    titles = [t["title"] for t in resp.json()]
+    assert "今日全天" in titles
+    assert "昨夜收尾" not in titles
+
+
 def test_unscheduled_filter(client: TestClient, seeded_db):
     # 只返回未排期待办（seed 20 条），全部 start_time 为空
     tasks = client.get("/api/tasks", params={"unscheduled": "true"}).json()

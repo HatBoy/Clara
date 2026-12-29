@@ -97,8 +97,14 @@ def _apply_range(stmt: Select, start: datetime | None, end: datetime | None) -> 
     """
     span = []
     if start is not None:
-        # 任务实际结束（无 end 按开始时刻）必须晚于区间起点
-        span.append(func.coalesce(Task.end_time, Task.start_time) > start)
+        # 有 end 的行：实际结束须晚于区间起点（[start, end) 半开区间，结束恰等于窗口起点的不算窗内）；
+        # 无 end 的行（单日全天规范形 / 点事件）以开始时刻为"点"，点恰在区间起点也算窗内（>=）——
+        # 此前 coalesce(end_time, start_time) > start 让单日全天行在恰一天的窄窗口
+        # [当日 0 点, 明日 0 点) 里被丢掉（小部件今日页 reloadToday 冷启动不见全天行，2026-12-29 修复）
+        span.append(or_(
+            Task.end_time > start,
+            and_(Task.end_time.is_(None), Task.start_time >= start),
+        ))
     if end is not None:
         span.append(Task.start_time < end)
     if not span:

@@ -2101,11 +2101,22 @@ async function widgetTodayQuickAdd(ctx) {
       { evidence: "widget-quick-add-allday" },
     ),
   );
-  // 读回窗口从前一日 0 点起：后端 list_tasks 以 coalesce(end_time, start_time) > start 过滤，单日全天行
-  //（end_time=null、start=当日 0 点）会被以当日 0 点为起点的窗口排除（既有口径，非本次改动）
-  const yesterday = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-  const row5 = (await rows(yesterday, dayAfter)).find((t) => t.title === title5);
+  // 读回窗口与小部件 reloadToday 同为 [今天 0 点, 明天 0 点)：后端 list_tasks 的 start 边界对无 end 的行含起点
+  //（2026-12-29 修：此前 coalesce(end_time, start_time) > start 把单日全天行 end=null、start=当日 0 点 当作
+  // 点落在开区间外丢掉），单日全天行须在窄窗口内命中
+  const row5 = (await rows(today, tomorrow)).find((t) => t.title === title5);
   ctx.assert(row5?.all_day === true && row5.start_time === `${today}T00:00:00`, `幕⑤：后端应为今天 00:00 起的全天行（all_day=true），实际 start_time=${row5?.start_time} all_day=${row5?.all_day}`);
+  // ⑥ 冷启动 / 重载：今日页以同一窄窗口重拉后全天行仍在（上面修前的症状就是重载后不见）
+  await widget.reload({ waitUntil: "load", timeout: 60_000 });
+  await waitWidgetReady(widget);
+  steps.push(
+    await widgetCtx.step(
+      "小部件重载后切「今日」→ 全天行仍在（窄窗口冷启动不再丢行）",
+      () => widget.getByRole("tab", { name: /今日/ }).click(),
+      () => widget.locator(".widget-allday").filter({ hasText: title5 }).first().waitFor({ timeout: 10_000 }),
+      { evidence: "widget-quick-add-allday-reload" },
+    ),
+  );
   return { steps, sideEffects: { taskIds: [row1, row2, row3, row4, row5].map((r) => r?.id), landing: { today: geo1.scrollTop, inboxPath: geo4.scrollTop, expected: geo1.expected } } };
 }
 
