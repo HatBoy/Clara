@@ -469,15 +469,41 @@
   position: absolute;
 }
 
-/* —— 全天/跨天条（2026-11-06 批 B；二次真机批对齐根修）：复用 .timeline-event.card
-   盒子（唯一盒子约束），条内布局复刻普通卡两行结构 —— */
+/* —— 全天/跨天条：复用 .timeline-event.card 盒子（唯一盒子约束），「全天」锚定在左侧
+   64px 时间刻度槽（与 .timeline-tick 同宽同右对齐同色），卡内回归普通日程卡纯净结构 —— */
 
-/* 日视图条区：条的包含块（高度 JSX 内联 = 条数 × 行高步进）。条 absolute 双锚定
+/* 左侧时间刻度槽「全天」标签（日/周视图及桌面小部件今日页共用，与 08:00 刻度同对齐） */
+.allday-gutter-label {
+  position: absolute;
+  left: 14px;
+  top: 0;
+  width: 38px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  font-size: 10.5px;
+  color: var(--tick-muted);
+  user-select: none;
+  pointer-events: none;
+}
+
+/* 日视图条区：条的包含块（高度 JSX 内联 = 条数 × 行高步进 + 底部留白）。条 absolute 双锚定
    left:64px / right:20px——与泳道卡（laneLeft/laneRight 的字面锚点）同一计算式，
-   像素级对齐事件区，不经 flex/gutter 任何间接层（曾两轮错位的根修方案） */
+   像素级对齐事件区；底缘 ::after 细线与下方 .timeline-grid 同宽，柔和区分全天与时段 */
 .schedule-allday-strip {
   position: relative;
   margin-bottom: 6px;
+}
+
+.schedule-allday-strip::after {
+  content: "";
+  position: absolute;
+  left: 64px;
+  right: 20px;
+  bottom: 0;
+  height: 1px;
+  background: var(--grid-line);
 }
 
 .schedule-allday-strip .timeline-event.card.allday {
@@ -487,9 +513,8 @@
   overflow: hidden; /* 固定条高（JSX 内联）下极端字号环境防溢出叠行 */
 }
 
-/* 条形变体（三次视觉批；四次批放宽内距）：单行细条，视觉完全回归普通卡语言——
-   白玻璃底 / 优先级左色条 / 圆角线宽全部继承 .timeline-event.card 通用规则，仅以
-   位置（时间轴上方全天区）与「全天」旗标区分类型；不参与小时拉伸 */
+/* 条形变体：单行紧凑卡，白玻璃底 / 优先级左色条 / hover 与选中描边全部继承通用卡规则；
+   圆角 8px 与色条内缩 5px 匹配 32px 条高（修复此前 12px 圆角过圆、10px 内缩色条过短问题） */
 .timeline-event.card.allday {
   position: relative;
   cursor: pointer;
@@ -498,30 +523,26 @@
   flex-direction: row; /* 覆盖通用 column——单行横排 */
   align-items: center;
   gap: 8px;
-  padding: 7px 10px; /* 四次批：随条高 36px 放宽（26px 时代为 4px） */
+  padding: 0 10px 0 12px;
+  border-radius: 8px;
+}
+
+.timeline-event.card.allday::before {
+  top: 5px;
+  bottom: 5px;
 }
 
 .timeline-event.card.allday .timeline-event-title {
   flex: 1;
   min-width: 0;
+  font-size: 12.5px;
+  line-height: 1.25;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-/* 「全天」旗标：轻量 accent 文字底 pill，类型标识 */
-.allday-flag {
-  flex-shrink: 0;
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--accent-deep);
-  background: var(--accent-softer);
-  border-radius: 5px;
-  padding: 1px 6px;
-}
-
-/* 右侧轻信息组（跨天数/重复/完成对号） */
+/* 右侧轻信息组（跨天数 / 重复 / 完成绿勾 / 项目 pill） */
 .allday-tail {
   display: inline-flex;
   align-items: center;
@@ -533,18 +554,32 @@
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 10.5px;
+  font-size: 11px;
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
-/* 周视图全天行（二次根修）：几何链与事件区逐层同式——cols 是 .week-columns 的
-   字面复制（absolute left:64/right:20/top:0/bottom:0 + flex），cell 同 .week-col
-   （flex:1 + relative + min-width:0），条 absolute 占满列宽（同 0 列泳道卡）；
-   行高 JSX 内联 = 最多条数 × 步进，条按步进纵排 */
+/* 周视图全天行：几何链与事件区逐层同式——cols 是 .week-columns 的字面复制
+   （absolute left:64/right:20 + flex），cell 同 .week-col，条左右微缩 2px 避免邻列碰撞；
+   底缘 ::after 细线与下方时间轴网格柔和分隔 */
 .week-allday-row {
   position: relative;
-  margin: 4px 0 6px;
+  margin: 6px 0 4px;
+}
+
+.week-allday-row .allday-gutter-label {
+  height: 24px;
+}
+
+.week-allday-row::after {
+  content: "";
+  position: absolute;
+  left: 64px;
+  right: 20px;
+  bottom: 0;
+  height: 1px;
+  background: var(--grid-line);
 }
 
 .week-allday-cols {
@@ -552,7 +587,7 @@
   left: 64px;
   right: 20px;
   top: 0;
-  bottom: 0;
+  bottom: 8px;
   display: flex;
 }
 
@@ -568,21 +603,29 @@
 
 .week-allday-cell .timeline-event.card.allday {
   position: absolute;
-  left: 0;
-  right: 0; /* 覆盖 .timeline-event.card 通用 right:20px——列内条占满列（同 0 列泳道卡） */
-  padding: 3px 7px; /* 列窄更紧凑（同 .week-col 密度适配口径） */
+  left: 2px;
+  right: 2px; /* 覆盖通用 right:20px，列内微留 2px 呼吸防邻列全天条碰撞 */
+  padding: 0 6px 0 9px;
+  border-radius: 6px; /* 24px 紧凑条对齐月视图 6px 圆角 */
   cursor: grab; /* 可拖（天级平移，真机批与月视图对齐；日视图条仍点击开浮层） */
   touch-action: none; /* pointer 拖动优先于触摸滚动 */
+}
+
+.week-allday-cell .timeline-event.card.allday::before {
+  top: 4px;
+  bottom: 4px;
+  width: 3px;
 }
 
 .week-allday-title {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   width: 100%;
   min-width: 0;
   font-size: 11.5px;
-  color: var(--text-primary);
+  font-weight: 500;
+  color: var(--text-strong);
 }
 
 .week-allday-text {
@@ -591,18 +634,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* 周视图列内「全天」小旗标（与日视图同语言：accent 文字底，更小一号） */
-.week-allday-flag {
-  flex-shrink: 0;
-  font-style: normal;
-  font-size: 9.5px;
-  font-weight: 600;
-  color: var(--accent-deep);
-  background: var(--accent-softer);
-  border-radius: 4px;
-  padding: 0 4px;
 }
 
 /* 详情浮层：全天开关（F22：标准 32×18 Toggle 开关，左缘与其他行齐平） */
@@ -713,7 +744,8 @@
 }
 
 .timeline-event.done .timeline-event-title,
-.timeline-event.done .timeline-event-compact-title {
+.timeline-event.done .timeline-event-compact-title,
+.timeline-event.done .week-allday-text {
   text-decoration: line-through;
   text-decoration-color: var(--text-muted);
   color: var(--text-secondary);

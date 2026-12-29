@@ -105,12 +105,11 @@ const MONTH_CARD_GAP = 3;
 // 议程视图滚动窗口天数（批 C）：viewedDate 起 [0, N) 按日分组单列，翻页按天平移窗口
 const AGENDA_DAYS = 14;
 
-// 日视图全天条行高步进（px，四次视觉批）：条高 36（步进含 4px 行距）——约为普通
-// 一小时卡（80px）的一半弱，保持细条区分感的同时不与普通卡失衡（26px 曾过细）
-const ALLDAY_ROW_H = 40;
+// 日视图全天条行高步进（px）：条高 32（对齐 DESIGN.md 32px 档，步进含 4px 行距）
+const ALLDAY_ROW_H = 36;
 
-// 周视图列内全天条行高步进（px，二次根修）：单行紧凑条纵排步进（条高 = 步进-4）
-const WEEK_ALLDAY_H = 30;
+// 周视图列内全天条行高步进（px）：单行紧凑条纵排步进（条高 24，步进含 4px 行距）
+const WEEK_ALLDAY_H = 28;
 
 // 日程详情浮层宽度（px）：定位翻转与右缘判定用
 const DETAIL_W = 300;
@@ -1584,9 +1583,12 @@ function ScheduleCanvas({
           className="week-allday-row"
           style={{
             height:
-              Math.max(...weekDayBars.map((b) => b.length)) * WEEK_ALLDAY_H - 4,
+              Math.max(...weekDayBars.map((b) => b.length)) * WEEK_ALLDAY_H + 4,
           }}
         >
+          <span className="allday-gutter-label" aria-hidden="true">
+            全天
+          </span>
           <div className="week-allday-cols">
             {weekDayBars.map((bars, i) => (
               <div key={i} className="week-allday-cell">
@@ -1605,13 +1607,13 @@ function ScheduleCanvas({
                       style={{
                         top: j * WEEK_ALLDAY_H,
                         height: WEEK_ALLDAY_H - 4,
-                        left: dayShift ? `${dayShift * 100}%` : 0,
-                        right: dayShift ? `${-dayShift * 100}%` : 0,
+                        left: dayShift ? `calc(${dayShift * 100}% + 2px)` : 2,
+                        right: dayShift ? `calc(${-dayShift * 100}% + 2px)` : 2,
                       }}
                       title={
                         allDaySpan(b) > 1
-                          ? `全天 · 跨 ${allDaySpan(b)} 天`
-                          : "全天"
+                          ? `${b.title} · 全天（跨 ${allDaySpan(b)} 天）`
+                          : `${b.title} · 全天`
                       }
                       onPointerDown={
                         // eslint-disable-next-line react-hooks/refs -- 事件包装箭头让规则无法识别为事件句柄：仅用户按下时执行，渲染期不触达 ref（保守误报）
@@ -1622,7 +1624,6 @@ function ScheduleCanvas({
                       onPointerCancel={onCardPointerUp}
                     >
                       <span className="week-allday-title">
-                        <i className="week-allday-flag">全天</i>
                         <span className="week-allday-text">{b.title}</span>
                         {b.done && (
                           <Check
@@ -2486,8 +2487,11 @@ function ScheduleCanvas({
             {dayBars.length > 0 && (
               <div
                 className="schedule-allday-strip"
-                style={{ height: dayBars.length * ALLDAY_ROW_H - 4 }}
+                style={{ height: dayBars.length * ALLDAY_ROW_H + 4 }}
               >
+                <span className="allday-gutter-label" aria-hidden="true">
+                  全天
+                </span>
                 {dayBars.map((b, i) => (
                   <div
                     key={`${b.id}-${b.dateOffset}`}
@@ -2516,10 +2520,8 @@ function ScheduleCanvas({
                       }
                     }}
                   >
-                    {/* 单行细条（三次视觉批）：「全天」旗标 + 标题 + 右侧轻信息组——
-                    视觉回归普通卡语言（白玻璃底/优先级色条/圆角线宽同款），
-                    仅以位置（轴上方）与旗标区分类型（Google Calendar 口径） */}
-                    <span className="allday-flag">全天</span>
+                    {/* 单行全天卡：复用普通卡语言（白玻璃底/优先级左色条/项目 pill/完成绿勾），
+                        「全天」移至左侧时间刻度槽统一标示，卡内零冗余彩色胶囊 */}
                     <span className="timeline-event-title">{b.title}</span>
                     <span className="allday-tail">
                       {allDaySpan(b) > 1 && (
@@ -2539,6 +2541,9 @@ function ScheduleCanvas({
                           strokeWidth={2.5}
                           className="timeline-event-done-mark"
                         />
+                      )}
+                      {b.project && (
+                        <span className="timeline-event-tag">{b.project}</span>
                       )}
                     </span>
                   </div>

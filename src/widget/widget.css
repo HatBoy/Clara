@@ -134,8 +134,7 @@ html[data-theme="dark"] body {
 .widget-tab:focus-visible,
 .widget-icon-btn:focus-visible,
 .widget-filter-pill:focus-visible,
-.widget-allday-toggle:focus-visible,
-.widget-allday-item:focus-visible,
+.widget-allday-more-btn:focus-visible,
 .widget-range-tip-btn:focus-visible,
 .widget-range-tip-item:focus-visible,
 .widget-notice button:focus-visible {
@@ -347,82 +346,98 @@ html[data-theme="dark"] body {
   white-space: nowrap;
 }
 
-/* 全天日程折叠条 */
+/* 全天日程区：与主窗日视图同构——左侧 64px 时间刻度槽放「全天」标签（与下方
+   08:00 刻度对齐），右侧直接复用 .timeline-event.card.allday 单盒语言（白玻璃底 /
+   优先级左色条 / hover 与选中描边 / 完成划线与绿勾），底缘细线与下方时间轴柔和分隔 */
 .widget-allday {
-  margin: 0 10px 4px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--glass-card);
-  overflow: hidden;
+  position: relative;
+  padding: 2px 20px 8px 64px;
+  margin-bottom: 2px;
   flex-shrink: 0;
 }
 
-.widget-allday-toggle {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 5px 8px;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--text-primary);
-  text-align: left;
-  cursor: pointer;
-}
-
-.widget-allday-badge {
-  padding: 0 5px;
-  border-radius: 4px;
-  background: var(--accent-softer);
-  color: var(--accent-deep);
-  font-size: 10px;
-  font-weight: 600;
-  flex-shrink: 0;
-}
-
-.widget-allday-title {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.widget-allday-more {
-  font-size: 10.5px;
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-}
-
-.widget-allday-list {
-  border-top: 1px solid var(--grid-line);
-  display: flex;
-  flex-direction: column;
-}
-
-.widget-allday-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 8px;
-  border: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--text-body);
-  text-align: left;
-  cursor: pointer;
-}
-
-.widget-allday-item:hover {
+.widget-allday::after {
+  content: "";
+  position: absolute;
+  left: 64px;
+  right: 20px;
+  bottom: 0;
+  height: 1px;
   background: var(--grid-line);
 }
 
-.widget-allday-item.done {
-  text-decoration: line-through;
-  opacity: 0.6;
+.widget-allday .allday-gutter-label {
+  top: 2px;
+  height: 30px;
+}
+
+.widget-allday-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.widget-allday-row {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.widget-allday .timeline-event.card.allday {
+  position: relative;
+  left: auto;
+  right: auto;
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 0 9px 0 11px;
+  font-family: inherit;
+  text-align: left;
+}
+
+.widget-allday-row .timeline-event.card.allday {
+  flex: 1;
+}
+
+.widget-allday .timeline-event.card.allday .timeline-event-title {
+  font-size: 12px;
+}
+
+.widget-allday-more-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 30px;
+  padding: 0 7px;
+  border: 1.5px solid var(--border);
+  border-radius: 8px;
+  background: var(--glass-card);
+  backdrop-filter: var(--glass-blur-card);
+  box-shadow: var(--glass-rim);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition:
+    border-color 0.15s,
+    color 0.15s;
+}
+
+.widget-allday-more-btn:hover {
+  border-color: var(--scrim-soft);
+  color: var(--text-primary);
+}
+
+.widget-allday-chevron {
+  transition: transform 0.15s;
+}
+
+.widget-allday-more-btn.expanded .widget-allday-chevron {
+  transform: rotate(180deg);
 }
 
 /* 轴外越界日程折叠提示 */
@@ -548,7 +563,9 @@ html[data-theme="dark"] body {
 @media (prefers-reduced-motion: reduce) {
   .widget-tab,
   .widget-icon-btn,
-  .widget-filter-pill {
+  .widget-filter-pill,
+  .widget-allday-more-btn,
+  .widget-allday-chevron {
     transition: none;
   }
 }

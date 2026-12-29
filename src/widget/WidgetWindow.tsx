@@ -19,6 +19,7 @@ import {
   ListTree,
   Pin,
   PinOff,
+  Repeat,
   Trash2,
   X,
 } from "lucide-react";
@@ -1494,55 +1495,108 @@ function WidgetWindow() {
 
           {todayAllDayEvents.length > 0 && (
             <div className="widget-allday">
-              <button
-                type="button"
-                className="widget-allday-toggle"
-                aria-expanded={allDayExpanded}
-                onClick={() => {
-                  if (todayAllDayEvents.length === 1) {
-                    const rect = document
-                      .querySelector(".widget-allday")
-                      ?.getBoundingClientRect();
-                    if (rect) openDetail(todayAllDayEvents[0].id, rect);
-                  } else {
-                    setAllDayExpanded((v) => !v);
-                  }
-                }}
-              >
-                <span className="widget-allday-badge">全天</span>
-                <span className="widget-allday-title">
-                  {todayAllDayEvents[0].title}
-                </span>
-                {todayAllDayEvents.length > 1 && (
-                  <span className="widget-allday-more">
-                    +{todayAllDayEvents.length - 1}
-                  </span>
-                )}
-              </button>
-              {allDayExpanded && todayAllDayEvents.length > 1 && (
-                <div className="widget-allday-list">
-                  {todayAllDayEvents.map((ev) => (
+              <span className="allday-gutter-label" aria-hidden="true">
+                全天
+              </span>
+              <div className="widget-allday-cards">
+                <div className="widget-allday-row">
+                  {(() => {
+                    const first = todayAllDayEvents[0];
+                    return (
+                      <button
+                        type="button"
+                        aria-label={`${first.title}，全天${first.done ? "，已完成" : ""}`}
+                        className={`timeline-event card allday prio-${first.priority}${detail?.id === first.id ? " detailing" : ""}${first.done ? " done" : ""}`}
+                        onClick={(e) =>
+                          openDetail(
+                            first.id,
+                            e.currentTarget.getBoundingClientRect(),
+                          )
+                        }
+                      >
+                        <span className="timeline-event-title">
+                          {first.title}
+                        </span>
+                        <span className="allday-tail">
+                          {allDaySpan(first) > 1 && (
+                            <span className="allday-span">
+                              跨{allDaySpan(first)}天
+                            </span>
+                          )}
+                          {first.recurrence && (
+                            <span className="allday-span" aria-hidden="true">
+                              <Repeat size={11} strokeWidth={2} />
+                            </span>
+                          )}
+                          {first.done && (
+                            <Check
+                              size={12}
+                              strokeWidth={2.5}
+                              className="timeline-event-done-mark"
+                            />
+                          )}
+                        </span>
+                      </button>
+                    );
+                  })()}
+                  {todayAllDayEvents.length > 1 && (
+                    <button
+                      type="button"
+                      className={`widget-allday-more-btn${allDayExpanded ? " expanded" : ""}`}
+                      aria-expanded={allDayExpanded}
+                      aria-label={
+                        allDayExpanded
+                          ? "收起其余全天日程"
+                          : `展开其余 ${todayAllDayEvents.length - 1} 项全天日程`
+                      }
+                      onClick={() => setAllDayExpanded((v) => !v)}
+                    >
+                      <span>+{todayAllDayEvents.length - 1}</span>
+                      <ChevronDown
+                        size={11}
+                        strokeWidth={2.2}
+                        className="widget-allday-chevron"
+                      />
+                    </button>
+                  )}
+                </div>
+                {allDayExpanded &&
+                  todayAllDayEvents.slice(1).map((ev) => (
                     <button
                       key={ev.id}
                       type="button"
-                      className={`widget-allday-item${ev.done ? " done" : ""}`}
+                      aria-label={`${ev.title}，全天${ev.done ? "，已完成" : ""}`}
+                      className={`timeline-event card allday prio-${ev.priority}${detail?.id === ev.id ? " detailing" : ""}${ev.done ? " done" : ""}`}
                       onClick={(e) =>
-                        openDetail(ev.id, e.currentTarget.getBoundingClientRect())
+                        openDetail(
+                          ev.id,
+                          e.currentTarget.getBoundingClientRect(),
+                        )
                       }
                     >
-                      {/* 完成绿对号与主窗全天条 / 时间轴卡同款（划线 + 降淡由 .done 承担） */}
-                      {ev.done && (
-                        <Check
-                          size={11}
-                          strokeWidth={2.5}
-                          className="timeline-event-done-mark"
-                        />
-                      )}
-                      {ev.title}
+                      <span className="timeline-event-title">{ev.title}</span>
+                      <span className="allday-tail">
+                        {allDaySpan(ev) > 1 && (
+                          <span className="allday-span">
+                            跨{allDaySpan(ev)}天
+                          </span>
+                        )}
+                        {ev.recurrence && (
+                          <span className="allday-span" aria-hidden="true">
+                            <Repeat size={11} strokeWidth={2} />
+                          </span>
+                        )}
+                        {ev.done && (
+                          <Check
+                            size={12}
+                            strokeWidth={2.5}
+                            className="timeline-event-done-mark"
+                          />
+                        )}
+                      </span>
                     </button>
                   ))}
-                </div>
-              )}
+              </div>
             </div>
           )}
 
