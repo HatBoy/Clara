@@ -2350,7 +2350,7 @@ async function nowFollow(ctx) {
 // prev 守卫，2026-12-29 用户裁决）；看着别的日期则不切。Playwright 时钟设到今天 23:59:30 再快进：页内 Date 立刻
 // 跨日，但锚点 interval 是时钟安装前创建的、快进不触发它（2026-12-29 实证），须等真实 tick（≤ 75s）带着假 Date
 // 翻转——两个场景各等一次，约 2.5 分钟。假时钟会留在页上，本旅程只能最后跑；measure 的耗时取页内
-// performance.now，快进 24h 那步会记成 24h，属假象。
+// performance.now，A 步动作内的 2 分钟快进会计入其耗时（实测 178s = 120s 假时钟 + 约 58s 真实等待），属假象。
 async function midnightFlip(ctx) {
   const { page } = ctx;
   const steps = [];

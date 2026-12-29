@@ -482,13 +482,14 @@ function ScheduleCanvas({
 
   // 跨午夜自动切日（2026-12-29 用户裁决）：锚点换新引用时若正看着旧锚点日（刚成为昨天），就切到新一天并
   // 递增 followNonce 让「现在」线跟随重新对齐——任何时刻开着主窗看今天，跨日仍是今天、不必点「今天」；
-  // 看着别的日期则只更新今天高亮。按 React「state 变化时调整 state」的渲染期写法（prev 守卫 + 直接 setState，
-  // 绘制前立刻重渲染，不走 effect、不闪帧）
+  // 看着别的日期则只更新今天高亮。与手动翻页同口径（已打开的详情浮层随之收起）。按 React「state 变化时
+  // 调整 state」的渲染期写法（prev 守卫 + 直接 setState，绘制前立刻重渲染，不走 effect、不闪帧）；
+  // viewedDate 拷贝一份、不与锚点共享引用
   const [prevAnchor, setPrevAnchor] = useState(todayAnchor);
   if (prevAnchor !== todayAnchor) {
     setPrevAnchor(todayAnchor);
     if (isSameDay(viewedDate, prevAnchor)) {
-      setViewedDate(todayAnchor);
+      setViewedDate(new Date(todayAnchor));
       setFollowNonce((n) => n + 1);
     }
   }
