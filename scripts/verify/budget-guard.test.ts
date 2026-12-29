@@ -67,4 +67,17 @@ describe("dayHeadroom（每日展开负荷与预算余量）", () => {
     expect(out[0].loadMin).toBe(915);
     expect(out[0].headroomMin).toBe(-435);
   });
+
+  it("FREQ=DAILY;UNTIL 在截断日（含）之后不再计（_rule_occurs 口径；前端「删除此日程及后续」会产出该形态）", () => {
+    const rows = [row("2026-12-30T18:00:00", "2026-12-30T19:00:00", { recurrence_rule: "FREQ=DAILY;UNTIL=20270101T235959" })];
+    const out = dayHeadroom(rows, { fromDay: "2026-12-30", days: 4, budgetMin: 480 });
+    expect(out.map((d) => d.loadMin)).toEqual([60, 60, 60, 0]);
+  });
+
+  it("DAILY 实例跨午夜时与单次行同样按日拆分（day_busy_minutes 口径）：23:00 起 90 分钟 → 发生日 60 / 次日 30", () => {
+    const rows = [row("2026-12-30T23:00:00", "2026-12-31T00:30:00", { recurrence_rule: "FREQ=DAILY" })];
+    const out = dayHeadroom(rows, { fromDay: "2026-12-30", days: 3, budgetMin: 480 });
+    // 12-30 实例 → 60 落 12-30、30 落 12-31；12-31 实例 → 60 落 12-31、30 落 01-01；01-01 实例 → 60 落 01-01
+    expect(out.map((d) => d.loadMin)).toEqual([60, 90, 90]);
+  });
 });

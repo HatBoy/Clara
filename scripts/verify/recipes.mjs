@@ -532,16 +532,17 @@ async function chatPlanDraft({ page, step, assert, api, state, capture }) {
   );
   const settings = await api("GET", "/api/settings");
   const headroom = dayHeadroom(scheduled, { fromDay: today, days: 8, budgetMin: settings.work_minutes_per_day });
-  const minDur = Math.min(...unscheduled.map((t) => t.duration_mins || 60));
+  // 规划器只取前 PLANNER_MAX_CANDIDATES = 20 条候选（agents/common.py，与 /api/tasks?unscheduled=true 同序），最短时长按同一子集算
+  const minDur = Math.min(...unscheduled.slice(0, 20).map((t) => t.duration_mins || 60));
   // 今天只余 calendar_end − now 的钟点窗口（槽须 ≥ now），放不下最短候选时「空日豁免」不算数
-  const todayLeftMin = settings.calendar_end_min - (now.getHours() * 60 + now.getMinutes());
+  const todayLeftMin = Math.max(0, settings.calendar_end_min - (now.getHours() * 60 + now.getMinutes()));
   const todayRoom = todayLeftMin < minDur ? 0 : headroom[0].headroomMin ?? Infinity;
   const maxHeadroom = Math.max(todayRoom, ...headroom.slice(1).map((d) => d.headroomMin ?? Infinity));
+  // 失败路径上任一天为空日（null）都会让 maxHeadroom = Infinity 而通过，故此处 headroomMin 恒非 null
+  const fmtDay = (d, i) => (i === 0 && todayLeftMin < minDur ? `${d.day.slice(5)} 钟点仅余 ${todayLeftMin}m` : `${d.day.slice(5)} 余 ${d.headroomMin}m`);
   assert(
     maxHeadroom >= minDur,
-    `规划视野 8 日内每日预算余量都放不下最短候选（${minDur} 分钟）：${headroom
-      .map((d, i) => (i === 0 && todayLeftMin < minDur ? `${d.day.slice(5)} 钟点仅余 ${todayLeftMin}m` : `${d.day.slice(5)} ${d.headroomMin === null ? "空日" : `余 ${d.headroomMin}m`}`))
-      .join("、")}——前序旅程的重复系列会撑爆日预算，须在新鲜实例上跑（features/chat-plan-draft.md Gotchas）`,
+    `规划视野 8 日内每日预算余量都放不下最短候选（${minDur} 分钟）：${headroom.map(fmtDay).join("、")}——前序旅程的重复系列会撑爆日预算，须在新鲜实例上跑（features/chat-plan-draft.md Gotchas）`,
   );
   const panel = await ensureCopilotOpen({ page, step });
   const input = panel.getByRole("combobox", { name: "日程助手输入框" });
