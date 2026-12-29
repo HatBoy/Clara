@@ -1603,6 +1603,9 @@ function ScheduleCanvas({
                   return (
                     <div
                       key={`${b.id}-${b.dateOffset}`}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`${b.title}，全天${b.done ? "，已完成" : ""}`}
                       className={`timeline-event card allday prio-${b.priority}${drag?.eventId === b.id && drag.sourceOffset === weekOffsets[i] ? " dragging" : ""}${detail?.id === b.id && detail.offset === b.dateOffset ? " detailing" : ""}${b.done ? " done" : ""}`}
                       style={{
                         top: j * WEEK_ALLDAY_H,
@@ -1622,6 +1625,16 @@ function ScheduleCanvas({
                       onPointerMove={onCardPointerMove}
                       onPointerUp={onCardPointerUp}
                       onPointerCancel={onCardPointerUp}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          openDetail(
+                            b.id,
+                            b.dateOffset,
+                            e.currentTarget.getBoundingClientRect(),
+                          );
+                        }
+                      }}
                     >
                       <span className="week-allday-title">
                         <span className="week-allday-text">{b.title}</span>

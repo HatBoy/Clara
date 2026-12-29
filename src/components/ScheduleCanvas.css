@@ -493,10 +493,11 @@
    像素级对齐事件区；底缘 ::after 细线与下方 .timeline-grid 同宽，柔和区分全天与时段 */
 .schedule-allday-strip {
   position: relative;
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
 
-.schedule-allday-strip::after {
+.schedule-allday-strip::after,
+.week-allday-row::after {
   content: "";
   position: absolute;
   left: 64px;
@@ -572,16 +573,6 @@
   height: 24px;
 }
 
-.week-allday-row::after {
-  content: "";
-  position: absolute;
-  left: 64px;
-  right: 20px;
-  bottom: 0;
-  height: 1px;
-  background: var(--grid-line);
-}
-
 .week-allday-cols {
   position: absolute;
   left: 64px;
@@ -607,8 +598,11 @@
   right: 2px; /* 覆盖通用 right:20px，列内微留 2px 呼吸防邻列全天条碰撞 */
   padding: 0 6px 0 9px;
   border-radius: 6px; /* 24px 紧凑条对齐月视图 6px 圆角 */
-  cursor: grab; /* 可拖（天级平移，真机批与月视图对齐；日视图条仍点击开浮层） */
   touch-action: none; /* pointer 拖动优先于触摸滚动 */
+}
+
+.week-allday-cell .timeline-event.card.allday:not(.dragging) {
+  cursor: grab; /* 可拖（天级平移，真机批与月视图对齐；不覆盖 .dragging 的 grabbing） */
 }
 
 .week-allday-cell .timeline-event.card.allday::before {

@@ -351,7 +351,8 @@ html[data-theme="dark"] body {
    优先级左色条 / hover 与选中描边 / 完成划线与绿勾），底缘细线与下方时间轴柔和分隔 */
 .widget-allday {
   position: relative;
-  padding: 2px 20px 8px 64px;
+  /* 右侧 24px = 下方 .widget-scroll 内卡片 right:20px + 4px 细滚动条，保证右缘像素级对齐 */
+  padding: 2px 24px 8px 64px;
   margin-bottom: 2px;
   flex-shrink: 0;
 }
@@ -360,7 +361,7 @@ html[data-theme="dark"] body {
   content: "";
   position: absolute;
   left: 64px;
-  right: 20px;
+  right: 24px;
   bottom: 0;
   height: 1px;
   background: var(--grid-line);
@@ -391,6 +392,7 @@ html[data-theme="dark"] body {
   min-width: 0;
   height: 30px;
   padding: 0 9px 0 11px;
+  overflow: hidden; /* 30px 固定条高在窄窗或放大字号下防溢出叠行 */
   font-family: inherit;
   text-align: left;
 }
@@ -413,8 +415,6 @@ html[data-theme="dark"] body {
   border: 1.5px solid var(--border);
   border-radius: 8px;
   background: var(--glass-card);
-  backdrop-filter: var(--glass-blur-card);
-  box-shadow: var(--glass-rim);
   font-family: inherit;
   font-size: 11px;
   font-weight: 500;
