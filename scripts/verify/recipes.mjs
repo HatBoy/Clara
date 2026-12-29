@@ -13,6 +13,7 @@ import {
   waitReady,
   waitWidgetReady,
 } from "./lib.mjs";
+import { dayHeadroom } from "./budget-guard.mjs";
 
 const INBOX_BADGE = ".sidebar-nav .sidebar-nav-item:nth-child(2) .sidebar-badge";
 const badgeIs = (page, want) =>
@@ -514,8 +515,34 @@ async function statsChat({ page, step, assert, api, state }) {
  */
 async function chatPlanDraft({ page, step, assert, api, state, capture }) {
   assert(state.model, "真实模型旅程要求 up --with-model");
-  const before = (await api("GET", "/api/tasks?unscheduled=true")).length;
+  const unscheduled = await api("GET", "/api/tasks?unscheduled=true");
+  const before = unscheduled.length;
   assert(before >= 3, `需 ≥3 条未排期待办，实际 ${before}`);
+  // 预算护栏（2026-12-29 实证）：前序旅程落的 FREQ=DAILY 系列按日展开后把规划视野内每一天都撑过工时预算，
+  // 规划器必然 0 槽、模型改走文字回复——再等弹窗 180s 只是白等。按后端口径算 plan_slots 搜索视野
+  // （range(SLOT_MAX_DAYS + 1) = 今天起 8 日）的每日余量，连最短候选（bulk 短路对无时长取 60）都放不下
+  // 即报前置不满足（now-follow 钳位护栏同款）。
+  const p = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const today = `${now.getFullYear()}-${p(now.getMonth() + 1)}-${p(now.getDate())}`;
+  const horizonEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 8);
+  const scheduled = await api(
+    "GET",
+    `/api/tasks?start=${today}T00:00:00&end=${horizonEnd.getFullYear()}-${p(horizonEnd.getMonth() + 1)}-${p(horizonEnd.getDate())}T00:00:00`,
+  );
+  const settings = await api("GET", "/api/settings");
+  const headroom = dayHeadroom(scheduled, { fromDay: today, days: 8, budgetMin: settings.work_minutes_per_day });
+  const minDur = Math.min(...unscheduled.map((t) => t.duration_mins || 60));
+  // 今天只余 calendar_end − now 的钟点窗口（槽须 ≥ now），放不下最短候选时「空日豁免」不算数
+  const todayLeftMin = settings.calendar_end_min - (now.getHours() * 60 + now.getMinutes());
+  const todayRoom = todayLeftMin < minDur ? 0 : headroom[0].headroomMin ?? Infinity;
+  const maxHeadroom = Math.max(todayRoom, ...headroom.slice(1).map((d) => d.headroomMin ?? Infinity));
+  assert(
+    maxHeadroom >= minDur,
+    `规划视野 8 日内每日预算余量都放不下最短候选（${minDur} 分钟）：${headroom
+      .map((d, i) => (i === 0 && todayLeftMin < minDur ? `${d.day.slice(5)} 钟点仅余 ${todayLeftMin}m` : `${d.day.slice(5)} ${d.headroomMin === null ? "空日" : `余 ${d.headroomMin}m`}`))
+      .join("、")}——前序旅程的重复系列会撑爆日预算，须在新鲜实例上跑（features/chat-plan-draft.md Gotchas）`,
+  );
   const panel = await ensureCopilotOpen({ page, step });
   const input = panel.getByRole("combobox", { name: "日程助手输入框" });
   await input.fill("把收件箱里的待办都排了");
@@ -1472,7 +1499,7 @@ async function detailRecurringDone(ctx) {
 
 /** B4：小部件滞留 ≥3 次的日程 → 浮层破冰条「已顺延 3 次」+「排 15 分钟」→ 点击 → 后端多一个 15 分钟破冰块 → 通知「已排 15 分钟」。 */
 async function widgetDetailIcebreak(ctx) {
-  const { widget, api } = ctx;
+  const { widget, api, state } = ctx;
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
   const title = `小部件破冰-${Date.now().toString(36).slice(-4)}`;
@@ -1505,8 +1532,9 @@ async function widgetDetailIcebreak(ctx) {
       "点「排 15 分钟」→ 浮层收起 → 通知「已排 15 分钟」（零 LLM 落位）或「已加入收件箱」（今日预算已满）",
       () => detail.locator(".schedule-detail-icebreak button").click(),
       async () => {
-        await detail.waitFor({ state: "hidden", timeout: 10_000 });
-        await widget.locator(".widget-notice").filter({ hasText: /已排 15 分钟|已加入收件箱/ }).waitFor({ state: "visible", timeout: 10_000 });
+        // 有激活模型时破冰接口同步调 LLM 拆步（build_hardtask_brief 单次 ≤120s，实测 ~5s），浮层与通知要等它返回
+        await detail.waitFor({ state: "hidden", timeout: 60_000 });
+        await widget.locator(".widget-notice").filter({ hasText: /已排 15 分钟|已加入收件箱/ }).waitFor({ state: "visible", timeout: 60_000 });
       },
       { evidence: "widget-detail-icebreak-done" },
     ),
@@ -1520,9 +1548,12 @@ async function widgetDetailIcebreak(ctx) {
   const notice = await widget.locator(".widget-notice").textContent();
   ctx.assert(notice.includes(block.start_time ? "已排" : "收件箱"), `通知须与落位一致：破冰块 start_time=${block.start_time}，通知「${notice?.trim()}」`);
   const src = await api("GET", `/api/tasks/${created.id}`);
-  ctx.assert((src.subtasks ?? []).some((s) => s.title.includes("15 分钟启动")), "原任务应同步获得一条 15 分钟启动子任务");
+  const subs = src.subtasks ?? [];
+  ctx.assert(subs.length >= 1, `原任务应同步获得启动子任务，实际 ${JSON.stringify(subs)}`);
+  // 零模型回退固定「15 分钟启动：…」；有激活模型时子任务由 LLM 拆步命名（services.time_strategy.icebreak_stalled_task），只断言条数
+  if (!state.model) ctx.assert(subs.some((s) => s.title.includes("15 分钟启动")), `零模型实例上启动子任务应为「15 分钟启动」，实际 ${JSON.stringify(subs)}`);
   writes.stop();
-  steps.push({ label: `后端核验：恰多一个 15 分钟破冰块（${block.start_time ? "已落位 " + block.start_time : "入收件箱"}），原任务挂 15 分钟启动子任务`, ok: true });
+  steps.push({ label: `后端核验：恰多一个 15 分钟破冰块（${block.start_time ? "已落位 " + block.start_time : "入收件箱"}），原任务挂 ${state.model ? "LLM 拆步" : "15 分钟启动"}子任务`, ok: true });
   return { steps, sideEffects: { eventId: created.id, patchCount: 1 } };
 }
 
