@@ -1498,24 +1498,14 @@
   pointer-events: none;
 }
 
-/* 顶栏行：标题（展示/编辑）与右上角两钮同排 flex 布局——编辑框边框与标题
-   hover 底自然止于钮组左侧，不再与按钮重叠；align-items: flex-start 保证多行
-   标题时钮组锚在首行垂直居中（height: 28px 对齐首行 14.5×1.5+6px 盒高） */
-.schedule-detail-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-}
-
-/* 顶栏图标钮组（完成与关闭并列——轻动作聚合，删除回归底部 footer）：
-   两钮同形 22×22 圆角 6，右侧负 margin 4px 贴合浮层 10px 视觉角距 */
+/* 独立顶栏图标钮行（完成与关闭并列靠右，置于标题上方）：两钮同形 22×22 圆角 6，
+   上右负 margin 4px 贴合浮层 10px 视觉角距，下方留 4px 与整行标题自然分层 */
 .schedule-detail-topbar {
-  flex-shrink: 0;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 2px;
-  height: 28px;
-  margin-right: -4px;
+  margin: -4px -4px 4px 0;
 }
 
 .schedule-detail-topbar button {
@@ -1550,10 +1540,10 @@
   outline: none;
 }
 
+/* 标题与编辑框对称外扩 7px（6px 内距 + 1px 边框）抵消内距，正文左右与下方元信息对齐，
+   且展示/编辑切换零跳版、整行宽度不被顶栏按钮挤压 */
 .schedule-detail-title {
-  flex: 1;
-  min-width: 0;
-  margin: 0 0 0 -7px;
+  margin: 0 -7px;
   padding: 2px 6px;
   border: 1px solid transparent;
   border-radius: 7px;
@@ -1577,9 +1567,9 @@
 
 /* 内联标题编辑：复刻标题字号字重与边框盒避免切换跳版（口径同 .inbox-todo-title-input） */
 .schedule-detail-title-input {
-  flex: 1;
-  min-width: 0;
-  margin: 0 0 0 -7px;
+  display: block;
+  width: calc(100% + 14px);
+  margin: 0 -7px;
   padding: 2px 6px;
   border: 1px solid var(--accent-border);
   border-radius: 7px;

@@ -1,5 +1,5 @@
-// 日程详情浮层顶栏结构回归测试：标题（展示/编辑）与右上角「标记完成 / 关闭」钮组
-// 共处 .schedule-detail-header flex 容器，避免绝对定位钮压住编辑框或标题 hover 底
+// 日程详情浮层顶栏结构回归测试：右上角「标记完成 / 关闭」独立顶栏行置于标题上方，
+// 标题展示与编辑框占满整行宽度，避免按钮压住编辑框边框或与标题平齐拥挤
 import { createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -18,7 +18,7 @@ const sampleTask: ScheduledTask = {
 const noop = () => {};
 
 describe("ScheduleDetailPopover 顶栏布局结构", () => {
-  it("标题与右上角操作钮组同属 .schedule-detail-header 且按左标题右钮组排布", () => {
+  it("独立顶栏行位于标题上方，包含「标记完成」与「关闭」两钮", () => {
     const html = renderToStaticMarkup(
       <ScheduleDetailPopover
         task={sampleTask}
@@ -36,20 +36,20 @@ describe("ScheduleDetailPopover 顶栏布局结构", () => {
       />,
     );
 
-    const headerMatch = html.match(
-      /<div class="schedule-detail-header">([\s\S]*?)<\/div>\s*<div class="schedule-detail-meta">/,
+    const topbarMatch = html.match(
+      /<div class="schedule-detail-topbar">([\s\S]*?)<\/div>/,
     );
-    expect(headerMatch).not.toBeNull();
-    const headerHtml = headerMatch![1];
+    expect(topbarMatch).not.toBeNull();
+    const topbarHtml = topbarMatch![1];
+    expect(topbarHtml).toContain('class="schedule-detail-done"');
+    expect(topbarHtml).toContain('aria-label="标记完成"');
+    expect(topbarHtml).toContain('class="schedule-detail-close"');
+    expect(topbarHtml).toContain('aria-label="关闭详情"');
 
-    const titleIdx = headerHtml.indexOf('class="schedule-detail-title"');
-    const topbarIdx = headerHtml.indexOf('class="schedule-detail-topbar"');
-    expect(titleIdx).toBeGreaterThan(-1);
-    expect(topbarIdx).toBeGreaterThan(titleIdx);
-
-    expect(headerHtml).toContain('class="schedule-detail-done"');
-    expect(headerHtml).toContain('aria-label="标记完成"');
-    expect(headerHtml).toContain('class="schedule-detail-close"');
-    expect(headerHtml).toContain('aria-label="关闭详情"');
+    const topbarEndIdx = html.indexOf("</div>", html.indexOf('class="schedule-detail-topbar"'));
+    const titleIdx = html.indexOf('class="schedule-detail-title"');
+    const metaIdx = html.indexOf('class="schedule-detail-meta"');
+    expect(titleIdx).toBeGreaterThan(topbarEndIdx);
+    expect(metaIdx).toBeGreaterThan(titleIdx);
   });
 });
