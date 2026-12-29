@@ -4,8 +4,10 @@ import { epochDayOf, formatDoneAt } from "./api";
 import {
   applyCompletedPage,
   buildCompletedQueryParams,
+  buildCompletedScopeKey,
   COMPLETED_PAGE_SIZE,
   mergeFocusedCompletedTodo,
+  removeCompletedItem,
 } from "./completedTodos";
 
 function makeDoneTodo(id: string, doneAt: string, overrides: Partial<Task> = {}): Task {
@@ -118,5 +120,35 @@ describe("completedTodos helpers", () => {
     expect(formatDoneAt("2026-12-20T16:30:00", today, 2026)).toBe("12月20日 16:30");
     expect(formatDoneAt("2025-11-03T08:00:00", today, 2026)).toBe("2025年11月3日 08:00");
     expect(formatDoneAt(undefined, today, 2026)).toBe("");
+  });
+
+  it("removeCompletedItem removes target and decrements offset without going negative", () => {
+    const items = [
+      makeDoneTodo("1", "2026-12-29T12:00:00"),
+      makeDoneTodo("2", "2026-12-29T11:00:00"),
+    ];
+    const afterRemove = removeCompletedItem(items, 50, "1");
+    expect(afterRemove.items.map((t) => t.id)).toEqual(["2"]);
+    expect(afterRemove.offset).toBe(49);
+
+    // 不存在的 id 不扣减 offset
+    const noOp = removeCompletedItem(afterRemove.items, 49, "missing");
+    expect(noOp.offset).toBe(49);
+
+    // offset 为 0 时不变成负数
+    const clamped = removeCompletedItem(afterRemove.items, 0, "2");
+    expect(clamped.items).toEqual([]);
+    expect(clamped.offset).toBe(0);
+  });
+
+  it("buildCompletedScopeKey distinguishes inbox toggle and ignores project toggle", () => {
+    expect(buildCompletedScopeKey({ mode: "inbox", toggleOn: false })).toBe("inbox:none");
+    expect(buildCompletedScopeKey({ mode: "inbox", toggleOn: true })).toBe("inbox:all");
+    expect(
+      buildCompletedScopeKey({ mode: "project", toggleOn: false, projectId: "p-1" }),
+    ).toBe("project:p-1");
+    expect(
+      buildCompletedScopeKey({ mode: "project", toggleOn: true, projectId: "p-1" }),
+    ).toBe("project:p-1");
   });
 });

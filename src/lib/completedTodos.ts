@@ -19,6 +19,14 @@ export type CompletedQueryParams = {
   offset: number;
 };
 
+/** 计算已完成列表作用域键，用于判定当前已加载页是否与目标上下文匹配。 */
+export function buildCompletedScopeKey(scope: CompletedScope): string {
+  if (scope.mode === "project") {
+    return `project:${scope.projectId ?? ""}`;
+  }
+  return `inbox:${scope.toggleOn ? "all" : "none"}`;
+}
+
 /** 构造已完成未排期待办分页查询参数（多请求 1 条用于精确判定 hasMore）。 */
 export function buildCompletedQueryParams(
   scope: CompletedScope,
@@ -71,4 +79,18 @@ export function mergeFocusedCompletedTodo(items: Task[], target: Task): Task[] {
     if (ta !== tb) return tb.localeCompare(ta);
     return b.id.localeCompare(a.id);
   });
+}
+
+/** 从已完成列表移除单条并同步扣减后端 OFFSET，防后续「加载更多」跳过已前移的条目。 */
+export function removeCompletedItem(
+  items: Task[],
+  offset: number,
+  taskId: string,
+): { items: Task[]; offset: number } {
+  const nextItems = items.filter((t) => t.id !== taskId);
+  const removed = items.length - nextItems.length;
+  return {
+    items: nextItems,
+    offset: Math.max(0, offset - removed),
+  };
 }
