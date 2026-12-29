@@ -411,92 +411,95 @@ const ScheduleDetailPopover = forwardRef<ScheduleDetailPopoverHandle, Props>(
           maxHeight: `calc(100vh - 12px - ${top}px)`,
         }}
       >
-        {/* 顶栏两钮（2026-10-22 二次修订：完成与关闭并列——轻动作聚合；删除回归
-            底部 footer，破坏性操作远离关闭热区 + 确认气泡回向上弹主路径）。
+        {/* 顶栏行：标题（只读/内联编辑）与右上角两钮（完成 / 关闭）同排 flex 布局，
+            避免绝对定位钮压住编辑框边框与标题 hover 底。
             完成 = 即时 PATCH done 不走三问缓冲；未完成系列实例走 mode=this 实体化
             单次行标完成（主行与其余实例不动，后端闸同日放开）且收起浮层（锚点
-            语境已换行）；已完成取消直发——此时要么非系列要么已是例外实体 */}
-        <div className="schedule-detail-topbar">
-          <button
-            type="button"
-            className={`schedule-detail-done${task.done ? " on" : ""}`}
-            aria-pressed={!!task.done}
-            aria-label={task.done ? "取消完成" : "标记完成"}
-            title={task.done ? "取消完成" : "标记完成"}
-            onClick={() => {
-              if (task.recurrence && !task.done) {
-                onUpdateTask(
-                  task.id,
-                  { done: true },
-                  { mode: "this", date: dateKeyOfOffset(offset) },
-                );
-                onClose();
-              } else {
-                onUpdateTask(task.id, { done: !task.done });
-              }
-            }}
-          >
-            <Check size={14} strokeWidth={2.5} />
-          </button>
-          <button
-            type="button"
-            className="schedule-detail-close"
-            aria-label="关闭详情"
-            title="关闭 (Esc)"
-            onClick={() => closeDetail(true)}
-          >
-            <X size={14} strokeWidth={2} />
-          </button>
-        </div>
-        {editingTitle ? (
-          <input
-            className="schedule-detail-title-input"
-            aria-label="日程标题"
-            value={titleDraft}
-            maxLength={TITLE_MAX_LEN}
-            autoFocus
-            onChange={(e) => setTitleDraft(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
-              if (e.key === "Enter") finishTitle(true);
-              else if (e.key === "Escape") {
-                // 标题编辑中的 Esc 只取消编辑：阻止冒泡到 document 的关闭监听（root 处截断）
-                e.stopPropagation();
-                finishTitle(false);
-              }
-            }}
-            onBlur={() => {
-              // Enter/Esc 已主动退出的卸载 blur 被吞掉，仅失焦路径走到这里（保存）
-              if (skipTitleBlur.current) {
-                skipTitleBlur.current = false;
-                return;
-              }
-              finishTitle(true);
-            }}
-          />
-        ) : (
-          <p
-            className="schedule-detail-title"
-            role="button"
-            tabIndex={0}
-            title="编辑标题"
-            onClick={() => {
-              skipTitleBlur.current = false;
-              setTitleDraft(task.title);
-              setEditingTitle(true);
-            }}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
+            语境已换行）；已完成取消直发——此时要么非系列要么已是例外实体；删除回归
+            底部 footer，破坏性操作远离关闭热区 + 确认气泡回向上弹主路径 */}
+        <div className="schedule-detail-header">
+          {editingTitle ? (
+            <input
+              className="schedule-detail-title-input"
+              aria-label="日程标题"
+              value={titleDraft}
+              maxLength={TITLE_MAX_LEN}
+              autoFocus
+              onChange={(e) => setTitleDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.nativeEvent.isComposing) return; // IME 组合中不抢输入法的 Enter/Esc
+                if (e.key === "Enter") finishTitle(true);
+                else if (e.key === "Escape") {
+                  // 标题编辑中的 Esc 只取消编辑：阻止冒泡到 document 的关闭监听（root 处截断）
+                  e.stopPropagation();
+                  finishTitle(false);
+                }
+              }}
+              onBlur={() => {
+                // Enter/Esc 已主动退出的卸载 blur 被吞掉，仅失焦路径走到这里（保存）
+                if (skipTitleBlur.current) {
+                  skipTitleBlur.current = false;
+                  return;
+                }
+                finishTitle(true);
+              }}
+            />
+          ) : (
+            <p
+              className="schedule-detail-title"
+              role="button"
+              tabIndex={0}
+              title="编辑标题"
+              onClick={() => {
                 skipTitleBlur.current = false;
                 setTitleDraft(task.title);
                 setEditingTitle(true);
-              }
-            }}
-          >
-            {task.title}
-          </p>
-        )}
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  skipTitleBlur.current = false;
+                  setTitleDraft(task.title);
+                  setEditingTitle(true);
+                }
+              }}
+            >
+              {task.title}
+            </p>
+          )}
+          <div className="schedule-detail-topbar">
+            <button
+              type="button"
+              className={`schedule-detail-done${task.done ? " on" : ""}`}
+              aria-pressed={!!task.done}
+              aria-label={task.done ? "取消完成" : "标记完成"}
+              title={task.done ? "取消完成" : "标记完成"}
+              onClick={() => {
+                if (task.recurrence && !task.done) {
+                  onUpdateTask(
+                    task.id,
+                    { done: true },
+                    { mode: "this", date: dateKeyOfOffset(offset) },
+                  );
+                  onClose();
+                } else {
+                  onUpdateTask(task.id, { done: !task.done });
+                }
+              }}
+            >
+              <Check size={14} strokeWidth={2.5} />
+            </button>
+            <button
+              type="button"
+              className="schedule-detail-close"
+              aria-label="关闭详情"
+              title="关闭 (Esc)"
+              onClick={() => closeDetail(true)}
+            >
+              <X size={14} strokeWidth={2} />
+            </button>
+          </div>
+        </div>
         <div className="schedule-detail-meta">
           <Clock size={13} strokeWidth={2} />
           {task.allDay ? (
