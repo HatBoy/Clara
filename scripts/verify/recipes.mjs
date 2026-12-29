@@ -1592,12 +1592,14 @@ function cardSettledAt(scope, title, startHour) {
 /** 今日页引导层两面一致：精力轨道（自定义模式）/ 午休建议 / 会议缓冲 / 过载条两窗 DOM 摘要逐字段相等；
     按下高优卡 → 黄金专注区高亮 + 记忆红线透镜；拖动 → 专注预览条文案与后端 focus 预览同式，两窗相等；
     按下中优卡 → 只有红线透镜；小部件隐藏缓冲块 → 共享 localStorage，主窗重载后同消失。
-    须 16:00 后跑（日程落今天 08:00–15:15，防提醒触发）。 */
+    日程落今天 08:00–15:15：先经正式设置 API 关提醒（reminder_lead_min=null 且 sound=off 时后端 scan_due
+    直接短路，不发任何提醒），任何时刻都能跑——此前须 16:00 后是防临近日程的提醒弹窗打破两窗对照
+    （2026-12-29 改；隔离库一次性，同 up --with-model 关定时流的手法）。 */
 async function widgetTodayParity(ctx) {
   const { page, widget, api } = ctx;
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
-  ctx.assert(new Date().getHours() >= 16, "今日引导层旅程日程落今天 08:00–15:15（防提醒触发），须在 16:00 后运行");
+  await api("PATCH", "/api/settings", { reminder_lead_min: null, sound: "off" });
   const suffix = Date.now().toString(36).slice(-4);
   const p = (n) => String(n).padStart(2, "0");
   const now = new Date();
