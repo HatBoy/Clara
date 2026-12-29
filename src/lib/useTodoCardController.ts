@@ -7,15 +7,11 @@
 import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { durationText, isScheduled, type Task } from "../data/tasks";
+import { PRIORITY_ORDER, sortUnscheduledTodos } from "./todoSort";
+
+export { PRIORITY_ORDER };
 
 export type InboxQuickFilter = "all" | "high" | "short";
-
-/** 优先级排序权重（高 → 低），同优先级保持原序（Array.prototype.sort 稳定）。 */
-export const PRIORITY_ORDER: Record<Task["priority"], number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
-};
 
 /** 快筛过滤（高优 / ≤30m）：主窗项目模式与收件箱共源。 */
 export function applyInboxQuickFilter(
@@ -42,15 +38,11 @@ export function selectInboxTodos(
     byPriority: boolean;
   },
 ): Task[] {
-  let list = tasks.filter(
+  const unscheduled = tasks.filter(
     (t) => !isScheduled(t) && !t.done && (opts.includeProject || !t.project),
   );
-  if (opts.byPriority) {
-    list = list.sort(
-      (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
-    );
-  }
-  return applyInboxQuickFilter(list, opts.quickFilter);
+  const sorted = sortUnscheduledTodos(unscheduled, opts.byPriority);
+  return applyInboxQuickFilter(sorted, opts.quickFilter);
 }
 
 export type TodoEditDraft = Pick<

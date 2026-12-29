@@ -74,6 +74,8 @@ export type ApiTask = {
   project_id: string | null;
   source_key: string | null; // 采集/纪要溯源键（null = 手建；纪要回看区块消费，2026-11-10）
   reschedule_count?: number; // 累计改期次数（Batch 4 提案 3）
+  sort_order?: number; // 全局待办手动序（升序；稀疏整型）
+  created_at?: string; // 创建时刻（naive 本地 ISO；sort_order 相等时稳定兜底）
 };
 export type ApiProject = { id: string; name: string; color: string; starred: boolean };
 
@@ -706,6 +708,8 @@ export function toFrontendTask(t: ApiTask, projectNameById: Map<string, string>)
     doneAt: t.done_at ?? undefined,
     sourceKey: t.source_key ?? undefined,
     rescheduleCount: t.reschedule_count && t.reschedule_count > 0 ? t.reschedule_count : undefined,
+    sortOrder: t.sort_order ?? 0,
+    createdAt: t.created_at,
     dateOffset,
     start,
     end,
@@ -858,6 +862,15 @@ export const fetchEstimateHint = (title: string) =>
 //（err.detail 文案可直显）/ 404 不存在
 export const autoScheduleTask = (id: string) =>
   request<ApiTask>("POST", `/api/tasks/${id}/auto-schedule`);
+
+export type TaskReorderBody = {
+  before_id: string | null;
+  after_id: string | null;
+};
+
+/** 待办手动重排：返回本次所有发生 sort_order 变更的任务行（常规 1 条，局部重排时多条）。 */
+export const reorderTask = (id: string, body: TaskReorderBody) =>
+  request<ApiTask[]>("POST", `/api/tasks/${id}/reorder`, body);
 
 /** 滞留任务 15 分钟微启动破冰（Batch 4 提案 3 智能混合版，LLM 拆步 130s 超时） */
 export const icebreakTask = (id: string) =>

@@ -46,6 +46,10 @@ logger = logging.getLogger(__name__)
 FLASH_DELETE_SECONDS = 300
 # 场景 2 保留期：草稿流产软删后、物理清理前留供 AI 复盘"畏难情绪/伪需求"的天数
 SOFT_DELETE_TTL_DAYS = 7
+# 待办手动序稀疏步长：新建置顶与局部稀疏重排共用，减少日常单行拖拽触发重排频率
+SORT_ORDER_STEP = 1024
+# 局部重排窗口每槽最小目标间距（≥5 次连续折半插入不耗尽）
+_REBALANCE_MIN_SLOT_GAP = 32
 
 # DELETE/PATCH mode=this/following 的 date 参数格式（本地绝对日期，与前端 dateKeyOfOffset 同口径）
 _DATE_PATTERN = re.compile(r"^\d{4}-\d{2}-\d{2}$")
@@ -225,14 +229,18 @@ def list_tasks(
             )
             return tasks
         tasks = list(db.scalars(
-            base.where(Task.start_time.is_(None), Task.done_at.is_(None)).order_by(Task.sort_order)
+            base.where(Task.start_time.is_(None), Task.done_at.is_(None))
+            .order_by(Task.sort_order.asc(), Task.created_at.asc(), Task.id.asc())
         ))
         _attach_cancelled_dates(db, tasks)
         _attach_subtasks(db, tasks)
         # 高频路径 info→debug（优化批 3）：排期/收件箱每轮多查，日志回归流程图定位
         logger.debug("查询任务：未排期 %d 条", len(tasks))
         return tasks
-    tasks = list(db.scalars(_apply_range(base, start, end).order_by(Task.sort_order)))
+    tasks = list(db.scalars(
+        _apply_range(base, start, end)
+        .order_by(Task.sort_order.asc(), Task.created_at.asc(), Task.id.asc())
+    ))
     _attach_cancelled_dates(db, tasks)
     _attach_subtasks(db, tasks)
     if start is not None or end is not None:
@@ -380,8 +388,15 @@ def minutes_carryover_for_task(
     return {"done": done, "total": len(rows), "leftover": leftover}
 
 
-def create_task(db: Session, body: TaskCreate, *, task_id: str | None = None) -> Task:
-    """新建任务（快捷录入框）：sort_order 排全表末位，start_time 非空即 ever_scheduled。
+def create_task(
+    db: Session,
+    body: TaskCreate,
+    *,
+    task_id: str | None = None,
+    sort_order: int | None = None,
+) -> Task:
+    """新建任务（快捷录入框）：默认置顶（当前全表最小 sort_order - SORT_ORDER_STEP，
+    空表基准 0），start_time 非空即 ever_scheduled。
 
     校验与不变式同 update_task 口径：project_id 活性校验、end ⇒ start、end > start、
     start/end 齐备时 duration_mins 强制重算（排期计算优先于显式携带值）。
@@ -409,7 +424,9 @@ def create_task(db: Session, body: TaskCreate, *, task_id: str | None = None) ->
     elif start_time is not None and end_time is not None:
         # 耗时三字段一致性不变式（同 update_task）：排期齐备时 duration ≡ end-start
         duration_mins = round((end_time - start_time).total_seconds() / 60)
-    sort_order = db.scalar(select(func.coalesce(func.max(Task.sort_order), -1))) + 1
+    if sort_order is None:
+        min_order = db.scalar(select(func.min(Task.sort_order)))
+        sort_order = 0 if min_order is None else min_order - SORT_ORDER_STEP
     task = Task(
         id=task_id, title=body.title,
         duration_mins=duration_mins,
@@ -438,6 +455,141 @@ def create_task(db: Session, body: TaskCreate, *, task_id: str | None = None) ->
         f"排期 {body.start_time}" if body.start_time is not None else "未排期",
     )
     return task
+
+
+def reorder_task(
+    db: Session,
+    task_id: str,
+    *,
+    before_id: str | None = None,
+    after_id: str | None = None,
+) -> list[Task] | None:
+    """待办手动重排：将未排期未完成待办移动至 before_id 与 after_id 之间。
+
+    - 常规路径（移至顶部/底部，或两邻居差值 > 1）：仅写入被移动任务 1 行，
+      不触碰其他任务 updated_at，确保 WebDAV 整行 LWW 同步零冲突扩散。
+    - 间距耗尽（after.sort_order - before.sort_order <= 1）：在单事务内仅对
+      受影响的局部窗口按稀疏步长重新拉开间距，仅更新实际变化的行并返回全部变更行。
+    - 目标任务不存在返回 None（router 404）；非未排期未完成或边界非法抛 ValueError（422）。
+    """
+    task = _fetch_active(db, task_id)
+    if task is None:
+        return None
+    if task.start_time is not None or task.done_at is not None:
+        raise ValueError("仅未排期未完成的待办支持手动排序")
+    if before_id is None and after_id is None:
+        raise ValueError("缺少目标排序边界")
+    if before_id == task_id or after_id == task_id or (before_id is not None and before_id == after_id):
+        raise ValueError("排序边界无效")
+
+    before = _fetch_active(db, before_id) if before_id is not None else None
+    if before_id is not None and (before is None or before.start_time is not None or before.done_at is not None):
+        raise ValueError("参考任务不存在或不可参与待办排序")
+
+    after = _fetch_active(db, after_id) if after_id is not None else None
+    if after_id is not None and (after is None or after.start_time is not None or after.done_at is not None):
+        raise ValueError("参考任务不存在或不可参与待办排序")
+
+    if before is not None and after is not None and before.sort_order > after.sort_order:
+        raise ValueError("目标排序边界无效，请刷新后重试")
+
+    unscheduled_conds = (
+        Task.is_deleted.is_(False),
+        Task.start_time.is_(None),
+        Task.done_at.is_(None),
+    )
+
+    changed: list[Task] = []
+
+    if before is None and after is not None:
+        if task.sort_order < after.sort_order:
+            _attach_cancelled_dates(db, [task])
+            _attach_subtasks(db, [task])
+            return [task]
+        min_order = db.scalar(
+            select(func.min(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
+        )
+        base_min = min_order if min_order is not None else after.sort_order
+        task.sort_order = min(base_min, after.sort_order) - SORT_ORDER_STEP
+        changed = [task]
+    elif before is not None and after is None:
+        if task.sort_order > before.sort_order:
+            _attach_cancelled_dates(db, [task])
+            _attach_subtasks(db, [task])
+            return [task]
+        max_order = db.scalar(
+            select(func.max(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
+        )
+        base_max = max_order if max_order is not None else before.sort_order
+        task.sort_order = max(base_max, before.sort_order) + SORT_ORDER_STEP
+        changed = [task]
+    else:
+        assert before is not None and after is not None
+        if before.sort_order < task.sort_order < after.sort_order:
+            _attach_cancelled_dates(db, [task])
+            _attach_subtasks(db, [task])
+            return [task]
+        if after.sort_order - before.sort_order > 1:
+            task.sort_order = (before.sort_order + after.sort_order) // 2
+            changed = [task]
+        else:
+            # 区间耗尽：加载全部活跃未排期未完成待办，将 task 紧贴 before 之后插入，
+            # 围绕落点向外扩张局部窗口直到边界间距充足，仅写发生变化的槽位
+            ordered = list(db.scalars(
+                select(Task)
+                .where(*unscheduled_conds)
+                .order_by(Task.sort_order.asc(), Task.created_at.asc(), Task.id.asc())
+            ))
+            ordered = [t for t in ordered if t.id != task.id]
+            before_idx = next(i for i, t in enumerate(ordered) if t.id == before.id)
+            insert_idx = before_idx + 1
+            ordered.insert(insert_idx, task)
+
+            n = len(ordered)
+            left = max(0, insert_idx - 1)
+            right = min(n - 1, insert_idx + 1)
+            while left > 0 and right < n - 1:
+                lo = ordered[left - 1].sort_order
+                hi = ordered[right + 1].sort_order
+                count = right - left + 1
+                if hi - lo >= (count + 1) * _REBALANCE_MIN_SLOT_GAP:
+                    break
+                left -= 1
+                right += 1
+
+            count = right - left + 1
+            if left > 0 and right < n - 1:
+                lo = ordered[left - 1].sort_order
+                hi = ordered[right + 1].sort_order
+                step = (hi - lo) // (count + 1)
+                new_vals = [lo + step * (i + 1) for i in range(count)]
+            elif left == 0 and right == n - 1:
+                new_vals = [i * SORT_ORDER_STEP for i in range(n)]
+            elif left == 0:
+                hi = ordered[right + 1].sort_order
+                new_vals = [hi - SORT_ORDER_STEP * (count - i) for i in range(count)]
+            else:
+                lo = ordered[left - 1].sort_order
+                new_vals = [lo + SORT_ORDER_STEP * (i + 1) for i in range(count)]
+
+            for offset_i, new_val in enumerate(new_vals):
+                row = ordered[left + offset_i]
+                if row.sort_order != new_val:
+                    row.sort_order = new_val
+                    changed.append(row)
+            if all(r.id != task.id for r in changed):
+                changed.append(task)
+
+    db.commit()
+    for row in changed:
+        db.refresh(row)
+    _attach_cancelled_dates(db, changed)
+    _attach_subtasks(db, changed)
+    logger.info(
+        "重排待办 id=%s（before=%s, after=%s），更新 %d 行",
+        task.id, before_id, after_id, len(changed),
+    )
+    return changed
 
 
 # —— 行为遥测（2026-11-03 记忆重构批 5）：update_task 单点写，前端零改动 ——————
@@ -1402,7 +1554,14 @@ def apply_plan_entries(db: Session, entries: list[dict]) -> list[Task]:
             source_fingerprint=fp if isinstance(fp, str) and fp else None,
             source_evidence=ev if isinstance(ev, str) and ev else None,
         ))
-    created = [create_task(db, body) for body in bodies]
+    created: list[Task] = []
+    if bodies:
+        min_order = db.scalar(select(func.min(Task.sort_order)))
+        base_order = (0 if min_order is None else min_order) - len(bodies) * SORT_ORDER_STEP
+        created = [
+            create_task(db, body, sort_order=base_order + i * SORT_ORDER_STEP)
+            for i, body in enumerate(bodies)
+        ]
     for tid, patch in updates:
         updated = update_task(db, tid, patch, mode="all")
         if updated is not None:

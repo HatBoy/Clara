@@ -1096,7 +1096,7 @@ def test_materialize_exception_inherits_sort_order(client: TestClient, seeded_db
 
 
 def test_create_task_201_minimal_shape(client: TestClient, seeded_db):
-    # 仅 title：未排期、priority 默认 medium、ever_scheduled False、sort_order 排 seed 末位
+    # 仅 title：未排期、priority 默认 medium、ever_scheduled False、sort_order 新建置顶（小于 seed 最小序 0）
     resp = client.post("/api/tasks", json={"title": "看书"})
     assert resp.status_code == 201
     body = resp.json()
@@ -1106,7 +1106,7 @@ def test_create_task_201_minimal_shape(client: TestClient, seeded_db):
     with TestingSessionLocal() as db:
         task = db.get(Task, body["id"])
         assert task.priority == 2 and task.ever_scheduled is False
-        assert task.sort_order == 117  # seed 117 条 sort_order 0..116，新任务排末位
+        assert task.sort_order < 0  # seed 117 条 sort_order 0..116，新建默认置顶
 
 
 def test_create_task_scheduled_forces_duration(client: TestClient, seeded_db):
@@ -1178,12 +1178,12 @@ def test_create_task_bad_rrule_422(client: TestClient, seeded_db):
     assert resp.status_code == 422
 
 
-def test_create_task_sort_order_increments(client: TestClient, seeded_db):
+def test_create_task_sort_order_prepends(client: TestClient, seeded_db):
     a = client.post("/api/tasks", json={"title": "第一个"}).json()
     b = client.post("/api/tasks", json={"title": "第二个"}).json()
     assert b["id"] != a["id"]
     with TestingSessionLocal() as db:
-        assert db.get(Task, b["id"]).sort_order == db.get(Task, a["id"]).sort_order + 1
+        assert db.get(Task, b["id"]).sort_order < db.get(Task, a["id"]).sort_order
 
 
 def test_create_task_notes_passthrough(client: TestClient, seeded_db):

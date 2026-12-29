@@ -259,6 +259,41 @@
   border-color: var(--scrim-soft);
 }
 
+/* 待办手动排序拖拽态与上/下插入指示线（用 ::after，不冲突左缘优先级色条 ::before） */
+.inbox-todo.dragging {
+  opacity: 0.45;
+}
+
+.inbox-todo.drop-before::after,
+.inbox-todo.drop-after::after {
+  content: "";
+  position: absolute;
+  left: 6px;
+  right: 6px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 6px var(--accent-soft);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.inbox-todo.drop-before::after {
+  top: -7px;
+}
+
+.inbox-todo.drop-after::after {
+  bottom: -7px;
+}
+
+.widget-todo.drop-before::after {
+  top: -5px;
+}
+
+.widget-todo.drop-after::after {
+  bottom: -5px;
+}
+
 /* 优先级色条（卡片左缘，同日历卡 .timeline-event.card::before 的位置语言）：高=红 中=琥珀 低=绿 */
 .inbox-todo::before {
   content: "";

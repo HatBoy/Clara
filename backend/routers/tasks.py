@@ -23,7 +23,7 @@ from sqlalchemy.orm import Session
 
 from agents.engine import auto_schedule_run  # routers→agents 先例（ai_coach 同款）
 from database import get_db
-from schemas import ProposalOut, TaskCreate, TaskOut, TaskSplitIn, TaskUpdate, _to_naive_local
+from schemas import ProposalOut, TaskCreate, TaskOut, TaskReorderIn, TaskSplitIn, TaskUpdate, _to_naive_local
 from services import task_split, tasks as task_service
 from services.llm import NoActiveModelError
 from services.task_split import TaskSplitConflictError, TaskSplitUnavailableError
@@ -116,6 +116,28 @@ def split_task(
         raise HTTPException(status_code=422, detail=str(e)) from e
     except (TaskSplitUnavailableError, NoActiveModelError) as e:
         raise HTTPException(status_code=503, detail=str(e)) from e
+
+
+@router.post("/{task_id}/reorder", response_model=list[TaskOut])
+def reorder_task(
+    task_id: str,
+    body: TaskReorderIn,
+    db: Session = Depends(get_db),
+):
+    """待办手动重排：将未排期未完成待办移动至 before_id 与 after_id 之间，
+    常规路径仅单行写入，间距耗尽时局部稀疏拉开并返回全部变更行。"""
+    try:
+        updated = task_service.reorder_task(
+            db,
+            task_id,
+            before_id=body.before_id,
+            after_id=body.after_id,
+        )
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
+    if updated is None:
+        raise HTTPException(status_code=404, detail="任务不存在")
+    return updated
 
 
 @router.get("/{task_id}", response_model=TaskOut)

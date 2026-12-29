@@ -46,9 +46,10 @@ describe("InboxPanel 已完成入口与只读回看卡片", () => {
     expect(html).toContain(">≤30m<");
     expect(html).toContain('class="inbox-filter-pill completed"');
     expect(html).toContain(">已完成<");
-    // 排序按钮在未完成视图默认启用
-    expect(html).toContain('aria-label="切换优先级排序"');
-    expect(html).not.toContain('aria-label="切换优先级排序" aria-pressed="false" disabled=""');
+    // 排序按钮在未完成视图默认启用，文案反映按优先级排序（同优先级按手动排序）
+    expect(html).toContain('aria-label="当前按优先级排序，切换为按手动排序"');
+    expect(html).toContain('title="按优先级排序（同优先级按手动排序）"');
+    expect(html).not.toContain('aria-pressed="false" disabled=""');
   });
 
   it("CompletedTodoCard 禁拖、无编辑与排期按钮、支持取消完成与删除，展开只读展示备注与子任务", () => {

@@ -27,12 +27,12 @@ describe("WidgetInboxFilterBar 收件箱筛选与排序栏", () => {
     expect(rightMatch).not.toBeNull();
     const rightHtml = rightMatch![1];
 
-    const sortIdx = rightHtml.indexOf('aria-label="切换优先级排序"');
+    const sortIdx = rightHtml.indexOf('aria-label="当前按优先级排序，切换为按手动排序"');
     const allTodosIdx = rightHtml.indexOf(">所有待办<");
     expect(sortIdx).toBeGreaterThan(-1);
     expect(allTodosIdx).toBeGreaterThan(sortIdx);
     expect(rightHtml).toContain('class="inbox-sort on"');
-    expect(rightHtml).toContain('title="按优先级排序"');
+    expect(rightHtml).toContain('title="按优先级排序（同优先级按手动排序）"');
     expect(rightHtml).toContain('aria-pressed="true"');
   });
 
@@ -49,7 +49,8 @@ describe("WidgetInboxFilterBar 收件箱筛选与排序栏", () => {
     );
 
     expect(html).toContain('class="inbox-sort"');
-    expect(html).toContain('title="按默认排序"');
+    expect(html).toContain('title="按手动排序"');
+    expect(html).toContain('aria-label="当前按手动排序，切换为按优先级排序"');
     expect(html).toContain('class="widget-filter-pill on" title="显示已归属项目的未排期待办">所有待办<');
   });
 });

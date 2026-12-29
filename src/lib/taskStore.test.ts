@@ -15,6 +15,7 @@ import {
   mapTask,
   removeTasks,
   renameProject,
+  reorderTodo,
   resetTaskStorePort,
   scheduleTask,
   setProjects,
@@ -105,6 +106,9 @@ function createMemoryPort() {
         duration_mins: 60,
       }),
     ),
+    reorderTask: vi.fn(async (id) => [
+      makeApiTask({ id, title: "重排任务", sort_order: 1536 }),
+    ]),
     createProject: vi.fn(async (name, color) =>
       makeApiProject({ id: "p-new", name, color }),
     ),
@@ -560,5 +564,86 @@ describe("taskStore", () => {
     expect(peerEvents).toEqual([
       { from: "main", payload: { kind: "delete", taskIds: ["t-done-off"] } },
     ]);
+  });
+
+  it("reorderTodo optimistically updates sortOrder, merges server rebalance rows, and broadcasts upsert", async () => {
+    const { port, peerEvents } = createMemoryPort();
+    port.reorderTask = vi.fn(async () => [
+      makeApiTask({ id: "t-a", title: "A", sort_order: 0 }),
+      makeApiTask({ id: "t-c", title: "C", sort_order: 1024 }),
+      makeApiTask({ id: "t-b", title: "B", sort_order: 2048 }),
+    ]);
+    setTaskStorePort(port);
+    upsertTasks([
+      makeTask("t-a", "A", { sortOrder: 0 }),
+      makeTask("t-b", "B", { sortOrder: 1 }),
+      makeTask("t-c", "C", { sortOrder: 2 }),
+    ]);
+
+    const promise = reorderTodo(
+      "t-c",
+      { beforeId: "t-a", afterId: "t-b", optimisticSortOrder: 0.5 },
+      { source: "widget" },
+    );
+
+    // 同步乐观更新已落地
+    expect(getSnapshot().tasks.find((t) => t.id === "t-c")?.sortOrder).toBe(0.5);
+
+    await promise;
+
+    expect(port.reorderTask).toHaveBeenCalledWith("t-c", {
+      before_id: "t-a",
+      after_id: "t-b",
+    });
+    const byId = new Map(getSnapshot().tasks.map((t) => [t.id, t]));
+    expect(byId.get("t-a")?.sortOrder).toBe(0);
+    expect(byId.get("t-c")?.sortOrder).toBe(1024);
+    expect(byId.get("t-b")?.sortOrder).toBe(2048);
+
+    // 广播包含全部重排变更行
+    const lastPeer = peerEvents[peerEvents.length - 1];
+    expect(lastPeer.from).toBe("widget");
+    expect(lastPeer.payload.kind).toBe("upsert");
+    if (lastPeer.payload.kind === "upsert") {
+      expect(lastPeer.payload.tasks?.map((t) => [t.id, t.sortOrder])).toEqual([
+        ["t-a", 0],
+        ["t-c", 1024],
+        ["t-b", 2048],
+      ]);
+    }
+  });
+
+  it("reorderTodo rolls back via backend refetch and broadcasts reload on error", async () => {
+    const { port, peerEvents } = createMemoryPort();
+    port.reorderTask = vi.fn(async () => {
+      throw new Error("network down");
+    });
+    port.fetchTasks = vi.fn(async (params) =>
+      params?.unscheduled
+        ? [
+            makeApiTask({ id: "t-a", title: "A", sort_order: 1024 }),
+            makeApiTask({ id: "t-b", title: "B", sort_order: 2048 }),
+          ]
+        : [],
+    );
+    setTaskStorePort(port);
+    upsertTasks([
+      makeTask("t-a", "A", { sortOrder: 1024 }),
+      makeTask("t-b", "B", { sortOrder: 2048 }),
+    ]);
+
+    const onError = vi.fn();
+    await reorderTodo(
+      "t-b",
+      { beforeId: null, afterId: "t-a", optimisticSortOrder: 0 },
+      { source: "main", onError },
+    );
+
+    // 失败后从后端回滚为真实 sortOrder，并通知对端 reload
+    await vi.waitFor(() => {
+      expect(getSnapshot().tasks.find((t) => t.id === "t-b")?.sortOrder).toBe(2048);
+    });
+    expect(onError).toHaveBeenCalled();
+    expect(peerEvents.some((e) => e.from === "main" && e.payload.kind === "reload")).toBe(true);
   });
 });

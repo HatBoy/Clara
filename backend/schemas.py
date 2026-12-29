@@ -72,9 +72,9 @@ class TaskOut(BaseModel):
     """任务响应体（所有 GET 的返回形状）。
 
     recurrence_rule 按 RRULE 字符串原样返回，解析在前端适配层（src/lib/rrule.ts）做。
-    original_time / reschedule_count / sort_order 前端不消费，不暴露；parent_id 暴露供
-    前端识别活体例外行（"仅修改此日程"实体化的单次实体，据此禁用重复设置入口——
-    service 层拒绝例外行原地转系列），其余例外元数据仍不暴露。
+    original_time 前端不消费，不暴露；sort_order 暴露供前端待办手动序（Manual Order）
+    排序与乐观更新；parent_id 暴露供前端识别活体例外行（"仅修改此日程"实体化的单次实体，
+    据此禁用重复设置入口——service 层拒绝例外行原地转系列），其余例外元数据仍不暴露。
     """
 
     model_config = ConfigDict(from_attributes=True)  # 允许直接从 ORM 对象构造
@@ -95,6 +95,8 @@ class TaskOut(BaseModel):
     cancelled_dates: Optional[list[str]] = None
     # 累计改期次数（Batch 4 提案 3：≥3 次未完成任务在前端触发「15 分钟破冰」徽标与建议）
     reschedule_count: int = 0
+    # 全局待办手动序（升序；稀疏整型，常规重排仅单行写）
+    sort_order: int = 0
     project_id: Optional[str] = None  # 空 = 纯收件箱
     priority: Priority
     notes: Optional[str] = None
@@ -288,6 +290,16 @@ class TaskSplitIn(BaseModel):
     mode: SplitMode = "auto"
     instruction: str | None = Field(default=None, max_length=500)
     allow_rule_fallback: bool = True
+
+
+class TaskReorderIn(BaseModel):
+    """待办手动排序入参（POST /api/tasks/{task_id}/reorder）。
+
+    before_id = 目标位置前驱任务 id（位于上方）；after_id = 目标位置后继任务 id（位于下方）。
+    移至顶部仅传 after_id，移至底部仅传 before_id，移至两卡之间同传。"""
+
+    before_id: str | None = None
+    after_id: str | None = None
 # 收件箱单卡按钮 POST /api/tasks/{id}/auto-schedule（单 TaskOut，纯规则直落；
 # 同日决策：批量「安排全部」按钮退役，多任务批量排期全走对话草案卡）。
 # ---- 应用设置（单行资源 /api/settings）----

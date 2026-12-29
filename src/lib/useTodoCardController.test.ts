@@ -423,12 +423,12 @@ describe("estimate hint pure helpers", () => {
 
 describe("selectInboxTodos（主窗与小部件收件箱共源筛选与排序）", () => {
   const sampleTasks: Task[] = [
-    { id: "low-inbox", title: "低优无项目", priority: "low", minutes: 15 },
-    { id: "high-proj", title: "高优项目", priority: "high", project: "研发", minutes: 60 },
-    { id: "med-inbox", title: "中优无项目", priority: "medium", minutes: 30 },
-    { id: "high-inbox", title: "高优无项目", priority: "high", minutes: 45 },
-    { id: "done-inbox", title: "已完成", priority: "high", done: true },
-    { id: "sched-inbox", title: "已排期", priority: "high", dateOffset: 0, start: 10 },
+    { id: "low-inbox", title: "低优无项目", priority: "low", minutes: 15, sortOrder: 0 },
+    { id: "high-proj", title: "高优项目", priority: "high", project: "研发", minutes: 60, sortOrder: 1024 },
+    { id: "med-inbox", title: "中优无项目", priority: "medium", minutes: 30, sortOrder: 2048 },
+    { id: "high-inbox", title: "高优无项目", priority: "high", minutes: 45, sortOrder: 3072 },
+    { id: "done-inbox", title: "已完成", priority: "high", done: true, sortOrder: 4096 },
+    { id: "sched-inbox", title: "已排期", priority: "high", dateOffset: 0, start: 10, sortOrder: 5120 },
   ];
 
   it("默认按优先级高→低排序且隐藏项目/已完成/已排期任务", () => {
@@ -440,8 +440,8 @@ describe("selectInboxTodos（主窗与小部件收件箱共源筛选与排序）
     expect(res.map((t) => t.id)).toEqual(["high-inbox", "med-inbox", "low-inbox"]);
   });
 
-  it("关闭优先级排序时保持原序，不破坏输入数组顺序", () => {
-    const res = selectInboxTodos(sampleTasks, {
+  it("关闭优先级排序时显式按 sortOrder 升序排列，不受输入数组顺序影响", () => {
+    const res = selectInboxTodos([...sampleTasks].reverse(), {
       includeProject: false,
       quickFilter: "all",
       byPriority: false,

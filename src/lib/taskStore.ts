@@ -28,6 +28,7 @@ import {
   fetchProjects as apiFetchProjects,
   fetchTasks as apiFetchTasks,
   priorityToNum,
+  reorderTask as apiReorderTask,
   scheduleToISO,
   toFrontendProject,
   toFrontendTask,
@@ -39,6 +40,7 @@ import {
   type ProjectPatchBody,
   type TaskCreateBody,
   type TaskPatchBody,
+  type TaskReorderBody,
 } from "./api";
 import { taskDurationMins } from "./longTaskPrompt";
 import { toRrule } from "./rrule";
@@ -62,6 +64,7 @@ export type TaskStorePort = {
   ) => Promise<ApiTask>;
   deleteTask: (taskId: string, opts?: SeriesOpts) => Promise<void>;
   autoScheduleTask: (taskId: string) => Promise<ApiTask>;
+  reorderTask: (taskId: string, body: TaskReorderBody) => Promise<ApiTask[]>;
   createProject: (name: string, color: string) => Promise<ApiProject>;
   updateProject: (
     projectId: string,
@@ -82,6 +85,7 @@ const defaultPort: TaskStorePort = {
   updateTask: apiUpdateTask,
   deleteTask: apiDeleteTask,
   autoScheduleTask: apiAutoScheduleTask,
+  reorderTask: apiReorderTask,
   createProject: apiCreateProject,
   updateProject: apiUpdateProject,
   deleteProject: apiDeleteProject,
@@ -598,6 +602,43 @@ export async function autoScheduleTaskById(
   port.notifyPeer(opts.source, { kind: "upsert", tasks: [frontend] });
   opts.onSuccess?.();
   return frontend;
+}
+
+/** 待办手动重排：先乐观更新并通知对端，再调后端落库并合并全部变更行（含局部重排多行）；
+ * 失败走既有错误自愈流程回滚本窗并向对端发 reload。 */
+export async function reorderTodo(
+  taskId: string,
+  params: {
+    beforeId: string | null;
+    afterId: string | null;
+    optimisticSortOrder: number;
+  },
+  opts: {
+    source: WindowSource;
+    onSuccess?: (updated: Task[]) => void;
+    onError?: (label: string, err: unknown) => void;
+  },
+): Promise<void> {
+  const src = tasks.find((t) => t.id === taskId);
+  mapTask(taskId, (t) => ({ ...t, sortOrder: params.optimisticSortOrder }));
+  if (src) {
+    port.notifyPeer(opts.source, {
+      kind: "upsert",
+      tasks: [{ ...src, sortOrder: params.optimisticSortOrder }],
+    });
+  }
+  try {
+    const saved = await port.reorderTask(taskId, {
+      before_id: params.beforeId,
+      after_id: params.afterId,
+    });
+    const mapped = saved.map(mapApiTask);
+    upsertTasks(mapped);
+    port.notifyPeer(opts.source, { kind: "upsert", tasks: mapped });
+    opts.onSuccess?.(mapped);
+  } catch (e) {
+    recoverFromWriteError(opts.source, "待办排序保存失败", e, opts.onError);
+  }
 }
 
 /** 重命名项目（同步更新项目列表与归属任务）。 */

@@ -48,6 +48,16 @@ import {
 } from "../lib/completedTodos";
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
+  MAIN_SORT_PREF_KEY,
+  compareManualOrder,
+  readSortByPriority,
+  resolveTodoReorder,
+  sortButtonAriaLabel,
+  sortButtonTitle,
+  writeSortByPriority,
+  type DropPosition,
+} from "../lib/todoSort";
+import {
   applyEstimateHint,
   applyInboxQuickFilter,
   pickDurationPreset,
@@ -285,6 +295,7 @@ function InboxPanel({
   project,
   projects,
   onUpdateTask,
+  onReorderTask,
   onDeleteTask,
   onAutoSchedule,
   onIcebreakTask,
@@ -309,6 +320,15 @@ function InboxPanel({
   projects: Project[];
   // 待办字段编辑（patch 合并：title/note/minutes+duration/priority）
   onUpdateTask: (taskId: string, patch: Partial<Task>) => void;
+  // 待办手动重排（未排期未完成待办列表内拖拽）
+  onReorderTask?: (
+    taskId: string,
+    params: {
+      beforeId: string | null;
+      afterId: string | null;
+      optimisticSortOrder: number;
+    },
+  ) => void;
   // 删除待办
   onDeleteTask: (taskId: string) => void;
   // 一键智能安排（统一排期引擎，纯规则直落）：返回排期后的任务供精准提示与定位
@@ -358,8 +378,29 @@ function InboxPanel({
     mode === "project" && projectToggleOn !== undefined
       ? projectToggleOn
       : toggleOn;
-  // 列表排序（默认按优先级高→低，仅作用于未排期组；再点头部按钮切回原序）
-  const [byPriority, setByPriority] = useState(true);
+  // 列表排序（默认按优先级高→低，同优先级内按待办手动序；本机持久化记忆）
+  const [byPriority, setByPriority] = useState(() =>
+    readSortByPriority(MAIN_SORT_PREF_KEY),
+  );
+  const toggleByPriority = () => {
+    setByPriority((prev) => {
+      const next = !prev;
+      writeSortByPriority(MAIN_SORT_PREF_KEY, next);
+      return next;
+    });
+  };
+  // 列表内待办手动重排拖拽状态（仅未排期未完成待办触发；拖离列表入日历/侧栏时自动清除指示线）
+  const draggingIdRef = useRef<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<{
+    targetId: string;
+    position: DropPosition;
+  } | null>(null);
+  const clearDragReorder = () => {
+    draggingIdRef.current = null;
+    setDraggingId(null);
+    setDropIndicator(null);
+  };
   // 共享待办卡片编辑与列表键盘导航控制器（与 WidgetWindow 共用单源）
   const {
     expandedId,
@@ -796,14 +837,16 @@ function InboxPanel({
             (t.recurrence !== undefined ? seriesAlive(t) : t.dateOffset >= 0))),
     );
     // 未排期在前（需行动优先），已排期按 dateOffset+start 升序垫后（近 → 远）——
-    // 已排期是时间承诺，两种排序下恒保持时间序；未排期组默认按优先级高→低（可切回原序）
+    // 已排期是时间承诺，两种排序下恒保持时间序；未排期组按待办手动序（开启优先级时主序高→低，同级按手动序）
     list = mine.sort((a, b) => {
       if (isScheduled(a) !== isScheduled(b)) return isScheduled(a) ? 1 : -1;
       if (isScheduled(a) && isScheduled(b))
         return a.dateOffset - b.dateOffset || a.start - b.start;
-      return byPriority
-        ? PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
-        : 0;
+      if (byPriority) {
+        const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+        if (pDiff !== 0) return pDiff;
+      }
+      return compareManualOrder(a, b);
     });
     list = applyInboxQuickFilter(list, quickFilter);
   } else {
@@ -814,6 +857,8 @@ function InboxPanel({
       byPriority,
     });
   }
+  // 当前可见的未排期未完成待办子集（用于拖拽重排边界解析，已排期与已完成段不参与）
+  const unscheduledVisible = list.filter((t) => !isScheduled(t) && !t.done);
 
   const filteredEmpty =
     mode === "inbox" &&
@@ -853,17 +898,11 @@ function InboxPanel({
           <button
             type="button"
             className={`inbox-sort${!showCompleted && byPriority ? " on" : ""}`}
-            title={
-              showCompleted
-                ? "已完成列表固定按完成时间倒序"
-                : byPriority
-                  ? "按优先级排序"
-                  : "按默认排序"
-            }
-            aria-label="切换优先级排序"
+            title={sortButtonTitle(byPriority, showCompleted)}
+            aria-label={sortButtonAriaLabel(byPriority)}
             aria-pressed={!showCompleted && byPriority}
             disabled={showCompleted}
-            onClick={() => setByPriority((v) => !v)}
+            onClick={toggleByPriority}
           >
             <ArrowUpDown size={16} strokeWidth={2} />
           </button>
@@ -1009,6 +1048,11 @@ function InboxPanel({
           aria-label={mode === "project" ? "项目任务列表" : "收件箱待办列表"}
           aria-activedescendant={kbFocusId ? `inbox-item-${kbFocusId}` : undefined}
           tabIndex={0}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDropIndicator(null);
+            }
+          }}
           onKeyDown={(e) =>
             handleListKeyDown(list, e, {
               onFocus: (next) => {
@@ -1250,21 +1294,24 @@ function InboxPanel({
                   </button>
                 </>
               );
+              const isDragging = draggingId === todo.id;
+              const dropPos =
+                dropIndicator?.targetId === todo.id
+                  ? dropIndicator.position
+                  : null;
               return (
                 <div
                   key={todo.id}
                   id={`inbox-item-${todo.id}`}
                   role="option"
                   aria-selected={kbFocusId === todo.id}
-                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}`}
+                  className={`inbox-todo prio-${todo.priority}${scheduled && todo.recurrence ? " plain" : ""}${todo.done ? " done" : ""}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${focusFlash === todo.id ? " focus-flash" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}${isDragging ? " dragging" : ""}${dropPos === "before" ? " drop-before" : ""}${dropPos === "after" ? " drop-after" : ""}`}
                   data-task-id={todo.id}
                   onClick={() => setKbFocusId(todo.id)}
                   /* 拖拽（2026-11-10 已排期单次行放开，与待办一致）：未排期全可拖
-                     （含系列——拖入日历 = 首次排期，规则成系列预设）；已排期仅单次
-                     可拖（拖入 = 保时长平移改期，时长靠不变式 minutes ≡ end-start
-                     在落点换算保真）；已排期重复系列禁拖——列表行是系列语义，拖一下
-                     = 重锚定整系列基准日（所有实例跟着挪），误伤面太大，实例级改期
-                     走日历拖拽既有能力 */
+                     （列表内拖拽触发待办手动排序，拖往日历 = 首次排期，拖往侧栏 = 归属项目）；
+                     已排期仅单次可拖（仅拖往日历保时长平移改期，不参与列表手动排序）；
+                     已排期重复系列禁拖——列表行是系列语义，实例级改期走日历拖拽 */
                   draggable={!editActive && (!scheduled || !todo.recurrence)}
                   onDragStart={
                     scheduled && todo.recurrence
@@ -1281,8 +1328,70 @@ function InboxPanel({
                               minutes: todo.minutes ?? null,
                             }),
                           );
+                          if (!scheduled && !todo.done) {
+                            draggingIdRef.current = todo.id;
+                            setDraggingId(todo.id);
+                          }
                         }
                   }
+                  onDragOver={
+                    !scheduled && !todo.done && onReorderTask
+                      ? (e) => {
+                          const draggedId = draggingIdRef.current;
+                          if (!draggedId) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const position: DropPosition =
+                            e.clientY < rect.top + rect.height / 2
+                              ? "before"
+                              : "after";
+                          const plan = resolveTodoReorder({
+                            visibleTodos: unscheduledVisible,
+                            draggedId,
+                            targetId: todo.id,
+                            position,
+                            byPriority,
+                          });
+                          if (!plan) {
+                            if (dropIndicator !== null) setDropIndicator(null);
+                            return;
+                          }
+                          e.preventDefault();
+                          e.dataTransfer.dropEffect = "move";
+                          if (
+                            dropIndicator?.targetId !== todo.id ||
+                            dropIndicator.position !== position
+                          ) {
+                            setDropIndicator({ targetId: todo.id, position });
+                          }
+                        }
+                      : undefined
+                  }
+                  onDrop={
+                    !scheduled && !todo.done && onReorderTask
+                      ? (e) => {
+                          const draggedId = draggingIdRef.current;
+                          if (!draggedId) return;
+                          const rect = e.currentTarget.getBoundingClientRect();
+                          const position: DropPosition =
+                            e.clientY < rect.top + rect.height / 2
+                              ? "before"
+                              : "after";
+                          const plan = resolveTodoReorder({
+                            visibleTodos: unscheduledVisible,
+                            draggedId,
+                            targetId: todo.id,
+                            position,
+                            byPriority,
+                          });
+                          clearDragReorder();
+                          if (!plan) return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          onReorderTask(draggedId, plan);
+                        }
+                      : undefined
+                  }
+                  onDragEnd={clearDragReorder}
                 >
                   {/* 行首完成钮（2026-11-10 已排期单次行补齐，与未排期一致）：
                       未完成单次行（未排期/已排期，含例外实体行——后端 recurrence

@@ -52,6 +52,16 @@ import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
+import { TODO_MIME } from "../lib/dnd";
+import {
+  WIDGET_SORT_PREF_KEY,
+  readSortByPriority,
+  resolveTodoReorder,
+  sortButtonAriaLabel,
+  sortButtonTitle,
+  writeSortByPriority,
+  type DropPosition,
+} from "../lib/todoSort";
 import {
   selectInboxTodos,
   useTodoCardController,
@@ -174,8 +184,8 @@ export function WidgetInboxFilterBar({
         <button
           type="button"
           className={`inbox-sort${byPriority ? " on" : ""}`}
-          title={byPriority ? "按优先级排序" : "按默认排序"}
-          aria-label="切换优先级排序"
+          title={sortButtonTitle(byPriority)}
+          aria-label={sortButtonAriaLabel(byPriority)}
           aria-pressed={byPriority}
           onClick={onToggleSort}
         >
@@ -256,7 +266,27 @@ function WidgetWindow() {
   // —— 收件箱筛选、排序与共享待办卡片编辑控制器 ——
   const [quickFilter, setQuickFilter] = useState<InboxQuickFilter>("all");
   const [includeProject, setIncludeProject] = useState(false);
-  const [byPriority, setByPriority] = useState(true);
+  const [byPriority, setByPriority] = useState(() =>
+    readSortByPriority(WIDGET_SORT_PREF_KEY),
+  );
+  const toggleByPriority = () => {
+    setByPriority((prev) => {
+      const next = !prev;
+      writeSortByPriority(WIDGET_SORT_PREF_KEY, next);
+      return next;
+    });
+  };
+  const draggingIdRef = useRef<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<{
+    targetId: string;
+    position: DropPosition;
+  } | null>(null);
+  const clearDragReorder = () => {
+    draggingIdRef.current = null;
+    setDraggingId(null);
+    setDropIndicator(null);
+  };
 
   const handleWriteError = (label: string, e: unknown) => {
     console.error(label, e);
@@ -613,6 +643,20 @@ function WidgetWindow() {
     void taskStore.updateTaskFields(taskId, patch, {
       source: "widget",
       series: opts,
+      onError: handleWriteError,
+    });
+  };
+
+  const handleReorderTask = (
+    taskId: string,
+    params: {
+      beforeId: string | null;
+      afterId: string | null;
+      optimisticSortOrder: number;
+    },
+  ) => {
+    void taskStore.reorderTodo(taskId, params, {
+      source: "widget",
       onError: handleWriteError,
     });
   };
@@ -1153,7 +1197,7 @@ function WidgetWindow() {
             byPriority={byPriority}
             includeProject={includeProject}
             onSelectFilter={setQuickFilter}
-            onToggleSort={() => setByPriority((v) => !v)}
+            onToggleSort={toggleByPriority}
             onToggleAllTodos={() => setIncludeProject((v) => !v)}
           />
           <div
@@ -1161,6 +1205,11 @@ function WidgetWindow() {
             role="listbox"
             aria-label="待办列表"
             tabIndex={0}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDropIndicator(null);
+              }
+            }}
             onKeyDown={(e) =>
               handleListKeyDown(inboxList, e, {
                 onComplete: completeTodo,
@@ -1282,13 +1331,84 @@ function WidgetWindow() {
                     </button>
                   </>
                 );
+                const editActive = expanded || editingId === todo.id;
+                const isDragging = draggingId === todo.id;
+                const dropPos =
+                  dropIndicator?.targetId === todo.id
+                    ? dropIndicator.position
+                    : null;
                 return (
                   <div
                     key={todo.id}
                     role="option"
                     aria-selected={kbFocusId === todo.id}
+                    data-task-id={todo.id}
                     onClick={() => setKbFocusId(todo.id)}
-                    className={`inbox-todo prio-${todo.priority}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${kbFocusId === todo.id ? " kb-focus" : ""} widget-todo`}
+                    draggable={!editActive}
+                    onDragStart={(e) => {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData(
+                        TODO_MIME,
+                        JSON.stringify({
+                          id: todo.id,
+                          title: todo.title,
+                          minutes: todo.minutes ?? null,
+                        }),
+                      );
+                      draggingIdRef.current = todo.id;
+                      setDraggingId(todo.id);
+                    }}
+                    onDragOver={(e) => {
+                      const draggedId = draggingIdRef.current;
+                      if (!draggedId) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position: DropPosition =
+                        e.clientY < rect.top + rect.height / 2
+                          ? "before"
+                          : "after";
+                      const plan = resolveTodoReorder({
+                        visibleTodos: inboxList,
+                        draggedId,
+                        targetId: todo.id,
+                        position,
+                        byPriority,
+                      });
+                      if (!plan) {
+                        if (dropIndicator !== null) setDropIndicator(null);
+                        return;
+                      }
+                      e.preventDefault();
+                      e.dataTransfer.dropEffect = "move";
+                      if (
+                        dropIndicator?.targetId !== todo.id ||
+                        dropIndicator.position !== position
+                      ) {
+                        setDropIndicator({ targetId: todo.id, position });
+                      }
+                    }}
+                    onDrop={(e) => {
+                      const draggedId = draggingIdRef.current;
+                      if (!draggedId) return;
+                      const rect = e.currentTarget.getBoundingClientRect();
+                      const position: DropPosition =
+                        e.clientY < rect.top + rect.height / 2
+                          ? "before"
+                          : "after";
+                      const plan = resolveTodoReorder({
+                        visibleTodos: inboxList,
+                        draggedId,
+                        targetId: todo.id,
+                        position,
+                        byPriority,
+                      });
+                      clearDragReorder();
+                      if (!plan) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      handleReorderTask(draggedId, plan);
+                    }}
+                    onDragEnd={clearDragReorder}
+                    className={`inbox-todo prio-${todo.priority}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}${isDragging ? " dragging" : ""}${dropPos === "before" ? " drop-before" : ""}${dropPos === "after" ? " drop-after" : ""} widget-todo`}
                   >
                     {todo.recurrence ? (
                       <span

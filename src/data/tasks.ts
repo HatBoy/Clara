@@ -57,6 +57,10 @@ export type Task = {
   sourceKey?: string;
   /** 累计改期次数（Batch 4 提案 3：≥3 次未完成触发 15 分钟微启动破冰提示） */
   rescheduleCount?: number;
+  /** 全局待办手动序（升序；所有未排期未完成待办共享） */
+  sortOrder?: number;
+  /** 创建时刻（naive 本地 ISO；sortOrder 相等时的稳定排序兜底） */
+  createdAt?: string;
   /** 以下三项 dateOffset 与 start 同时有值即"已排期"（dateOffset 为相对运行当天的天偏移；小时小数表分钟） */
   dateOffset?: number;
   start?: number;

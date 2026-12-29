@@ -1027,6 +1027,23 @@ function App() {
     [refreshUndo, handleWriteError, maybePromptLongTask],
   );
 
+  const handleReorderTask = useCallback(
+    (
+      taskId: string,
+      params: {
+        beforeId: string | null;
+        afterId: string | null;
+        optimisticSortOrder: number;
+      },
+    ) => {
+      void taskStore.reorderTodo(taskId, params, {
+        source: "main",
+        onError: handleWriteError,
+      });
+    },
+    [handleWriteError],
+  );
+
   const handleDeleteTask = useCallback(
     (
       taskId: string,
@@ -1763,6 +1780,7 @@ function App() {
                 }
                 projects={projects}
                 onUpdateTask={handleUpdateTask}
+                onReorderTask={handleReorderTask}
                 onDeleteTask={handleDeleteTask}
                 onAutoSchedule={handleAutoSchedule}
                 onIcebreakTask={handleIcebreakTask}
