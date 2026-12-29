@@ -480,6 +480,19 @@ function ScheduleCanvas({
     return () => clearInterval(id);
   }, []);
 
+  // 跨午夜自动切日（2026-12-29 用户裁决）：锚点换新引用时若正看着旧锚点日（刚成为昨天），就切到新一天并
+  // 递增 followNonce 让「现在」线跟随重新对齐——任何时刻开着主窗看今天，跨日仍是今天、不必点「今天」；
+  // 看着别的日期则只更新今天高亮。按 React「state 变化时调整 state」的渲染期写法（prev 守卫 + 直接 setState，
+  // 绘制前立刻重渲染，不走 effect、不闪帧）
+  const [prevAnchor, setPrevAnchor] = useState(todayAnchor);
+  if (prevAnchor !== todayAnchor) {
+    setPrevAnchor(todayAnchor);
+    if (isSameDay(viewedDate, prevAnchor)) {
+      setViewedDate(todayAnchor);
+      setFollowNonce((n) => n + 1);
+    }
+  }
+
   const isToday = isSameDay(viewedDate, todayAnchor);
   const dateText = `${viewedDate.getFullYear()}年${viewedDate.getMonth() + 1}月${viewedDate.getDate()}日`;
   // 日视图头部：农历/节气/节日追加在副行末（方案 1：星期 · 周数 · 农历，口径同周/月视图 lunarDayMeta）

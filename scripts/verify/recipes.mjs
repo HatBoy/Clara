@@ -2345,6 +2345,63 @@ async function nowFollow(ctx) {
   return { steps, sideEffects: {} };
 }
 
+// —— 主窗跨午夜自动切日（midnight-flip）——
+// 「今天」锚点的 60s tick 跨午夜换新引用时，正看着旧锚点日就自动切到新一天并重新跟随（ScheduleCanvas 渲染期
+// prev 守卫，2026-12-29 用户裁决）；看着别的日期则不切。Playwright 时钟设到今天 23:59:30 再快进：页内 Date 立刻
+// 跨日，但锚点 interval 是时钟安装前创建的、快进不触发它（2026-12-29 实证），须等真实 tick（≤ 75s）带着假 Date
+// 翻转——两个场景各等一次，约 2.5 分钟。假时钟会留在页上，本旅程只能最后跑；measure 的耗时取页内
+// performance.now，快进 24h 那步会记成 24h，属假象。
+async function midnightFlip(ctx) {
+  const { page } = ctx;
+  const steps = [];
+  const MAIN = ".schedule-scroll";
+  const today = new Date();
+  const next = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1);
+  const afterNext = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 2);
+  const label = (d) => `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+  const dateIs = (text) => page.waitForFunction((t) => document.querySelector(".schedule-date")?.textContent.trim() === t, text, { timeout: 75_000 });
+  // 月视图今天格随锚点走：等它落到某一天 = 锚点 tick 已触发的可观察信号
+  const todayCellIs = (d) => page.waitForFunction((x) => document.querySelector(".month-cell.today .month-date-num")?.textContent.trim() === String(x), d.getDate(), { timeout: 75_000 });
+  const scrollTopOf = () => page.evaluate((s) => document.querySelector(s).scrollTop, MAIN);
+  const segment = (name) => page.locator(".schedule-segment").filter({ hasText: new RegExp(`^${name}$`) });
+  const realLabel = await page.locator(".timeline-now-label").textContent().catch(() => null);
+  ctx.assert(realLabel && !realLabel.startsWith("00:0"), `前置：主窗日视图今天应有「现在」线标签，且真实时刻不在 00:0x（否则 A 的标签断言无判别力），实际 ${realLabel}`);
+
+  // A：正看着今天、滚轮滚离（跟随暂停）→ 跨午夜 → 自动切到新一天并归位（00:0x 落点钳顶 → scrollTop 0）
+  await wheelAway(page, MAIN, 240);
+  await nowLineDetached(page, MAIN);
+  const pausedAt = await scrollTopOf();
+  await page.clock.install({ time: new Date(today.getFullYear(), today.getMonth(), today.getDate(), 23, 59, 30) });
+  steps.push(
+    await ctx.step("A：时钟 23:59:30 快进 2 分钟跨午夜 → 等锚点 tick → 日期自动切到新一天、红线重现、时间轴归位", () => page.clock.fastForward("02:00"), async () => {
+      await page.waitForFunction(() => new Date().getHours() === 0 && new Date().getMinutes() === 1, null, { timeout: 5_000 });
+      await dateIs(label(next));
+      await page.waitForFunction((s) => !!document.querySelector(s)?.querySelector(".timeline-now-line") && document.querySelector(s).scrollTop === 0, MAIN, { timeout: 5_000 });
+    }, { evidence: "midnight-flip-after" }),
+  );
+  const nowLabel = await page.locator(".timeline-now-label").textContent().catch(() => null);
+  ctx.assert((await scrollTopOf()) === 0, `A：跨日后应从滚离位置 ${pausedAt} 归位到新一天落点（00:0x 钳顶 0），实际 scrollTop=${await scrollTopOf()}`);
+  ctx.assert(nowLabel !== null && nowLabel !== realLabel && nowLabel.startsWith("00:0"), `A：红线标签应反映新一天 00:0x，实际 ${nowLabel}（跨日前 ${realLabel}）`);
+  steps.push({ label: "A：几何", ok: true, pausedAt, afterScrollTop: 0, nowLabel, realLabel });
+
+  // B：翻回「前一天」（= 旧锚点日）→ 月视图看着今天格 → 再跨一次午夜：今天格随锚点走到新一天（tick 已触发）→
+  //    回日视图日期仍是前一天（不切日）、无红线；对照点「今天」落到新一天
+  await page.getByRole("button", { name: "前一天" }).click();
+  await dateIs(label(today));
+  await segment("月").click();
+  await todayCellIs(next);
+  await page.clock.fastForward(24 * 3600_000 + 120_000);
+  steps.push(await ctx.step("B：看着前一天，再跨一次午夜 → 等今天格随锚点走到新一天（锚点 tick 已触发）", () => {}, () => todayCellIs(afterNext)));
+  await segment("日").click();
+  await dateIs(label(today));
+  ctx.assert((await page.locator(".timeline-now-line").count()) === 0, "B：看着别的日期跨午夜不应有「现在」线");
+  steps.push({ label: "B：回日视图 → 日期仍停在前一天、无红线（不切日）", ok: true, evidence: await ctx.capture("midnight-flip-other-day") });
+  await page.getByRole("button", { name: "今天" }).click();
+  await dateIs(label(afterNext));
+  steps.push({ label: "对照：点「今天」落到第二个新一天", ok: true });
+  return { steps, sideEffects: {} };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -2371,4 +2428,5 @@ export const recipes = {
   "widget-today-parity": widgetTodayParity,
   "widget-today-quick-add": widgetTodayQuickAdd,
   "now-follow": nowFollow,
+  "midnight-flip": midnightFlip,
 };
