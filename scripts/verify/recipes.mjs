@@ -3,7 +3,7 @@
  * 与 .claude/skills/verify-clara/features/*.md 一一对应：改旅程须同步改特性文件。
  * ctx 由 verify-clara.mjs 注入：{ page, widget, on, capture, measure, step, assert, api, sleep }。
  */
-/* global document, window, localStorage, MutationObserver, performance */
+/* global document, window, localStorage, MutationObserver, performance, Element */
 
 import {
   focusWindow,
@@ -2288,6 +2288,35 @@ async function nowFollow(ctx) {
   await nowLineScrollMatches(page, MAIN, dayStart);
   await nowLineScrollMatches(widget, WIDGET, dayStart);
   steps.push({ label: "两窗跟随态各跨一个分钟 tick，红线仍贴 30% 落点", ok: true, main: await nowLineState(page, MAIN), widget: await nowLineState(widget, WIDGET), widgetScrollLog: await widgetLog() });
+
+  // —— 滚离后 30 分钟自动归位（用户定）：真机等不了 30 分钟，用 Playwright 时钟快进——install 后时间照常流动，
+  //    fastForward 一次性触发到期定时器，rAF 由模拟时钟驱动（waitForFunction 不受影响）。假时钟会留在该页上，
+  //    故放在旅程最后、两窗各自验证：29 分钟仍暂停、31 分钟平滑归位；暂停期间再滚则从最后一次滚离重新计时 ——
+  const scrollTopOf = (scope, sel) => scope.evaluate((s) => document.querySelector(s).scrollTop, sel);
+  for (const [name, scope, sel, sctx] of [["小部件", widget, WIDGET, widgetCtx], ["主窗", page, MAIN, ctx]]) {
+    await scope.clock.install();
+    await wheelAway(scope, sel, 240);
+    await nowLineDetached(scope, sel);
+    const pausedAt = await scrollTopOf(scope, sel);
+    await scope.clock.fastForward("29:00");
+    await nowLineDetached(scope, sel); // 29 分钟：仍在滚离位置（提前归位即超时失败）
+    ctx.assert((await scrollTopOf(scope, sel)) === pausedAt, `${name}：滚离 29 分钟 scrollTop 应不变：${pausedAt} → ${await scrollTopOf(scope, sel)}`);
+    await scope.clock.fastForward("02:00");
+    await nowLineScrollMatches(scope, sel, dayStart);
+    steps.push({ label: `${name}：滚离后 29 分钟仍暂停，31 分钟平滑归位到「现在」`, ok: true, pausedAt, evidence: await sctx.capture(`now-follow-${name === "小部件" ? "widget" : "main"}-auto-return`) });
+    // 暂停期间再滚重新计时：归位后再滚离 → 20 分钟后再滚一次 → 从第二次滚离起 15 分钟仍暂停、31 分钟归位
+    await wheelAway(scope, sel, 240);
+    await nowLineDetached(scope, sel);
+    await scope.clock.fastForward("20:00");
+    await nowLineDetached(scope, sel);
+    await wheelAway(scope, sel, 120);
+    const pausedAt2 = await scrollTopOf(scope, sel);
+    await scope.clock.fastForward("15:00");
+    ctx.assert((await scrollTopOf(scope, sel)) === pausedAt2, `${name}：第二次滚离起 15 分钟不得归位：${pausedAt2} → ${await scrollTopOf(scope, sel)}`);
+    await scope.clock.fastForward("16:00");
+    await nowLineScrollMatches(scope, sel, dayStart);
+    steps.push({ label: `${name}：暂停期间再滚重新计时（第二次滚离起 31 分钟归位）`, ok: true, pausedAt: pausedAt2 });
+  }
   return { steps, sideEffects: {} };
 }
 
