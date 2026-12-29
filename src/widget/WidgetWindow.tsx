@@ -714,7 +714,7 @@ function WidgetWindow() {
   // 月 → 日待滚动同款）
   const { jumpTo, highlightedTaskId } = useScheduleJump(scrollRef, START);
   const pendingJumpRef = useRef<{ startHour: number; id: string } | null>(null);
-  // 「现在」线跟随（与主窗同一 hook）：今日 tab 激活即红线落在视口 35% 并随分钟对齐；手动滚离暂停，
+  // 「现在」线跟随（与主窗同一 hook）：今日 tab 激活即红线落在视口 30% 并随分钟对齐、窗口尺寸变化时按当前视口重算；手动滚离暂停，
   // 切回今日 tab / 跨日（日期键变化）重新跟随
   useNowFollow(scrollRef, START, tab === "today", dateKeyOfOffset(0));
 

@@ -7,13 +7,15 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { HOUR_HEIGHT } from "./scheduleTime";
 
-/** 定位落点：目标时刻行落在滚动容器视口约 35% 高度处；早段钟点为负钳到 0（时间轴顶）。 */
+/** 定位落点：目标时刻行落在滚动容器视口 ratio 高度处（默认 35%，主窗定位链口径）；早段钟点为负钳到 0（时间轴顶）。
+ *  「现在」线跟随传 0.3（用户定：红线恒在视口 30% 高度处）——两个比例刻意不同，互不牵动。 */
 export function jumpScrollTop(
   hour: number,
   startHour: number,
   viewportHeight: number,
+  ratio = 0.35,
 ): number {
-  return Math.max(0, (hour - startHour) * HOUR_HEIGHT - viewportHeight * 0.35);
+  return Math.max(0, (hour - startHour) * HOUR_HEIGHT - viewportHeight * ratio);
 }
 
 /**

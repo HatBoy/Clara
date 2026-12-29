@@ -2110,37 +2110,43 @@ async function widgetTodayQuickAdd(ctx) {
 }
 
 // —— 「现在」线跟随（now-follow）——
-// 两窗「今日」视图：红线恒落在滚动容器视口 35% 高度处（与定位链同一落点公式），每分钟 tick 对齐；用户滚轮滚离
-// 即暂停（下一分钟不拽回）；主窗点「今天」/ 小部件切回收件箱再切回 → 重新对齐并恢复跟随。须等分钟边界（≤70s × 2）。
+// 两窗「今日」视图：红线恒落在滚动容器视口 30% 高度处（用户定，2026-12-29；定位链 jumpTo 的 35% 是另一口径），
+// 每分钟 tick 对齐、窗口尺寸变化按当前视口重新对齐；用户滚轮滚离即暂停（下一分钟不拽回、改尺寸也不拽回）；
+// 主窗点「今天」/ 小部件切回收件箱再切回 → 重新对齐并恢复跟随。须等分钟边界（≤70s × 2）。
+const NOW_LINE_RATIO = 0.3;
 
-/** 「现在」线相对 35% 落点的像素偏差 + 当前 scrollTop + HH:MM 标签（主窗 / 小部件同句柄，容器选择器不同）。 */
+/** 「现在」线相对落点的像素偏差 + 当前 scrollTop / 视口高 + HH:MM 标签（主窗 / 小部件同句柄，容器选择器不同）。 */
 function nowLineState(scope, sel) {
-  return scope.evaluate((s) => {
-    const el = document.querySelector(s);
-    const line = el?.querySelector(".timeline-now-line");
-    if (!el || !line) return null;
-    // 落点公式以时间轴原点为基准：.timeline 的 top 随滚动变，加回 scrollTop 才是容器内的时间轴原点（= 容器顶 + padding-top 7px，公式不含、与定位链同一偏差）
-    const origin = el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop;
-    return {
-      offset: Math.round((line.getBoundingClientRect().top - origin - el.clientHeight * 0.35) * 10) / 10,
-      scrollTop: el.scrollTop,
-      label: el.querySelector(".timeline-now-label")?.textContent.trim() ?? null,
-    };
-  }, sel);
+  return scope.evaluate(
+    ([s, ratio]) => {
+      const el = document.querySelector(s);
+      const line = el?.querySelector(".timeline-now-line");
+      if (!el || !line) return null;
+      // 落点公式以时间轴原点为基准：.timeline 的 top 随滚动变，加回 scrollTop 才是容器内的时间轴原点（= 容器顶 + padding-top 7px，公式不含、与定位链同一偏差）
+      const origin = el.querySelector(".timeline").getBoundingClientRect().top + el.scrollTop;
+      return {
+        offset: Math.round((line.getBoundingClientRect().top - origin - el.clientHeight * ratio) * 10) / 10,
+        scrollTop: el.scrollTop,
+        clientHeight: el.clientHeight,
+        label: el.querySelector(".timeline-now-label")?.textContent.trim() ?? null,
+      };
+    },
+    [sel, NOW_LINE_RATIO],
+  );
 }
 
-/** 等红线贴回落点：落点公式 max(0, (now − START) × 80 − 0.35 × 视口) 钳到 0 时（上午早段红线距轴顶不足 35% 视口）
+/** 等红线贴回落点：落点公式 max(0, (now − START) × 80 − ratio × 视口) 钳到 0 时（上午早段红线距轴顶不足 ratio 视口）
     视图在时间轴顶即为对齐；否则 |偏差| ≤ 2px（follow 容差 8px 之内）。 */
 function nowLineAnchored(scope, sel) {
   return scope.waitForFunction(
-    (s) => {
+    ([s, ratio]) => {
       const el = document.querySelector(s);
       const line = el?.querySelector(".timeline-now-line");
       if (!el || !line) return false;
       if (el.scrollTop <= 0) return true;
-      return Math.abs(line.getBoundingClientRect().top - (el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop) - el.clientHeight * 0.35) <= 2;
+      return Math.abs(line.getBoundingClientRect().top - (el.querySelector(".timeline").getBoundingClientRect().top + el.scrollTop) - el.clientHeight * ratio) <= 2;
     },
-    sel,
+    [sel, NOW_LINE_RATIO],
     { timeout: 10_000 },
   );
 }
@@ -2148,15 +2154,21 @@ function nowLineAnchored(scope, sel) {
 /** 等红线离开落点 8px 以外且不在轴顶（用户已滚离）。 */
 function nowLineDetached(scope, sel) {
   return scope.waitForFunction(
-    (s) => {
+    ([s, ratio]) => {
       const el = document.querySelector(s);
       const line = el?.querySelector(".timeline-now-line");
       if (!el || !line || el.scrollTop <= 0) return false;
-      return Math.abs(line.getBoundingClientRect().top - (el.querySelector('.timeline').getBoundingClientRect().top + el.scrollTop) - el.clientHeight * 0.35) > 8;
+      return Math.abs(line.getBoundingClientRect().top - (el.querySelector(".timeline").getBoundingClientRect().top + el.scrollTop) - el.clientHeight * ratio) > 8;
     },
-    sel,
+    [sel, NOW_LINE_RATIO],
     { timeout: 5_000 },
   );
+}
+
+/** 经 Tauri 改窗口逻辑尺寸（label "main" / "widget"），等 innerWidth/innerHeight 到位。 */
+async function resizeWindow(page, label, width, height, scope) {
+  await page.evaluate(([l, w, h]) => window.__TAURI_INTERNALS__.invoke("plugin:window|set_size", { label: l, value: { Logical: { width: w, height: h } } }), [label, width, height]);
+  await scope.waitForFunction(([w, h]) => window.innerWidth === w && window.innerHeight === h, [width, height], { timeout: 10_000 });
 }
 
 /** 等下一个分钟 tick（HH:MM 标签变化）。 */
@@ -2174,20 +2186,68 @@ async function wheelAway(scope, sel, delta) {
   await scope.mouse.wheel(0, delta);
 }
 
+/** 严格落点核验：scrollTop 与公式 max(0, (now − START) × 80 − ratio × 视口) 误差 ≤ 2px（钳顶时同样成立——
+    用来证明尺寸变化后按当前视口重算，而不是靠「在轴顶就算对齐」蒙混）。 */
+function nowLineScrollMatches(scope, sel, startHour) {
+  return scope.waitForFunction(
+    ([s, ratio, start]) => {
+      const el = document.querySelector(s);
+      if (!el) return false;
+      const d = new Date();
+      const expected = Math.max(0, (d.getHours() + d.getMinutes() / 60 - start) * 80 - el.clientHeight * ratio);
+      return Math.abs(el.scrollTop - expected) <= 2;
+    },
+    [sel, NOW_LINE_RATIO, startHour],
+    { timeout: 10_000 },
+  );
+}
+
 async function nowFollow(ctx) {
-  const { page, widget } = ctx;
+  const { page, widget, api } = ctx;
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
+  const dayStart = (await api("GET", "/api/settings")).calendar_start_min / 60;
   const MAIN = ".schedule-scroll";
   const WIDGET = ".widget-scroll";
   const widgetCtx = ctx.on(widget);
+  const mainSize = await page.evaluate(() => [window.innerWidth, window.innerHeight]);
+  const widgetSize = await widget.evaluate(() => [window.innerWidth, window.innerHeight]);
 
   // 激活即对齐：主窗回到今天日视图、小部件切今日 tab
-  steps.push(await ctx.step("主窗点「今天」→ 红线落在 35% 落点（上午早段钳在轴顶）", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-anchored" }));
+  steps.push(await ctx.step("主窗点「今天」→ 红线落在 30% 落点（上午早段钳在轴顶）", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-anchored" }));
   const mainA = await nowLineState(page, MAIN);
-  steps.push(await widgetCtx.step("小部件切「今日」tab → 红线落在视口 35% 高度处", () => widget.getByRole("tab", { name: /今日/ }).click(), () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-anchored" }));
+  steps.push(await widgetCtx.step("小部件切「今日」tab → 红线落在视口 30% 高度处", () => widget.getByRole("tab", { name: /今日/ }).click(), () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-anchored" }));
   const widgetA = await nowLineState(widget, WIDGET);
   ctx.assert(mainA.label && widgetA.label, `两窗都应有 HH:MM 红线标签：主窗 ${mainA.label} 小部件 ${widgetA.label}`);
+  // 取证：拦截小部件容器的 scrollTop setter（程序性写入带调用栈）与 scroll 事件，断言失败时随消息带出
+  const widgetLog = () => widget.evaluate(() => (window.__nowFollowLog || []).slice(-10));
+  await widget.evaluate(() => {
+    const el = document.querySelector(".widget-scroll");
+    const log = (window.__nowFollowLog = []);
+    const desc = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop");
+    Object.defineProperty(el, "scrollTop", {
+      configurable: true,
+      get() {
+        return desc.get.call(this);
+      },
+      set(v) {
+        log.push({ t: Math.round(performance.now()), v, via: "setter", stack: (new Error().stack || "").split("\n").slice(2, 5).join(" | ") });
+        desc.set.call(this, v);
+      },
+    });
+    el.addEventListener("scroll", () => log.push({ t: Math.round(performance.now()), top: desc.get.call(el), via: "scroll" }), { passive: true });
+  });
+
+  // 窗口尺寸用户可调：跟随态下按当前视口重新对齐（严格核验 scrollTop = 公式值）
+  steps.push(await widgetCtx.step("小部件缩到 300×420 → 红线按变矮后的视口重新落在 30%", () => resizeWindow(page, "widget", 300, 420, widget), () => nowLineScrollMatches(widget, WIDGET, dayStart), { evidence: "now-follow-widget-resized" }));
+  const widgetR = await nowLineState(widget, WIDGET);
+  ctx.assert(widgetR.clientHeight < widgetA.clientHeight - 20, `小部件缩窗后视口应变矮：${widgetA.clientHeight} → ${widgetR.clientHeight}`);
+  steps.push({ label: "小部件缩窗后按新视口重算落点", ok: true, before: widgetA, after: widgetR });
+  await resizeWindow(page, "widget", widgetSize[0], widgetSize[1], widget);
+  await nowLineScrollMatches(widget, WIDGET, dayStart);
+  steps.push(await ctx.step("主窗缩矮 200px → 红线按变矮后的视口重新落在 30%", () => resizeWindow(page, "main", mainSize[0], mainSize[1] - 200, page), () => nowLineScrollMatches(page, MAIN, dayStart), { evidence: "now-follow-main-resized" }));
+  await resizeWindow(page, "main", mainSize[0], mainSize[1], page);
+  await nowLineScrollMatches(page, MAIN, dayStart);
 
   // 用户滚轮滚离 → 暂停：下一分钟 tick 不得拽回
   await wheelAway(page, MAIN, 240);
@@ -2198,28 +2258,36 @@ async function nowFollow(ctx) {
   const widgetB = await nowLineState(widget, WIDGET);
   ctx.assert(mainB.scrollTop > mainA.scrollTop + 100 && widgetB.scrollTop > widgetA.scrollTop + 100, `滚轮应把两窗时间轴都滚离红线附近：主窗 ${mainA.scrollTop}→${mainB.scrollTop} 小部件 ${widgetA.scrollTop}→${widgetB.scrollTop}`);
   steps.push({ label: "两窗滚轮滚离红线附近（用户手动滚动 → 跟随暂停）", ok: true, main: mainB, widget: widgetB });
+  // 暂停态改窗口尺寸：同样不得拽回（ResizeObserver 只在跟随时对齐）
+  await resizeWindow(page, "widget", 300, 420, widget);
+  await widget.waitForFunction((h) => document.querySelector(".widget-scroll").clientHeight < h - 20, widgetB.clientHeight, { timeout: 5_000 });
+  const widgetPausedResized = await nowLineState(widget, WIDGET);
+  ctx.assert(widgetPausedResized.scrollTop === widgetB.scrollTop, `暂停态缩窗不得拽回：${widgetB.scrollTop} → ${widgetPausedResized.scrollTop}`);
+  await resizeWindow(page, "widget", widgetSize[0], widgetSize[1], widget);
+  await widget.waitForFunction((h) => document.querySelector(".widget-scroll").clientHeight >= h - 1, widgetB.clientHeight, { timeout: 5_000 });
+  steps.push({ label: "暂停态缩窗 → 小部件时间轴不动", ok: true, before: widgetB, after: widgetPausedResized });
   steps.push(await ctx.step("主窗等下一分钟 tick → 时间轴不被拽回（红线随时间下移、scrollTop 不变）", () => {}, () => nextMinute(page, mainB.label), { evidence: "now-follow-main-paused" }));
   steps.push(await widgetCtx.step("小部件等下一分钟 tick → 同样不被拽回", () => {}, () => nextMinute(widget, widgetB.label), { evidence: "now-follow-widget-paused" }));
   const mainC = await nowLineState(page, MAIN);
   const widgetC = await nowLineState(widget, WIDGET);
   ctx.assert(mainC.scrollTop === mainB.scrollTop, `主窗暂停期间 scrollTop 应不变：${mainB.scrollTop} → ${mainC.scrollTop}`);
-  ctx.assert(widgetC.scrollTop === widgetB.scrollTop, `小部件暂停期间 scrollTop 应不变：${widgetB.scrollTop} → ${widgetC.scrollTop}`);
+  ctx.assert(widgetC.scrollTop === widgetB.scrollTop, `小部件暂停期间 scrollTop 应不变：${widgetB.scrollTop} → ${widgetC.scrollTop} · log ${JSON.stringify(await widgetLog())}`);
   ctx.assert(mainC.label !== mainB.label && widgetC.label !== widgetB.label, `红线标签应已跨分钟：主窗 ${mainB.label}→${mainC.label} 小部件 ${widgetB.label}→${widgetC.label}`);
 
   // 重新跟随：主窗点「今天」（已在今天再点也生效）；小部件切回收件箱再切回
-  steps.push(await ctx.step("主窗再点「今天」→ 红线回到 35%", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-recenter" }));
-  steps.push(await widgetCtx.step("小部件切「收件箱」再切回「今日」→ 红线回到 35%", async () => {
+  steps.push(await ctx.step("主窗再点「今天」→ 红线回到 30%", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-recenter" }));
+  steps.push(await widgetCtx.step("小部件切「收件箱」再切回「今日」→ 红线回到 30%", async () => {
     await widget.getByRole("tab", { name: /收件箱/ }).click();
     await widget.getByRole("tab", { name: /今日/ }).click();
   }, () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-recenter" }));
-  // 恢复跟随后跨一个分钟：两窗都仍贴在 35%
+  // 恢复跟随后跨一个分钟：两窗都仍贴在 30%
   const mainD = await nowLineState(page, MAIN);
   const widgetD = await nowLineState(widget, WIDGET);
-  steps.push(await ctx.step("主窗跟随态跨分钟 → 红线仍贴 35%", () => {}, () => nextMinute(page, mainD.label), { evidence: "now-follow-main-following" }));
-  steps.push(await widgetCtx.step("小部件跟随态跨分钟 → 红线仍贴 35%", () => {}, () => nextMinute(widget, widgetD.label), { evidence: "now-follow-widget-following" }));
-  await nowLineAnchored(page, MAIN);
-  await nowLineAnchored(widget, WIDGET);
-  steps.push({ label: "两窗跟随态各跨一个分钟 tick，红线仍贴落点（35% / 轴顶）", ok: true, main: await nowLineState(page, MAIN), widget: await nowLineState(widget, WIDGET) });
+  steps.push(await ctx.step("主窗跟随态跨分钟 → 红线仍贴 30%", () => {}, () => nextMinute(page, mainD.label), { evidence: "now-follow-main-following" }));
+  steps.push(await widgetCtx.step("小部件跟随态跨分钟 → 红线仍贴 30%", () => {}, () => nextMinute(widget, widgetD.label), { evidence: "now-follow-widget-following" }));
+  await nowLineScrollMatches(page, MAIN, dayStart);
+  await nowLineScrollMatches(widget, WIDGET, dayStart);
+  steps.push({ label: "两窗跟随态各跨一个分钟 tick，红线仍贴 30% 落点", ok: true, main: await nowLineState(page, MAIN), widget: await nowLineState(widget, WIDGET), widgetScrollLog: await widgetLog() });
   return { steps, sideEffects: {} };
 }
 

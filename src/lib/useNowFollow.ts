@@ -1,7 +1,7 @@
 /**
- * 「现在」线跟随（2026-12-29，主窗日视图今天 / 桌面小部件今日页共用）：激活瞬间把红线放到视口 35% 高度处
- * （与定位链同一落点公式 jumpScrollTop——中间偏上，接下来两个多小时的日程直接可见），之后每分钟对齐一次、
- * 容器尺寸变化时对齐——任何时刻打开「今日」视图都不用手动翻时间轴。
+ * 「现在」线跟随（2026-12-29，主窗日视图今天 / 桌面小部件今日页共用）：激活瞬间把红线放到视口 30% 高度处
+ * （复用定位链落点公式 jumpScrollTop、比例 0.3——中间偏上，接下来的日程直接可见），之后每分钟对齐一次、
+ * 容器尺寸变化时按当前视口重新对齐（两窗尺寸用户可调）——任何时刻、任何窗口大小打开「今日」视图都不用手动翻时间轴。
  * 用户手动滚离红线附近（scrollTop 偏离落点 > 8px，含定位链 jumpTo 的平滑滚动）即暂停，滚回附近恢复；
  * active 变 true 或 recenterKey 变化（主窗点「今天」/ 小部件跨日）重新跟随。
  * 激活对齐走 useLayoutEffect：先于同次提交后任何 rAF / 平滑滚动（月 → 日待滚动、收件箱页待定位项），
@@ -12,6 +12,8 @@ import { jumpScrollTop } from "./useScheduleJump";
 
 // 判定「用户还在看现在」的容差：分钟漂移 80/60 ≈ 1.3px，滚轮一格 ≈ 100px
 const NEAR_PX = 8;
+// 红线落点 = 视口 30% 高度处（用户定，2026-12-29）；定位链 jumpTo 的落点仍是 35%，两者互不牵动
+const NOW_LINE_RATIO = 0.3;
 
 const nowHourOf = () => {
   const d = new Date();
@@ -27,7 +29,8 @@ export function useNowFollow(
   useLayoutEffect(() => {
     const el = scrollRef.current;
     if (!active || !el) return;
-    const target = () => jumpScrollTop(nowHourOf(), startHour, el.clientHeight);
+    // 每次都按容器当前 clientHeight 重算：主窗 / 小部件窗口尺寸用户可调，拖动边缘时 ResizeObserver 逐帧对齐
+    const target = () => jumpScrollTop(nowHourOf(), startHour, el.clientHeight, NOW_LINE_RATIO);
     let following = true;
     const align = () => {
       el.scrollTop = target();

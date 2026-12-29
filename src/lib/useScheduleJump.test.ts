@@ -17,4 +17,10 @@ describe("jumpScrollTop", () => {
     // 640 − 600 × 0.35 = 640 − 210
     expect(jumpScrollTop(16, 8, 600)).toBe(430);
   });
+
+  it("比例参数：「现在」线跟随用 0.3，定位链默认 0.35 不受影响", () => {
+    // 640 − 400 × 0.3 = 640 − 120
+    expect(jumpScrollTop(16, 8, 400, 0.3)).toBe(520);
+    expect(jumpScrollTop(16, 8, 400)).toBe(500);
+  });
 });
