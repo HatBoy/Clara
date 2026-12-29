@@ -259,6 +259,26 @@ export default function ShortcutSettings() {
         );
       })}
 
+      <div className="settings-group">
+        <span className="settings-group-title">交互修饰键</span>
+        <div className="settings-card shortcut-list single">
+          <div className="shortcut-item">
+            <div className="shortcut-item-info">
+              <span className="settings-row-name">时间轴 5 分钟精细吸附</span>
+              <span className="settings-row-desc">
+                在时间轴拖拽日程、拉伸底边或拖入待办排期时按住 Alt，吸附粒度由默认 15 分钟临时切换为 5 分钟（固定，不可改键）
+              </span>
+            </div>
+            <div className="settings-row-control">
+              <span className="shortcut-caps" aria-label="按住 Alt 键并拖拽或拉伸">
+                <kbd className="shortcut-kbd">Alt</kbd>
+                <span className="shortcut-note">+ 拖拽 / 拉伸</span>
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
       <div className="shortcut-foot">
         <ConfirmPopover
           message="确认将全部全局快捷键恢复为默认键位？"

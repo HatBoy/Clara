@@ -78,6 +78,7 @@ import {
   HOUR_HEIGHT,
   sameMinute,
   shortDayLabel,
+  TIMELINE_RESIZE_HANDLE_TITLE,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useTimelineAltKey } from "../lib/useTimelineAltKey";
@@ -1037,6 +1038,7 @@ function WidgetWindow() {
         />
         <div
           className="timeline-event-resize"
+          title={TIMELINE_RESIZE_HANDLE_TITLE}
           onPointerDown={(e) => onResizePointerDown(e, event)}
         />
       </div>

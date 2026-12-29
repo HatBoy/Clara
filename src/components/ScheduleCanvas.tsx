@@ -47,6 +47,7 @@ import {
   fmtTime,
   HOUR_HEIGHT,
   sameMinute,
+  TIMELINE_RESIZE_HANDLE_TITLE,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useTimelineAltKey } from "../lib/useTimelineAltKey";
@@ -1633,6 +1634,7 @@ function ScheduleCanvas({
         {!opts.compact && (
           <div
             className="timeline-event-resize"
+            title={TIMELINE_RESIZE_HANDLE_TITLE}
             onPointerDown={(e) => onResizePointerDown(e, event)}
           />
         )}
