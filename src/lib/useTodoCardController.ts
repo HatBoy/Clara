@@ -17,6 +17,22 @@ export const PRIORITY_ORDER: Record<Task["priority"], number> = {
   low: 2,
 };
 
+/** 快筛过滤（高优 / ≤30m）：主窗项目模式与收件箱共源。 */
+export function applyInboxQuickFilter(
+  list: Task[],
+  quickFilter: InboxQuickFilter,
+): Task[] {
+  if (quickFilter === "high") {
+    return list.filter((t) => t.priority === "high");
+  }
+  if (quickFilter === "short") {
+    return list.filter(
+      (t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30,
+    );
+  }
+  return list;
+}
+
 /** 收件箱待办列表筛选与排序（主窗 InboxPanel 收件箱模式与桌面小部件收件箱页共源）。 */
 export function selectInboxTodos(
   tasks: Task[],
@@ -34,14 +50,7 @@ export function selectInboxTodos(
       (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
     );
   }
-  if (opts.quickFilter === "high") {
-    list = list.filter((t) => t.priority === "high");
-  } else if (opts.quickFilter === "short") {
-    list = list.filter(
-      (t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30,
-    );
-  }
-  return list;
+  return applyInboxQuickFilter(list, opts.quickFilter);
 }
 
 export type TodoEditDraft = Pick<

@@ -190,11 +190,6 @@ html[data-theme="dark"] body {
   color: var(--accent-deep);
 }
 
-.widget-filter-pill:focus-visible {
-  outline: 2px solid var(--accent-border);
-  outline-offset: 2px;
-}
-
 .widget-filter-right {
   margin-left: auto;
   display: inline-flex;
@@ -580,6 +575,7 @@ html[data-theme="dark"] body {
   .widget-tab,
   .widget-icon-btn,
   .widget-filter-pill,
+  .widget-filter-bar .inbox-sort,
   .widget-allday-more-btn,
   .widget-allday-chevron {
     transition: none;

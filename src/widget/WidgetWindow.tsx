@@ -576,9 +576,11 @@ function WidgetWindow() {
   );
 
   // —— 派生：收件箱列表（与主窗 InboxPanel 收件箱模式共源筛选与排序） ——
-  const rawInboxList = tasks.filter(
-    (t) => !isScheduled(t) && !t.done && (includeProject || !t.project),
-  );
+  const rawInboxList = selectInboxTodos(tasks, {
+    includeProject,
+    quickFilter: "all",
+    byPriority: false,
+  });
   const inboxList = selectInboxTodos(tasks, {
     includeProject,
     quickFilter,

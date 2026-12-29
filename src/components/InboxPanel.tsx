@@ -49,6 +49,7 @@ import {
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
   applyEstimateHint,
+  applyInboxQuickFilter,
   pickDurationPreset,
   PRIORITY_ORDER,
   resolveEstimateChipState,
@@ -804,11 +805,7 @@ function InboxPanel({
         ? PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
         : 0;
     });
-    if (quickFilter === "high") {
-      list = list.filter((t) => t.priority === "high");
-    } else if (quickFilter === "short") {
-      list = list.filter((t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30);
-    }
+    list = applyInboxQuickFilter(list, quickFilter);
   } else {
     // 收件箱模式与桌面小部件收件箱页共源筛选与排序（selectInboxTodos）
     list = selectInboxTodos(tasks, {
