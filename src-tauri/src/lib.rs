@@ -914,7 +914,7 @@ pub fn run() {
 
             // —— 全局快捷键：读绑定表（shortcuts.json 合并默认）逐条 best-effort 注册——
             // 个别失败记入 failed 集合（可能被其他应用占用/系统保留键，设置页标橙引导
-            // 改键），其余照常可用；此段必须先于下方边车段的三处早退（dev 复用 8000 /
+            // 改键），其余照常可用；此段必须先于下方边车段的三处早退（dev 复用 15678 /
             // dev 后端未启动 / 打包版端口冲突），否则那三种启动形态下快捷键全丢
             let bindings = read_shortcut_bindings(app.handle());
             let mut failed = std::collections::HashSet::new();
@@ -974,15 +974,16 @@ pub fn run() {
             .build(app)?;
 
             // —— 边车启动：dev 与打包版两套口径 ——
-            // dev（debug build）：只复用固定 8000 的手动 uvicorn（终端 1，见 CLAUDE.md
-            // 常用命令）；未启动则警告后不拉起——externalBin 恒是上次 build_backend.py
+            // dev（debug build）：只复用固定 15678 的手动 uvicorn（终端 1，见 CLAUDE.md
+            // 常用命令；2026-12-29 自 8000 改，与前端 API_BASE / 后端 config.DEFAULT_PORT 同值）；
+            // 未启动则警告后不拉起——externalBin 恒是上次 build_backend.py
             // 的产物（可能严重落后源码，且 frozen 形态数据库落 %APPDATA%，与手动
             // uvicorn 的 backend/data 分裂成两套数据），静默拉起只会连到旧代码旧库
             // 打包版（release）：读配置端口 N，空闲则拉起；已有 Clara 后端（双开）则
             // 复用；被其他程序占用则弹窗提示改端口后重启（应用继续启动，不拉起）
             let (port, conflict) = if cfg!(debug_assertions) {
-                if TcpStream::connect(("127.0.0.1", 8000)).is_ok() {
-                    println!("127.0.0.1:8000 已有后端服务，复用（dev 形态）");
+                if TcpStream::connect(("127.0.0.1", 15678)).is_ok() {
+                    println!("127.0.0.1:15678 已有后端服务，复用（dev 形态）");
                     return Ok(());
                 }
                 eprintln!(

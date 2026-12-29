@@ -7,7 +7,7 @@
  *   2. ReportsPanel 近 7 / 30 / 90 天时间范围筛选（核对后端请求参数与 200 响应）
  *   3. StatsChatPanel 快捷提问胶囊触发 /api/stats/ask 并展示流式回答
  *
- * 用法（需 conda clara 环境，且 8000 / 1420 端口空闲）：
+ * 用法（需 conda clara 环境，且 15678 / 1420 端口空闲）：
  *   node scripts/smoke-module-06-stats.mjs
  */
 /* global console, process, fetch, setTimeout, URL */
@@ -22,7 +22,7 @@ import { chromium } from "playwright";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, "..");
-const BACKEND_PORT = 8000;
+const BACKEND_PORT = 15678;
 const VITE_PORT = 1420;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 const APP_URL = `http://127.0.0.1:${VITE_PORT}`;

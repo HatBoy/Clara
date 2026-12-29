@@ -473,7 +473,7 @@ def test_get_connections_only_enabled_plus_local_folder(tmp_path):
         assert set(conns) == {"启用的", "local_folder"}
         assert conns["local_folder"] == {
             "transport": "streamable_http",
-            "url": f"http://127.0.0.1:8000/mcp/local/mcp",
+            "url": f"http://127.0.0.1:15678/mcp/local/mcp",  # dev 默认端口（config.DEFAULT_PORT，2026-12-29 自 8000 改）
             # 本机回环端点同 _conn_dict 口径禁环境代理
             "httpx_client_factory": mcp_service._direct_http_client_factory,
         }

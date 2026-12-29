@@ -11,7 +11,7 @@
 }
 
 /* 服务端口输入框：盒视觉走全局输入族（tokens.css，规格同 set-select-trigger）；
-   本处只留定宽 90 + 居中等宽数字；禁用态（dev 固定 8000）半透明 */
+   本处只留定宽 90 + 居中等宽数字；禁用态（dev 固定 15678）半透明 */
 .set-port-input {
   width: 90px;
   font-variant-numeric: tabular-nums;

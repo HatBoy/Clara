@@ -4,7 +4,7 @@ Tauri 2 桌面应用：`src/`（React + TypeScript）+ `src-tauri/`（Rust 宿�
 
 ## 开发
 
-两个终端：`cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 --reload`，再 `npm run tauri dev`。dev 库在 `backend/data/clara.db`。
+两个终端：`cd backend && uvicorn main:app --host 127.0.0.1 --port 15678 --reload`，再 `npm run tauri dev`。dev 库在 `backend/data/clara.db`。
 
 ## 验证
 

@@ -11,7 +11,7 @@
  *   5. 采纳验证：原大任务消失、全部拆解任务块按排期现身日历、跨日自动跳转首块日期、清幽灵块、弹撤销条
  *   6. Ctrl+Z 原子撤销恢复原大任务并清除全部拆解任务块
  *
- * 用法（需 conda clara 环境或已设置含 python 的 PATH，且 8000/1420 端口空闲）：
+ * 用法（需 conda clara 环境或已设置含 python 的 PATH，且 15678/1420 端口空闲）：
  *   npm run smoke:split
  */
 /* global console, document, process, fetch, setTimeout */
@@ -27,7 +27,7 @@ import { chromium } from "playwright";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO = path.resolve(__dirname, "..");
-const BACKEND_PORT = 8000;
+const BACKEND_PORT = 15678;
 const VITE_PORT = 1420;
 const BACKEND_URL = `http://127.0.0.1:${BACKEND_PORT}`;
 const APP_URL = `http://127.0.0.1:${VITE_PORT}`;

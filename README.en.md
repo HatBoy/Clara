@@ -209,7 +209,7 @@ Settings → Model Providers → Add: fill in a **Model ID** (LiteLLM prefix for
 ```bash
 # Terminal 1: Python backend (hot reload)
 conda activate <your-env> && pip install -r backend/requirements.txt
-cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+cd backend && uvicorn main:app --host 127.0.0.1 --port 15678 --reload
 
 # Terminal 2: Tauri / React frontend (project root)
 npm install

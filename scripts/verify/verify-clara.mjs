@@ -86,7 +86,7 @@ async function preflight() {
   ]) {
     if (await portInUse(port)) {
       throw new Error(
-        `端口 ${port} 被占用（${who}）——dev 形态前后端硬编码 8000/1420，验证运行必须独占；请先停掉日常 dev 实例再 up`,
+        `端口 ${port} 被占用（${who}）——dev 形态前后端硬编码 ${BACKEND_PORT}/${VITE_PORT}，验证运行必须独占；请先停掉日常 dev 实例再 up`,
       );
     }
   }
@@ -562,7 +562,7 @@ async function cmdDown() {
   }
   cleanup.portsReleased = !(await portInUse(BACKEND_PORT)) && !(await portInUse(VITE_PORT)) && !(await portInUse(state.cdpPort));
   if (!cleanup.portsReleased) {
-    cleanup.errors.push("端口 8000/1420/调试端口仍有监听——核对 state.json 的 PID，勿按进程名全杀");
+    cleanup.errors.push(`端口 ${BACKEND_PORT}/${VITE_PORT}/调试端口仍有监听——核对 state.json 的 PID，勿按进程名全杀`);
     cleanup.ok = false;
   }
   // 临时数据目录 + 验证专用身份目录（配置 / WebView2 数据）

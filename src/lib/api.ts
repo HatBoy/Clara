@@ -8,13 +8,14 @@ import { parseRrule, toRrule } from "./rrule";
 import type { Settings } from "./settings";
 import { fetchServerPort, isTauri } from "./tauri";
 
-// Python 边车监听地址。基础值 = dev 现状固定 8000（CORS 已放行）；打包版由
+// Python 边车监听地址。基础值 = dev 默认端口 15678（2026-12-29 自 8000 改，与后端 config.DEFAULT_PORT /
+// Rust dev 复用探测同值；CORS 已放行）；打包版由
 // initApiBase() 在入口 render 前按 Tauri 配置端口改写——ES live binding 保证
 // import 方读到更新值，消费点仅本文件 getJson/request 与 App.tsx 的 EventSource
-export let API_BASE = "http://127.0.0.1:8000";
+export let API_BASE = "http://127.0.0.1:15678";
 
 // 入口 render 前 await 一次：打包版（Tauri + PROD）invoke 读 Tauri 配置端口；
-// 纯浏览器 / tauri dev 保持 8000 现状；失败回退默认
+// 纯浏览器 / tauri dev 保持 15678；失败回退默认
 export async function initApiBase(): Promise<void> {
   if (!(isTauri() && import.meta.env.PROD)) return;
   const port = await fetchServerPort();

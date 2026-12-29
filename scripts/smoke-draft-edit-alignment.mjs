@@ -10,7 +10,7 @@
  *   4. 多条目面板互斥与 Escape 键盘守卫（面板打开时先关面板，再按才退出编辑态）
  *   5. 日历详情浮层：常规日程重复药丸与时间药丸等高同填充对齐；全天日程单列铺满
  *
- * 用法（需 1420 与 18000 端口空闲，不占用 8000）：
+ * 用法（需 1420 与 18000 端口空闲，不占用 15678）：
  *   node scripts/smoke-draft-edit-alignment.mjs
  */
 /* global console, document, getComputedStyle, localStorage, process, fetch, setTimeout */
@@ -257,15 +257,15 @@ async function run() {
         /* ignore */
       }
     });
-    if (BACKEND_PORT !== 8000) {
-      await page.route("http://127.0.0.1:8000/**", async (route) => {
+    if (BACKEND_PORT !== 15678) {
+      await page.route("http://127.0.0.1:15678/**", async (route) => {
         const req = route.request();
         const url = req.url();
         if (req.headers().accept?.includes("text/event-stream") || /\/events$|\/stream$/.test(url)) {
           await route.abort();
           return;
         }
-        const targetUrl = url.replace("http://127.0.0.1:8000", BACKEND_URL);
+        const targetUrl = url.replace("http://127.0.0.1:15678", BACKEND_URL);
         try {
           const resp = await route.fetch({ url: targetUrl });
           await route.fulfill({ response: resp });

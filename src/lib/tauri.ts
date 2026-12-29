@@ -57,7 +57,7 @@ export async function syncAutostart(enabled: boolean): Promise<void> {
 /**
  * 读 Tauri 侧服务端口配置（端口真源 = app_config_dir/server_port.json，Rust 管理，
  * 不进 SQLite——后端绑定端口先于读库，存库即死结）。非 Tauri 环境或读取失败返回
- * null，调用方保持默认 8000/8086。
+ * null，调用方保持默认 15678/8086。
  */
 export async function fetchServerPort(): Promise<number | null> {
   if (!isTauri()) return null;

@@ -9,8 +9,8 @@ const require = createRequire(import.meta.url);
 const pw = process.env.CLARA_QA_PLAYWRIGHT || join(execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['root','-g'], {encoding:'utf8', shell:process.platform === 'win32'}).trim(), '@playwright/cli/node_modules/playwright');
 const { chromium } = require(pw);
 const port = Number(process.argv[2]);
-if (!Number.isInteger(port) || port < 1 || port === 8000) throw Error('需要隔离的后端端口');
-const vite = await createServer({root, server:{host:'127.0.0.1', port:0, open:false, hmr:false, proxy:{'/api':`http://127.0.0.1:${port}`}}, plugins:[{name:'验收专用地址',enforce:'pre',transform(code,id){if(id.endsWith('/src/lib/api.ts'))return code.replace('export let API_BASE = "http://127.0.0.1:8000"','export let API_BASE = location.origin');}}]});
+if (!Number.isInteger(port) || port < 1 || port === 15678) throw Error('需要隔离的后端端口');
+const vite = await createServer({root, server:{host:'127.0.0.1', port:0, open:false, hmr:false, proxy:{'/api':`http://127.0.0.1:${port}`}}, plugins:[{name:'验收专用地址',enforce:'pre',transform(code,id){if(id.endsWith('/src/lib/api.ts'))return code.replace('export let API_BASE = "http://127.0.0.1:15678"','export let API_BASE = location.origin');}}]});
 let browser;
 try {
   await vite.listen();

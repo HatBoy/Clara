@@ -16,12 +16,15 @@ APP_NAME = "clara"
 
 # 监听地址（固定本地回环；Rust 宿主按此探测/连接）
 HOST = "127.0.0.1"
+# dev 默认端口（前端 API_BASE / Rust dev 复用探测 / 验证与性能脚本同值）：
+# 2026-12-29 用户定从 8000 改为 15678——8000 与常见开发工具冲突太频繁
+DEFAULT_PORT = 15678
 
 
 def _resolve_port(argv: list[str]) -> int:
     """解析命令行 "--port N"（打包形态由 Tauri 宿主 spawn 边车时传入，见
     src-tauri/src/lib.rs 的端口配置；端口真源在 Tauri 侧配置文件，不进 SQLite）。
-    无参 / 坏值 / 越界一律回退 8000——dev 手动 uvicorn 不传参，即保持现状。"""
+    无参 / 坏值 / 越界一律回退 DEFAULT_PORT——dev 手动 uvicorn 不传参，即保持现状。"""
     for i, arg in enumerate(argv):
         if arg == "--port" and i + 1 < len(argv):
             try:
@@ -31,7 +34,7 @@ def _resolve_port(argv: list[str]) -> int:
             if 1 <= p <= 65535:
                 return p
             break
-    return 8000
+    return DEFAULT_PORT
 
 
 PORT = _resolve_port(sys.argv)

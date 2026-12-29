@@ -5,7 +5,7 @@
  * 环境形态（spec.md 测量决策的落地）：
  * - 后端：无 reload uvicorn 实例（reload 与测量互斥——编辑竞态僵死的既有教训），
  *   CLARA_DATA_DIR 指向临时目录（QA 套件既有隔离机制，零后端改动），
- *   端口 8000（前端 dev 硬编码指向，CORS 放行清单锁定）
+ *   端口 15678（前端 dev 硬编码指向，CORS 放行清单锁定）
  * - 前端：vite dev server 固定 1420（CORS 放行清单锁定），React DEV 构建
  * - 浏览器：Playwright Chromium headless 1600×900，无 CPU 节流
  *
@@ -92,7 +92,7 @@ async function waitForHttp(url, timeoutMs, tail) {
 
 async function preflight() {
   for (const [port, who] of [
-    [BACKEND_PORT, "8000（Clara 开发后端正在跑？性能测量需独占）"],
+    [BACKEND_PORT, "15678（Clara 开发后端正在跑？性能测量需独占）"],
     [VITE_PORT, "1420（tauri dev / vite 正在跑？）"],
   ]) {
     if (await portInUse(port)) throw new Error(`端口 ${who}`);

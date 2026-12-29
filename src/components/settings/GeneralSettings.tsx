@@ -100,7 +100,7 @@ const SOUND_OPTIONS: SelectOption<Sound>[] = [
   { value: "off", label: "关闭" },
 ];
 
-// 服务端口行仅在打包版（Tauri + PROD）可编辑；dev 手动 uvicorn 固定 8000 置灰
+// 服务端口行仅在打包版（Tauri + PROD）可编辑；dev 手动 uvicorn 固定 15678 置灰
 const PORT_EDITABLE = isTauri() && import.meta.env.PROD;
 
 function GeneralSettings({
@@ -110,10 +110,10 @@ function GeneralSettings({
   settings: Settings;
   onUpdate: (patch: Partial<Settings>) => void;
 }) {
-  // 服务端口（组件内自治行）：serverPort = 已存配置（dev 显示固定 8000），
+  // 服务端口（组件内自治行）：serverPort = 已存配置（dev 显示固定 15678），
   // portDraft = 输入框草稿；挂载拉一次 Tauri 配置（StrictMode 双跑幂等无害）
-  const [serverPort, setServerPortState] = useState(8000);
-  const [portDraft, setPortDraft] = useState("8000");
+  const [serverPort, setServerPortState] = useState(15678);
+  const [portDraft, setPortDraft] = useState("15678");
   const [portError, setPortError] = useState<string | null>(null);
   const [energyError, setEnergyError] = useState<string | null>(null);
   const updateEnergyRange = (
@@ -207,7 +207,7 @@ function GeneralSettings({
               <span className="settings-row-desc">
                 {PORT_EDITABLE
                   ? "修改后重启生效"
-                  : "开发模式固定 8000，仅正式版可改"}
+                  : "开发模式固定 15678，仅正式版可改"}
               </span>
               {portError && (
                 <span role="status" className="settings-feedback-line bad">

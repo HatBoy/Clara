@@ -209,7 +209,7 @@ flowchart LR
 ```bash
 # 终端 1：Python 后端（热重载）
 conda activate <你的环境> && pip install -r backend/requirements.txt
-cd backend && uvicorn main:app --host 127.0.0.1 --port 8000 --reload
+cd backend && uvicorn main:app --host 127.0.0.1 --port 15678 --reload
 
 # 终端 2：Tauri / React 前端（项目根目录）
 npm install
