@@ -40,10 +40,15 @@ import {
 import { dispatchCanvasJump, onCanvasJump, onShortcutCmd } from "../lib/shortcuts";
 import {
   allDaySpan,
+  computeDragMoveRange,
+  computeDragResizeEnd,
+  computeDropStartHour,
+  computeTimelineCardHeight,
   fmtTime,
   HOUR_HEIGHT,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
+import { useTimelineAltKey } from "../lib/useTimelineAltKey";
 import { useScheduleJump } from "../lib/useScheduleJump";
 import { useNowFollow } from "../lib/useNowFollow";
 import { dayLoad, loadText, loadTitle } from "../lib/scheduleLoad";
@@ -951,11 +956,14 @@ function ScheduleCanvas({
     start: number;
     end: number;
     dayShift: number; // 跨天写入的天数偏移：周视图=跨天列数、月视图=列 + 7×行，日视图/拉伸恒 0
+    allDay?: boolean; // 全天条跨天拖动标识（排除时间轴 Alt 精细吸附监听）
   } | null>(null);
   const dragBaseRef = useRef<{
     mode: "move" | "resize";
     pointerY0: number;
     pointerX0: number; // 点击判定（pointerup 位移 <4px）用，所有模式都记录；跨天/跨格换算仅周/月视图走
+    lastPointerX: number; // 最近一次指针坐标（供拖拽中途原地按/松 Alt 即时重算）
+    lastPointerY: number;
     origStart: number;
     origEnd: number;
     allDay?: boolean; // 全天条（周视图可拖）：只算天级 dayShift，小时吸附/clamp 不适用
@@ -1014,6 +1022,8 @@ function ScheduleCanvas({
       mode: "move",
       pointerY0: e.clientY,
       pointerX0: e.clientX,
+      lastPointerX: e.clientX,
+      lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
       allDay: event.allDay || undefined,
@@ -1029,6 +1039,7 @@ function ScheduleCanvas({
       start: event.start,
       end: origEnd,
       dayShift: 0,
+      allDay: event.allDay || undefined,
     });
     e.currentTarget.setPointerCapture(e.pointerId);
   };
@@ -1045,6 +1056,8 @@ function ScheduleCanvas({
       mode: "resize",
       pointerY0: e.clientY,
       pointerX0: e.clientX,
+      lastPointerX: e.clientX,
+      lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
     };
@@ -1059,7 +1072,7 @@ function ScheduleCanvas({
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const onCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+  const applyPointerDrag = (clientX: number, clientY: number, fine: boolean) => {
     const base = dragBaseRef.current;
     if (!base) return;
     // 月视图跨格拖动：水平+垂直位移换算列/行偏移（四舍五入吸附格，clamp 在 7×6 网格内），
@@ -1073,14 +1086,14 @@ function ScheduleCanvas({
       const origRow = Math.floor(base.origCellIndex / 7);
       const colShift = Math.min(
         Math.max(
-          Math.round((e.clientX - base.pointerX0) / base.colWidth!),
+          Math.round((clientX - base.pointerX0) / base.colWidth!),
           -origCol,
         ),
         6 - origCol,
       );
       const rowShift = Math.min(
         Math.max(
-          Math.round((e.clientY - base.pointerY0) / base.cellHeight),
+          Math.round((clientY - base.pointerY0) / base.cellHeight),
           -origRow,
         ),
         5 - origRow,
@@ -1099,7 +1112,7 @@ function ScheduleCanvas({
     ) {
       const dayShift = Math.min(
         Math.max(
-          Math.round((e.clientX - base.pointerX0) / base.colWidth),
+          Math.round((clientX - base.pointerX0) / base.colWidth),
           -base.origColIndex,
         ),
         6 - base.origColIndex,
@@ -1107,33 +1120,63 @@ function ScheduleCanvas({
       setDrag((d) => (d && d.dayShift !== dayShift ? { ...d, dayShift } : d));
       return;
     }
-    const deltaHours = (e.clientY - base.pointerY0) / HOUR_HEIGHT;
+    const deltaHours = (clientY - base.pointerY0) / HOUR_HEIGHT;
     if (base.mode === "move") {
-      const snapped = Math.round((base.origStart + deltaHours) * 4) / 4; // 吸附 15 分钟刻度
-      const duration = base.origEnd - base.origStart;
-      const start = Math.min(Math.max(snapped, START), END - duration);
+      const { start, end } = computeDragMoveRange(
+        base.origStart,
+        base.origEnd,
+        deltaHours,
+        START,
+        END,
+        fine,
+      );
       // 周视图跨天：水平位移按列宽换算天列数（四舍五入吸附），clamp 在周一~周日
       const dayShift =
         base.colWidth !== undefined && base.origColIndex !== undefined
           ? Math.min(
               Math.max(
-                Math.round((e.clientX - base.pointerX0) / base.colWidth),
+                Math.round((clientX - base.pointerX0) / base.colWidth),
                 -base.origColIndex,
               ),
               6 - base.origColIndex,
             )
           : 0;
       setDrag((d) =>
-        d && (d.start !== start || d.dayShift !== dayShift)
-          ? { ...d, start, end: start + duration, dayShift }
+        d && (d.start !== start || d.end !== end || d.dayShift !== dayShift)
+          ? { ...d, start, end, dayShift }
           : d,
       );
     } else {
-      const snapped = Math.round((base.origEnd + deltaHours) * 4) / 4;
-      const end = Math.min(Math.max(snapped, base.origStart + 0.25), END); // 最短 15 分钟
+      const end = computeDragResizeEnd(
+        base.origStart,
+        base.origEnd,
+        deltaHours,
+        END,
+        fine,
+      );
       setDrag((d) => (d && d.end !== end ? { ...d, end } : d));
     }
   };
+
+  const onCardPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const base = dragBaseRef.current;
+    if (!base) return;
+    base.lastPointerX = e.clientX;
+    base.lastPointerY = e.clientY;
+    applyPointerDrag(e.clientX, e.clientY, e.altKey);
+  };
+
+  // 时间轴拖拽/拉伸激活态（排除月视图跨格、全天跨天与松手后的三问气泡态）：原地按/松 Alt 即时重算落点
+  const timelineDragActive =
+    drag !== null &&
+    scopeAsk === null &&
+    (viewMode === "day" || viewMode === "week") &&
+    !drag.allDay;
+  useTimelineAltKey(timelineDragActive, (fine) => {
+    const base = dragBaseRef.current;
+    if (!base) return;
+    applyPointerDrag(base.lastPointerX, base.lastPointerY, fine);
+  });
 
   // 拖拽冲突预览（2026-11-06 批 E2，提示性不阻止——保持「拖拽自由」现状语义）：
   // 拖动态实时判定被拖卡目标区间与目标日（sourceOffset+dayShift）既有日程的相交。
@@ -1325,13 +1368,16 @@ function ScheduleCanvas({
     checkFocusBreaker(todo.id, dateOffset, start, end);
   };
 
-  // 日/周视图落点 → 时刻：反用 y(hour) 公式，吸附 15 分钟、clamp 在时间轴内
+  // 日/周视图落点 → 时刻：反用 y(hour) 公式，默认吸附 15 分钟、按住 Alt 吸附 5 分钟，clamp 在时间轴内
   // （无耗时按占 1 小时计，与卡片拖动的 clamp 口径一致）
-  const hourFromY = (clientY: number, rectTop: number, todo: { minutes?: number | null }) => {
+  const hourFromY = (
+    clientY: number,
+    rectTop: number,
+    todo: { minutes?: number | null },
+    fine = false,
+  ) => {
     const dur = todo.minutes ? todo.minutes / 60 : 1;
-    const snapped =
-      Math.round((START + (clientY - rectTop) / HOUR_HEIGHT) * 4) / 4;
-    return Math.min(Math.max(snapped, START), Math.max(END - dur, START));
+    return computeDropStartHour(clientY - rectTop, dur, START, END, fine);
   };
 
   // 外部拖入冲突检测（F6，全量口径）：判定目标区间 [start, end) 是否与该日已有日程相交
@@ -1548,7 +1594,7 @@ function ScheduleCanvas({
         style={{
           ...(opts.compact
             ? { top: opts.compact.top, height: opts.compact.height }
-            : { top: top + 4, height: Math.max(isShort ? 20 : 0, bottom - top - 8) }),
+            : { top: top + 4, height: computeTimelineCardHeight(top, bottom, end - start) }),
           left: opts.left,
           right: opts.right,
         }}
@@ -1727,7 +1773,7 @@ function ScheduleCanvas({
             const idx = Array.from(col.parentElement.children).indexOf(col);
             if (idx < 0 || idx >= weekOffsets.length) return;
             const offset = weekOffsets[idx];
-            const start = hourFromY(e.clientY, col.getBoundingClientRect().top, {});
+            const start = hourFromY(e.clientY, col.getBoundingClientRect().top, {}, e.altKey);
             setDropPreview((prev) =>
               prev && prev.view === "week" && prev.offset === offset && prev.start === start
                 ? prev
@@ -1754,7 +1800,7 @@ function ScheduleCanvas({
             scheduleTodo(
               todo,
               weekOffsets[idx],
-              hourFromY(e.clientY, col.getBoundingClientRect().top, todo),
+              hourFromY(e.clientY, col.getBoundingClientRect().top, todo, e.altKey),
             );
           }}
         >
@@ -2686,6 +2732,7 @@ function ScheduleCanvas({
                   e.clientY,
                   e.currentTarget.getBoundingClientRect().top,
                   {},
+                  e.altKey,
                 );
                 setDropPreview((prev) =>
                   prev && prev.view === "day" && prev.offset === viewedOffset && prev.start === start
@@ -2713,6 +2760,7 @@ function ScheduleCanvas({
                     e.clientY,
                     e.currentTarget.getBoundingClientRect().top,
                     todo,
+                    e.altKey,
                   ),
                 );
               }}

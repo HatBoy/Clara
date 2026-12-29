@@ -6,12 +6,78 @@ import type { ScheduledTask } from "../data/tasks";
 // 主窗画布、小部件今日页与定位链 hook（useScheduleJump）共用同一节拍
 export const HOUR_HEIGHT = 80;
 
+// 时间轴拖拽/拉伸/外部拖入吸附常量（主窗画布与小部件今日页唯一真源）：
+// 默认 15 分钟（每小时 4 格），按住 Alt 精细 5 分钟（每小时 12 格）；底边拉伸最短耗时 15 分钟
+export const SNAP_DEFAULT_SLOTS = 4;
+export const SNAP_FINE_SLOTS = 12;
+export const MIN_RESIZE_DURATION_HOURS = 0.25;
+const SHORT_CARD_MAX_HOURS = 0.5;
+const SHORT_CARD_MIN_HEIGHT_PX = 20;
+
+const snapHour = (hour: number, fine: boolean) => {
+  const slots = fine ? SNAP_FINE_SLOTS : SNAP_DEFAULT_SLOTS;
+  return Math.round(hour * slots) / slots;
+};
+
+// 卡片垂直移动区间计算：按绝对刻度四舍五入吸附起点，保持原时长并钳位在 [axisStart, axisEnd - duration]
+export const computeDragMoveRange = (
+  origStart: number,
+  origEnd: number,
+  deltaHours: number,
+  axisStart: number,
+  axisEnd: number,
+  fine: boolean,
+): { start: number; end: number } => {
+  const duration = origEnd - origStart;
+  const snapped = snapHour(origStart + deltaHours, fine);
+  const start = Math.min(Math.max(snapped, axisStart), axisEnd - duration);
+  return { start, end: start + duration };
+};
+
+// 卡片底边拉伸终点计算：按绝对刻度四舍五入吸附终点，最短耗时固定 15 分钟下限并钳位至 axisEnd
+export const computeDragResizeEnd = (
+  origStart: number,
+  origEnd: number,
+  deltaHours: number,
+  axisEnd: number,
+  fine: boolean,
+): number => {
+  const snapped = snapHour(origEnd + deltaHours, fine);
+  return Math.min(Math.max(snapped, origStart + MIN_RESIZE_DURATION_HOURS), axisEnd);
+};
+
+// 外部拖入（收件箱 / 数据源建议）落点时刻计算：offsetY 相对时间轴顶部，按绝对刻度吸附并钳位
+export const computeDropStartHour = (
+  offsetY: number,
+  durationHours: number,
+  axisStart: number,
+  axisEnd: number,
+  fine: boolean,
+): number => {
+  const snapped = snapHour(axisStart + offsetY / HOUR_HEIGHT, fine);
+  return Math.min(Math.max(snapped, axisStart), Math.max(axisEnd - durationHours, axisStart));
+};
+
+// 时间轴普通卡片渲染高度（主窗与小部件同一口径）：≤30 分钟短卡保底 20px，其余维持 max(0, bottom - top - 8)
+export const computeTimelineCardHeight = (
+  top: number,
+  bottom: number,
+  durationHours: number,
+): number => {
+  const minHeight = durationHours <= SHORT_CARD_MAX_HOURS ? SHORT_CARD_MIN_HEIGHT_PX : 0;
+  return Math.max(minHeight, bottom - top - 8);
+};
+
 // 周几单字标签（下标 = Date#getDay()）
 export const WEEKDAY_NAMES = ["日", "一", "二", "三", "四", "五", "六"];
 
-// 小时（小数）→ "HH:MM"
-export const fmtTime = (hour: number) =>
-  `${String(Math.floor(hour)).padStart(2, "0")}:${String(Math.round((hour % 1) * 60)).padStart(2, "0")}`;
+// 小时（小数）→ "HH:MM"（先归整总分钟数再拆时分，避免 5 分钟小数累加贴近整点时出现 HH:60）
+export const fmtTime = (hour: number) => {
+  const totalMinutes = Math.round(hour * 60);
+  const h = Math.floor(totalMinutes / 60);
+  const m = totalMinutes % 60;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+};
 
 // 全天/跨天行的覆盖天数：end 为跨整天数×24（后端归一），空 = 单日
 export const allDaySpan = (e: ScheduledTask) =>

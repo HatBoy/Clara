@@ -71,11 +71,15 @@ import { FocusGuardNote, useFocusGuard } from "../components/FocusGuard";
 import QuickAdd from "../components/QuickAdd";
 import {
   allDaySpan,
+  computeDragMoveRange,
+  computeDragResizeEnd,
+  computeTimelineCardHeight,
   fmtTime,
   HOUR_HEIGHT,
   shortDayLabel,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
+import { useTimelineAltKey } from "../lib/useTimelineAltKey";
 import { useScheduleJump } from "../lib/useScheduleJump";
 import { useNowFollow } from "../lib/useNowFollow";
 import { dayLoad, LOAD_TEXT_SEP, loadTextSegments, loadTitle } from "../lib/scheduleLoad";
@@ -778,6 +782,8 @@ function WidgetWindow() {
     mode: "move" | "resize";
     pointerX0: number;
     pointerY0: number;
+    lastPointerX: number;
+    lastPointerY: number;
     origStart: number;
     origEnd: number;
   } | null>(null);
@@ -842,6 +848,8 @@ function WidgetWindow() {
       mode: "move",
       pointerX0: e.clientX,
       pointerY0: e.clientY,
+      lastPointerX: e.clientX,
+      lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
     };
@@ -865,6 +873,8 @@ function WidgetWindow() {
       mode: "resize",
       pointerX0: e.clientX,
       pointerY0: e.clientY,
+      lastPointerX: e.clientX,
+      lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
     };
@@ -877,23 +887,47 @@ function WidgetWindow() {
     e.currentTarget.setPointerCapture(e.pointerId);
   };
 
-  const onCardPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+  const applyPointerDrag = (clientY: number, fine: boolean) => {
     const base = dragBaseRef.current;
     if (!base) return;
-    const deltaHours = (e.clientY - base.pointerY0) / HOUR_HEIGHT;
+    const deltaHours = (clientY - base.pointerY0) / HOUR_HEIGHT;
     if (base.mode === "move") {
-      const snapped = Math.round((base.origStart + deltaHours) * 4) / 4;
-      const duration = base.origEnd - base.origStart;
-      const start = Math.min(Math.max(snapped, START), END - duration);
+      const { start, end } = computeDragMoveRange(
+        base.origStart,
+        base.origEnd,
+        deltaHours,
+        START,
+        END,
+        fine,
+      );
       setDrag((d) =>
-        d && d.start !== start ? { ...d, start, end: start + duration } : d,
+        d && (d.start !== start || d.end !== end) ? { ...d, start, end } : d,
       );
     } else {
-      const snapped = Math.round((base.origEnd + deltaHours) * 4) / 4;
-      const end = Math.min(Math.max(snapped, base.origStart + 0.25), END);
+      const end = computeDragResizeEnd(
+        base.origStart,
+        base.origEnd,
+        deltaHours,
+        END,
+        fine,
+      );
       setDrag((d) => (d && d.end !== end ? { ...d, end } : d));
     }
   };
+
+  const onCardPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const base = dragBaseRef.current;
+    if (!base) return;
+    base.lastPointerX = e.clientX;
+    base.lastPointerY = e.clientY;
+    applyPointerDrag(e.clientY, e.altKey);
+  };
+
+  useTimelineAltKey(drag !== null && scopeAsk === null, (fine) => {
+    const base = dragBaseRef.current;
+    if (!base) return;
+    applyPointerDrag(base.lastPointerY, fine);
+  });
 
   const onCardPointerUp = (e: ReactPointerEvent<HTMLDivElement>) => {
     const base = dragBaseRef.current;
@@ -981,7 +1015,7 @@ function WidgetWindow() {
         className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflicts.length > 0 ? " conflict" : ""}${detail?.id === event.id ? " detailing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${isPastEvent(end) ? " past" : ""}`}
         style={{
           top: top + 4,
-          height: Math.max(0, bottom - top - 8),
+          height: computeTimelineCardHeight(top, bottom, end - start),
           left: laneLeft(lane),
           right: laneRight(lane),
         }}
