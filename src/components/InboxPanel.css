@@ -286,14 +286,6 @@
   bottom: -7px;
 }
 
-.widget-todo.drop-before::after {
-  top: -5px;
-}
-
-.widget-todo.drop-after::after {
-  bottom: -5px;
-}
-
 /* 优先级色条（卡片左缘，同日历卡 .timeline-event.card::before 的位置语言）：高=红 中=琥珀 低=绿 */
 .inbox-todo::before {
   content: "";

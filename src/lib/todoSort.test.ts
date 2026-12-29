@@ -9,6 +9,7 @@ import {
   resolveTodoReorder,
   sortButtonAriaLabel,
   sortButtonTitle,
+  sortProjectTasks,
   sortUnscheduledTodos,
   writeSortByPriority,
 } from "./todoSort";
@@ -59,6 +60,27 @@ describe("todoSort: 手动序比较与列表排序", () => {
       "id-c",
       "id-a",
       "id-b",
+    ]);
+  });
+
+  it("项目视图未排期段按手动序/优先级排序，已排期段恒垫后并按排期时间升序隔离", () => {
+    const items = [
+      makeTodo("s-late", { priority: "high", sortOrder: -9999, dateOffset: 1, start: 9 }),
+      makeTodo("u-low", { priority: "low", sortOrder: 100 }),
+      makeTodo("s-early", { priority: "low", sortOrder: 9999, dateOffset: 0, start: 14 }),
+      makeTodo("u-high", { priority: "high", sortOrder: 200 }),
+    ];
+    expect(sortProjectTasks(items, false).map((t) => t.id)).toEqual([
+      "u-low",
+      "u-high",
+      "s-early",
+      "s-late",
+    ]);
+    expect(sortProjectTasks(items, true).map((t) => t.id)).toEqual([
+      "u-high",
+      "u-low",
+      "s-early",
+      "s-late",
     ]);
   });
 });

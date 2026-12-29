@@ -211,7 +211,20 @@ html[data-theme="dark"] body {
 
 .widget-todo {
   padding: 10px 12px;
+  cursor: grab;
+}
+
+.widget-todo.expanded {
   cursor: default;
+}
+
+/* 桌面小部件待办列表间距为 8px，插入指示线几何适配在此覆盖 InboxPanel.css 基准 */
+.widget-todo.drop-before::after {
+  top: -5px;
+}
+
+.widget-todo.drop-after::after {
+  bottom: -5px;
 }
 
 .widget-stalled-tag {

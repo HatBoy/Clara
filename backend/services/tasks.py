@@ -502,94 +502,87 @@ def reorder_task(
     changed: list[Task] = []
 
     if before is None and after is not None:
-        if task.sort_order < after.sort_order:
-            _attach_cancelled_dates(db, [task])
-            _attach_subtasks(db, [task])
-            return [task]
-        min_order = db.scalar(
-            select(func.min(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
-        )
-        base_min = min_order if min_order is not None else after.sort_order
-        task.sort_order = min(base_min, after.sort_order) - SORT_ORDER_STEP
-        changed = [task]
+        if task.sort_order >= after.sort_order:
+            min_order = db.scalar(
+                select(func.min(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
+            )
+            base_min = min_order if min_order is not None else after.sort_order
+            task.sort_order = min(base_min, after.sort_order) - SORT_ORDER_STEP
+            changed = [task]
     elif before is not None and after is None:
-        if task.sort_order > before.sort_order:
-            _attach_cancelled_dates(db, [task])
-            _attach_subtasks(db, [task])
-            return [task]
-        max_order = db.scalar(
-            select(func.max(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
-        )
-        base_max = max_order if max_order is not None else before.sort_order
-        task.sort_order = max(base_max, before.sort_order) + SORT_ORDER_STEP
-        changed = [task]
+        if task.sort_order <= before.sort_order:
+            max_order = db.scalar(
+                select(func.max(Task.sort_order)).where(*unscheduled_conds, Task.id != task.id)
+            )
+            base_max = max_order if max_order is not None else before.sort_order
+            task.sort_order = max(base_max, before.sort_order) + SORT_ORDER_STEP
+            changed = [task]
     else:
         assert before is not None and after is not None
-        if before.sort_order < task.sort_order < after.sort_order:
-            _attach_cancelled_dates(db, [task])
-            _attach_subtasks(db, [task])
-            return [task]
-        if after.sort_order - before.sort_order > 1:
-            task.sort_order = (before.sort_order + after.sort_order) // 2
-            changed = [task]
-        else:
-            # 区间耗尽：加载全部活跃未排期未完成待办，将 task 紧贴 before 之后插入，
-            # 围绕落点向外扩张局部窗口直到边界间距充足，仅写发生变化的槽位
-            ordered = list(db.scalars(
-                select(Task)
-                .where(*unscheduled_conds)
-                .order_by(Task.sort_order.asc(), Task.created_at.asc(), Task.id.asc())
-            ))
-            ordered = [t for t in ordered if t.id != task.id]
-            before_idx = next(i for i, t in enumerate(ordered) if t.id == before.id)
-            insert_idx = before_idx + 1
-            ordered.insert(insert_idx, task)
-
-            n = len(ordered)
-            left = max(0, insert_idx - 1)
-            right = min(n - 1, insert_idx + 1)
-            while left > 0 and right < n - 1:
-                lo = ordered[left - 1].sort_order
-                hi = ordered[right + 1].sort_order
-                count = right - left + 1
-                if hi - lo >= (count + 1) * _REBALANCE_MIN_SLOT_GAP:
-                    break
-                left -= 1
-                right += 1
-
-            count = right - left + 1
-            if left > 0 and right < n - 1:
-                lo = ordered[left - 1].sort_order
-                hi = ordered[right + 1].sort_order
-                step = (hi - lo) // (count + 1)
-                new_vals = [lo + step * (i + 1) for i in range(count)]
-            elif left == 0 and right == n - 1:
-                new_vals = [i * SORT_ORDER_STEP for i in range(n)]
-            elif left == 0:
-                hi = ordered[right + 1].sort_order
-                new_vals = [hi - SORT_ORDER_STEP * (count - i) for i in range(count)]
+        if not (before.sort_order < task.sort_order < after.sort_order):
+            if after.sort_order - before.sort_order > 1:
+                task.sort_order = (before.sort_order + after.sort_order) // 2
+                changed = [task]
             else:
-                lo = ordered[left - 1].sort_order
-                new_vals = [lo + SORT_ORDER_STEP * (i + 1) for i in range(count)]
+                # 区间耗尽：加载全部活跃未排期未完成待办，将 task 紧贴 before 之后插入，
+                # 围绕落点向外扩张局部窗口直到边界间距充足，仅写发生变化的槽位
+                ordered = list(db.scalars(
+                    select(Task)
+                    .where(*unscheduled_conds)
+                    .order_by(Task.sort_order.asc(), Task.created_at.asc(), Task.id.asc())
+                ))
+                ordered = [t for t in ordered if t.id != task.id]
+                before_idx = next(i for i, t in enumerate(ordered) if t.id == before.id)
+                insert_idx = before_idx + 1
+                ordered.insert(insert_idx, task)
 
-            for offset_i, new_val in enumerate(new_vals):
-                row = ordered[left + offset_i]
-                if row.sort_order != new_val:
-                    row.sort_order = new_val
-                    changed.append(row)
-            if all(r.id != task.id for r in changed):
-                changed.append(task)
+                n = len(ordered)
+                left = max(0, insert_idx - 1)
+                right = min(n - 1, insert_idx + 1)
+                while left > 0 and right < n - 1:
+                    lo = ordered[left - 1].sort_order
+                    hi = ordered[right + 1].sort_order
+                    count = right - left + 1
+                    if hi - lo >= (count + 1) * _REBALANCE_MIN_SLOT_GAP:
+                        break
+                    left -= 1
+                    right += 1
 
-    db.commit()
-    for row in changed:
-        db.refresh(row)
-    _attach_cancelled_dates(db, changed)
-    _attach_subtasks(db, changed)
-    logger.info(
-        "重排待办 id=%s（before=%s, after=%s），更新 %d 行",
-        task.id, before_id, after_id, len(changed),
-    )
-    return changed
+                count = right - left + 1
+                if left > 0 and right < n - 1:
+                    lo = ordered[left - 1].sort_order
+                    hi = ordered[right + 1].sort_order
+                    step = (hi - lo) // (count + 1)
+                    new_vals = [lo + step * (i + 1) for i in range(count)]
+                elif left == 0 and right == n - 1:
+                    new_vals = [i * SORT_ORDER_STEP for i in range(n)]
+                elif left == 0:
+                    hi = ordered[right + 1].sort_order
+                    new_vals = [hi - SORT_ORDER_STEP * (count - i) for i in range(count)]
+                else:
+                    lo = ordered[left - 1].sort_order
+                    new_vals = [lo + SORT_ORDER_STEP * (i + 1) for i in range(count)]
+
+                for offset_i, new_val in enumerate(new_vals):
+                    row = ordered[left + offset_i]
+                    if row.sort_order != new_val:
+                        row.sort_order = new_val
+                        changed.append(row)
+                if all(r.id != task.id for r in changed):
+                    changed.append(task)
+
+    if changed:
+        db.commit()
+        for row in changed:
+            db.refresh(row)
+        logger.info(
+            "重排待办 id=%s（before=%s, after=%s），更新 %d 行",
+            task.id, before_id, after_id, len(changed),
+        )
+    result = changed or [task]
+    _attach_cancelled_dates(db, result)
+    _attach_subtasks(db, result)
+    return result
 
 
 # —— 行为遥测（2026-11-03 记忆重构批 5）：update_task 单点写，前端零改动 ——————

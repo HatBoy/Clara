@@ -28,7 +28,6 @@ import {
   type ScheduledTask,
   type Task,
 } from "../data/tasks";
-import { TODO_MIME } from "../lib/dnd";
 import {
   errDetail,
   fetchEstimateHint,
@@ -49,23 +48,21 @@ import {
 import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
   MAIN_SORT_PREF_KEY,
-  compareManualOrder,
-  readSortByPriority,
-  resolveTodoReorder,
   sortButtonAriaLabel,
   sortButtonTitle,
-  writeSortByPriority,
-  type DropPosition,
+  sortProjectTasks,
+  type TodoReorderPlan,
 } from "../lib/todoSort";
 import {
   applyEstimateHint,
   applyInboxQuickFilter,
   pickDurationPreset,
-  PRIORITY_ORDER,
   resolveEstimateChipState,
   restoreEstimateHint,
   selectInboxTodos,
+  useSortByPriority,
   useTodoCardController,
+  useTodoDragReorder,
   type EstimateHintData,
   type EstimateUndoSnapshot,
   type InboxQuickFilter,
@@ -321,14 +318,7 @@ function InboxPanel({
   // 待办字段编辑（patch 合并：title/note/minutes+duration/priority）
   onUpdateTask: (taskId: string, patch: Partial<Task>) => void;
   // 待办手动重排（未排期未完成待办列表内拖拽）
-  onReorderTask?: (
-    taskId: string,
-    params: {
-      beforeId: string | null;
-      afterId: string | null;
-      optimisticSortOrder: number;
-    },
-  ) => void;
+  onReorderTask?: (taskId: string, params: TodoReorderPlan) => void;
   // 删除待办
   onDeleteTask: (taskId: string) => void;
   // 一键智能安排（统一排期引擎，纯规则直落）：返回排期后的任务供精准提示与定位
@@ -379,28 +369,7 @@ function InboxPanel({
       ? projectToggleOn
       : toggleOn;
   // 列表排序（默认按优先级高→低，同优先级内按待办手动序；本机持久化记忆）
-  const [byPriority, setByPriority] = useState(() =>
-    readSortByPriority(MAIN_SORT_PREF_KEY),
-  );
-  const toggleByPriority = () => {
-    setByPriority((prev) => {
-      const next = !prev;
-      writeSortByPriority(MAIN_SORT_PREF_KEY, next);
-      return next;
-    });
-  };
-  // 列表内待办手动重排拖拽状态（仅未排期未完成待办触发；拖离列表入日历/侧栏时自动清除指示线）
-  const draggingIdRef = useRef<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropIndicator, setDropIndicator] = useState<{
-    targetId: string;
-    position: DropPosition;
-  } | null>(null);
-  const clearDragReorder = () => {
-    draggingIdRef.current = null;
-    setDraggingId(null);
-    setDropIndicator(null);
-  };
+  const { byPriority, toggleByPriority } = useSortByPriority(MAIN_SORT_PREF_KEY);
   // 共享待办卡片编辑与列表键盘导航控制器（与 WidgetWindow 共用单源）
   const {
     expandedId,
@@ -838,17 +807,7 @@ function InboxPanel({
     );
     // 未排期在前（需行动优先），已排期按 dateOffset+start 升序垫后（近 → 远）——
     // 已排期是时间承诺，两种排序下恒保持时间序；未排期组按待办手动序（开启优先级时主序高→低，同级按手动序）
-    list = mine.sort((a, b) => {
-      if (isScheduled(a) !== isScheduled(b)) return isScheduled(a) ? 1 : -1;
-      if (isScheduled(a) && isScheduled(b))
-        return a.dateOffset - b.dateOffset || a.start - b.start;
-      if (byPriority) {
-        const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
-        if (pDiff !== 0) return pDiff;
-      }
-      return compareManualOrder(a, b);
-    });
-    list = applyInboxQuickFilter(list, quickFilter);
+    list = applyInboxQuickFilter(sortProjectTasks(mine, byPriority), quickFilter);
   } else {
     // 收件箱模式与桌面小部件收件箱页共源筛选与排序（selectInboxTodos）
     list = selectInboxTodos(tasks, {
@@ -859,6 +818,19 @@ function InboxPanel({
   }
   // 当前可见的未排期未完成待办子集（用于拖拽重排边界解析，已排期与已完成段不参与）
   const unscheduledVisible = list.filter((t) => !isScheduled(t) && !t.done);
+  const {
+    draggingId,
+    dropIndicator,
+    clearDragReorder,
+    handleListDragLeave,
+    handleCardDragStart,
+    handleCardDragOver,
+    handleCardDrop,
+  } = useTodoDragReorder({
+    visibleTodos: unscheduledVisible,
+    byPriority,
+    onReorderTask,
+  });
 
   const filteredEmpty =
     mode === "inbox" &&
@@ -1048,11 +1020,7 @@ function InboxPanel({
           aria-label={mode === "project" ? "项目任务列表" : "收件箱待办列表"}
           aria-activedescendant={kbFocusId ? `inbox-item-${kbFocusId}` : undefined}
           tabIndex={0}
-          onDragLeave={(e) => {
-            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-              setDropIndicator(null);
-            }
-          }}
+          onDragLeave={handleListDragLeave}
           onKeyDown={(e) =>
             handleListKeyDown(list, e, {
               onFocus: (next) => {
@@ -1314,83 +1282,15 @@ function InboxPanel({
                      已排期重复系列禁拖——列表行是系列语义，实例级改期走日历拖拽 */
                   draggable={!editActive && (!scheduled || !todo.recurrence)}
                   onDragStart={
-                    scheduled && todo.recurrence
+                    editActive || (scheduled && todo.recurrence)
                       ? undefined
-                      : (e) => {
-                          e.dataTransfer.effectAllowed = "move";
-                          e.dataTransfer.setData(
-                            TODO_MIME,
-                            JSON.stringify({
-                              id: todo.id,
-                              title: todo.title,
-                              // 已排期单次行：minutes 即时长（后端不变式 ≡ end-start），
-                              // 落点 end = start + minutes/60 = 保时长平移改期
-                              minutes: todo.minutes ?? null,
-                            }),
-                          );
-                          if (!scheduled && !todo.done) {
-                            draggingIdRef.current = todo.id;
-                            setDraggingId(todo.id);
-                          }
-                        }
+                      : (e) =>
+                          handleCardDragStart(e, todo, { editActive, scheduled })
                   }
-                  onDragOver={
-                    !scheduled && !todo.done && onReorderTask
-                      ? (e) => {
-                          const draggedId = draggingIdRef.current;
-                          if (!draggedId) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const position: DropPosition =
-                            e.clientY < rect.top + rect.height / 2
-                              ? "before"
-                              : "after";
-                          const plan = resolveTodoReorder({
-                            visibleTodos: unscheduledVisible,
-                            draggedId,
-                            targetId: todo.id,
-                            position,
-                            byPriority,
-                          });
-                          if (!plan) {
-                            if (dropIndicator !== null) setDropIndicator(null);
-                            return;
-                          }
-                          e.preventDefault();
-                          e.dataTransfer.dropEffect = "move";
-                          if (
-                            dropIndicator?.targetId !== todo.id ||
-                            dropIndicator.position !== position
-                          ) {
-                            setDropIndicator({ targetId: todo.id, position });
-                          }
-                        }
-                      : undefined
+                  onDragOver={(e) =>
+                    handleCardDragOver(e, todo, { scheduled })
                   }
-                  onDrop={
-                    !scheduled && !todo.done && onReorderTask
-                      ? (e) => {
-                          const draggedId = draggingIdRef.current;
-                          if (!draggedId) return;
-                          const rect = e.currentTarget.getBoundingClientRect();
-                          const position: DropPosition =
-                            e.clientY < rect.top + rect.height / 2
-                              ? "before"
-                              : "after";
-                          const plan = resolveTodoReorder({
-                            visibleTodos: unscheduledVisible,
-                            draggedId,
-                            targetId: todo.id,
-                            position,
-                            byPriority,
-                          });
-                          clearDragReorder();
-                          if (!plan) return;
-                          e.preventDefault();
-                          e.stopPropagation();
-                          onReorderTask(draggedId, plan);
-                        }
-                      : undefined
-                  }
+                  onDrop={(e) => handleCardDrop(e, todo, { scheduled })}
                   onDragEnd={clearDragReorder}
                 >
                   {/* 行首完成钮（2026-11-10 已排期单次行补齐，与未排期一致）：

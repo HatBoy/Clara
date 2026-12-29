@@ -50,6 +50,21 @@ export function sortUnscheduledTodos(list: Task[], byPriority: boolean): Task[] 
   });
 }
 
+/** 项目视图分段排序：未排期在前按待办手动序（受 byPriority 控制），已排期垫后恒按排期时间升序。 */
+export function sortProjectTasks(list: Task[], byPriority: boolean): Task[] {
+  return [...list].sort((a, b) => {
+    if (isScheduled(a) !== isScheduled(b)) return isScheduled(a) ? 1 : -1;
+    if (isScheduled(a) && isScheduled(b)) {
+      return a.dateOffset - b.dateOffset || a.start - b.start;
+    }
+    if (byPriority) {
+      const pDiff = PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority];
+      if (pDiff !== 0) return pDiff;
+    }
+    return compareManualOrder(a, b);
+  });
+}
+
 /** 判定某次列表内重排拖拽落点是否合法。 */
 export function canDropTodoOnTarget(params: {
   dragged: Task;

@@ -3,6 +3,7 @@ import type { MouseEvent as ReactMouseEvent } from "react";
 import { Database, Folder, Inbox } from "lucide-react";
 import "./App.css";
 import * as taskStore from "./lib/taskStore";
+import type { TodoReorderPlan } from "./lib/todoSort";
 import { INITIAL_LOOKBACK_DAYS } from "./lib/taskStore";
 import * as proposalStore from "./lib/proposalStore";
 import Sidebar from "./components/Sidebar";
@@ -1028,14 +1029,7 @@ function App() {
   );
 
   const handleReorderTask = useCallback(
-    (
-      taskId: string,
-      params: {
-        beforeId: string | null;
-        afterId: string | null;
-        optimisticSortOrder: number;
-      },
-    ) => {
+    (taskId: string, params: TodoReorderPlan) => {
       void taskStore.reorderTodo(taskId, params, {
         source: "main",
         onError: handleWriteError,

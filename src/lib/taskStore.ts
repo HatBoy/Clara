@@ -46,6 +46,7 @@ import { taskDurationMins } from "./longTaskPrompt";
 import { toRrule } from "./rrule";
 import { notifyPeer as syncNotifyPeer, type SyncPayload } from "./sync";
 import type { ParsedInput } from "./syntax";
+import type { TodoReorderPlan } from "./todoSort";
 
 // 启动历史回看天数（主窗窗口左边界初值）
 export const INITIAL_LOOKBACK_DAYS = 30;
@@ -608,11 +609,7 @@ export async function autoScheduleTaskById(
  * 失败走既有错误自愈流程回滚本窗并向对端发 reload。 */
 export async function reorderTodo(
   taskId: string,
-  params: {
-    beforeId: string | null;
-    afterId: string | null;
-    optimisticSortOrder: number;
-  },
+  params: TodoReorderPlan,
   opts: {
     source: WindowSource;
     onSuccess?: (updated: Task[]) => void;

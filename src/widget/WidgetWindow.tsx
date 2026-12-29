@@ -52,19 +52,17 @@ import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
-import { TODO_MIME } from "../lib/dnd";
 import {
   WIDGET_SORT_PREF_KEY,
-  readSortByPriority,
-  resolveTodoReorder,
   sortButtonAriaLabel,
   sortButtonTitle,
-  writeSortByPriority,
-  type DropPosition,
+  type TodoReorderPlan,
 } from "../lib/todoSort";
 import {
   selectInboxTodos,
+  useSortByPriority,
   useTodoCardController,
+  useTodoDragReorder,
   type InboxQuickFilter,
 } from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
@@ -266,27 +264,7 @@ function WidgetWindow() {
   // —— 收件箱筛选、排序与共享待办卡片编辑控制器 ——
   const [quickFilter, setQuickFilter] = useState<InboxQuickFilter>("all");
   const [includeProject, setIncludeProject] = useState(false);
-  const [byPriority, setByPriority] = useState(() =>
-    readSortByPriority(WIDGET_SORT_PREF_KEY),
-  );
-  const toggleByPriority = () => {
-    setByPriority((prev) => {
-      const next = !prev;
-      writeSortByPriority(WIDGET_SORT_PREF_KEY, next);
-      return next;
-    });
-  };
-  const draggingIdRef = useRef<string | null>(null);
-  const [draggingId, setDraggingId] = useState<string | null>(null);
-  const [dropIndicator, setDropIndicator] = useState<{
-    targetId: string;
-    position: DropPosition;
-  } | null>(null);
-  const clearDragReorder = () => {
-    draggingIdRef.current = null;
-    setDraggingId(null);
-    setDropIndicator(null);
-  };
+  const { byPriority, toggleByPriority } = useSortByPriority(WIDGET_SORT_PREF_KEY);
 
   const handleWriteError = (label: string, e: unknown) => {
     console.error(label, e);
@@ -647,19 +625,26 @@ function WidgetWindow() {
     });
   };
 
-  const handleReorderTask = (
-    taskId: string,
-    params: {
-      beforeId: string | null;
-      afterId: string | null;
-      optimisticSortOrder: number;
-    },
-  ) => {
+  const handleReorderTask = (taskId: string, params: TodoReorderPlan) => {
     void taskStore.reorderTodo(taskId, params, {
       source: "widget",
       onError: handleWriteError,
     });
   };
+
+  const {
+    draggingId,
+    dropIndicator,
+    clearDragReorder,
+    handleListDragLeave,
+    handleCardDragStart,
+    handleCardDragOver,
+    handleCardDrop,
+  } = useTodoDragReorder({
+    visibleTodos: inboxList,
+    byPriority,
+    onReorderTask: handleReorderTask,
+  });
 
   const handleDeleteTask = (
     taskId: string,
@@ -1205,11 +1190,7 @@ function WidgetWindow() {
             role="listbox"
             aria-label="待办列表"
             tabIndex={0}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDropIndicator(null);
-              }
-            }}
+            onDragLeave={handleListDragLeave}
             onKeyDown={(e) =>
               handleListKeyDown(inboxList, e, {
                 onComplete: completeTodo,
@@ -1345,68 +1326,13 @@ function WidgetWindow() {
                     data-task-id={todo.id}
                     onClick={() => setKbFocusId(todo.id)}
                     draggable={!editActive}
-                    onDragStart={(e) => {
-                      e.dataTransfer.effectAllowed = "move";
-                      e.dataTransfer.setData(
-                        TODO_MIME,
-                        JSON.stringify({
-                          id: todo.id,
-                          title: todo.title,
-                          minutes: todo.minutes ?? null,
-                        }),
-                      );
-                      draggingIdRef.current = todo.id;
-                      setDraggingId(todo.id);
-                    }}
-                    onDragOver={(e) => {
-                      const draggedId = draggingIdRef.current;
-                      if (!draggedId) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const position: DropPosition =
-                        e.clientY < rect.top + rect.height / 2
-                          ? "before"
-                          : "after";
-                      const plan = resolveTodoReorder({
-                        visibleTodos: inboxList,
-                        draggedId,
-                        targetId: todo.id,
-                        position,
-                        byPriority,
-                      });
-                      if (!plan) {
-                        if (dropIndicator !== null) setDropIndicator(null);
-                        return;
-                      }
-                      e.preventDefault();
-                      e.dataTransfer.dropEffect = "move";
-                      if (
-                        dropIndicator?.targetId !== todo.id ||
-                        dropIndicator.position !== position
-                      ) {
-                        setDropIndicator({ targetId: todo.id, position });
-                      }
-                    }}
-                    onDrop={(e) => {
-                      const draggedId = draggingIdRef.current;
-                      if (!draggedId) return;
-                      const rect = e.currentTarget.getBoundingClientRect();
-                      const position: DropPosition =
-                        e.clientY < rect.top + rect.height / 2
-                          ? "before"
-                          : "after";
-                      const plan = resolveTodoReorder({
-                        visibleTodos: inboxList,
-                        draggedId,
-                        targetId: todo.id,
-                        position,
-                        byPriority,
-                      });
-                      clearDragReorder();
-                      if (!plan) return;
-                      e.preventDefault();
-                      e.stopPropagation();
-                      handleReorderTask(draggedId, plan);
-                    }}
+                    onDragStart={
+                      editActive
+                        ? undefined
+                        : (e) => handleCardDragStart(e, todo, { editActive })
+                    }
+                    onDragOver={(e) => handleCardDragOver(e, todo)}
+                    onDrop={(e) => handleCardDrop(e, todo)}
                     onDragEnd={clearDragReorder}
                     className={`inbox-todo prio-${todo.priority}${expanded ? " expanded" : ""}${!hasMeta && !expanded ? " slim" : ""}${kbFocusId === todo.id ? " kb-focus" : ""}${isDragging ? " dragging" : ""}${dropPos === "before" ? " drop-before" : ""}${dropPos === "after" ? " drop-after" : ""} widget-todo`}
                   >

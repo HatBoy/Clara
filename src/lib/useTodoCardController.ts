@@ -5,11 +5,20 @@
  * 防重入锁与列表键盘导航。
  */
 import { useEffect, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type {
+  DragEvent as ReactDragEvent,
+  KeyboardEvent as ReactKeyboardEvent,
+} from "react";
 import { durationText, isScheduled, type Task } from "../data/tasks";
-import { PRIORITY_ORDER, sortUnscheduledTodos } from "./todoSort";
-
-export { PRIORITY_ORDER };
+import { TODO_MIME } from "./dnd";
+import {
+  readSortByPriority,
+  resolveTodoReorder,
+  sortUnscheduledTodos,
+  writeSortByPriority,
+  type DropPosition,
+  type TodoReorderPlan,
+} from "./todoSort";
 
 export type InboxQuickFilter = "all" | "high" | "short";
 
@@ -570,5 +579,147 @@ export function useTodoCardController({
     handleListKeyDown,
     isCardBusy,
     runCardLocked,
+  };
+}
+
+/** 排序开关本机持久化 hook（主窗 InboxPanel 与桌面小部件 WidgetWindow 共用）。 */
+export function useSortByPriority(storageKey: string): {
+  byPriority: boolean;
+  toggleByPriority: () => void;
+} {
+  const [byPriority, setByPriority] = useState(() =>
+    readSortByPriority(storageKey),
+  );
+  const toggleByPriority = () => {
+    setByPriority((prev) => {
+      const next = !prev;
+      writeSortByPriority(storageKey, next);
+      return next;
+    });
+  };
+  return { byPriority, toggleByPriority };
+}
+
+/**
+ * 列表内待办手动重排拖拽 hook（主窗 InboxPanel 与桌面小部件 WidgetWindow 共用）：
+ * - 编辑态（展开/标题编辑）屏蔽 dragstart 冒泡，避免选字拖动误触重排
+ * - 拖入已排期/已完成卡片或拖离列表容器时清除插入指示线，不污染日历/侧栏拖拽链路
+ */
+export function useTodoDragReorder(opts: {
+  visibleTodos: Task[];
+  byPriority: boolean;
+  onReorderTask?: (taskId: string, plan: TodoReorderPlan) => void;
+}) {
+  const { visibleTodos, byPriority, onReorderTask } = opts;
+  const draggingIdRef = useRef<string | null>(null);
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+  const [dropIndicator, setDropIndicator] = useState<{
+    targetId: string;
+    position: DropPosition;
+  } | null>(null);
+
+  const clearDragReorder = () => {
+    draggingIdRef.current = null;
+    setDraggingId(null);
+    setDropIndicator(null);
+  };
+
+  const handleListDragLeave = (e: ReactDragEvent<HTMLElement>) => {
+    if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+      setDropIndicator(null);
+    }
+  };
+
+  const resolveDropAtEvent = (
+    e: ReactDragEvent<HTMLElement>,
+    targetId: string,
+  ): { draggedId: string; position: DropPosition; plan: TodoReorderPlan } | null => {
+    const draggedId = draggingIdRef.current;
+    if (!draggedId || !onReorderTask) return null;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const position: DropPosition =
+      e.clientY < rect.top + rect.height / 2 ? "before" : "after";
+    const plan = resolveTodoReorder({
+      visibleTodos,
+      draggedId,
+      targetId,
+      position,
+      byPriority,
+    });
+    return plan ? { draggedId, position, plan } : null;
+  };
+
+  const handleCardDragStart = (
+    e: ReactDragEvent<HTMLElement>,
+    todo: Task,
+    flags: { editActive: boolean; scheduled?: boolean },
+  ) => {
+    if (flags.editActive) return;
+    e.dataTransfer.effectAllowed = "move";
+    e.dataTransfer.setData(
+      TODO_MIME,
+      JSON.stringify({
+        id: todo.id,
+        title: todo.title,
+        minutes: todo.minutes ?? null,
+      }),
+    );
+    if (!flags.scheduled && !todo.done) {
+      draggingIdRef.current = todo.id;
+      setDraggingId(todo.id);
+    }
+  };
+
+  const handleCardDragOver = (
+    e: ReactDragEvent<HTMLElement>,
+    todo: Task,
+    flags?: { scheduled?: boolean },
+  ) => {
+    if (!draggingIdRef.current) return;
+    if (flags?.scheduled || todo.done) {
+      if (dropIndicator !== null) setDropIndicator(null);
+      return;
+    }
+    const resolved = resolveDropAtEvent(e, todo.id);
+    if (!resolved) {
+      if (dropIndicator !== null) setDropIndicator(null);
+      return;
+    }
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    if (
+      dropIndicator?.targetId !== todo.id ||
+      dropIndicator.position !== resolved.position
+    ) {
+      setDropIndicator({ targetId: todo.id, position: resolved.position });
+    }
+  };
+
+  const handleCardDrop = (
+    e: ReactDragEvent<HTMLElement>,
+    todo: Task,
+    flags?: { scheduled?: boolean },
+  ) => {
+    if (!draggingIdRef.current) return;
+    if (flags?.scheduled || todo.done) {
+      clearDragReorder();
+      return;
+    }
+    const resolved = resolveDropAtEvent(e, todo.id);
+    clearDragReorder();
+    if (!resolved || !onReorderTask) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onReorderTask(resolved.draggedId, resolved.plan);
+  };
+
+  return {
+    draggingId,
+    dropIndicator,
+    clearDragReorder,
+    handleListDragLeave,
+    handleCardDragStart,
+    handleCardDragOver,
+    handleCardDrop,
   };
 }
