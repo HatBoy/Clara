@@ -139,6 +139,14 @@ export function pauseToastExit(key: number): void {
   entry.paused = true;
 }
 
+// 清理全部倒计时（窗口被原生 Alt+F4 隐藏时同步清空，防残余计时器或暂停卡片滞留）
+export function clearAllToastTimers(): void {
+  for (const entry of timerMap.values()) {
+    clearEntryTimers(entry);
+  }
+  timerMap.clear();
+}
+
 // 恢复指定卡片自动关闭（保底 3s，避免刚移开鼠标立刻消失）
 export function resumeToastExit(key: number, update: UpdateFn): void {
   const entry = timerMap.get(key);

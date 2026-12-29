@@ -388,6 +388,13 @@ def minutes_carryover_for_task(
     return {"done": done, "total": len(rows), "leftover": leftover}
 
 
+def _wake_reminders() -> None:
+    """局部导入防环（reminders -> job_rules -> tasks）：排期变更后立即唤醒提醒循环。"""
+    from services.reminders import wake_reminder_loop
+
+    wake_reminder_loop()
+
+
 def create_task(
     db: Session,
     body: TaskCreate,
@@ -450,8 +457,7 @@ def create_task(
     db.commit()
     db.refresh(task)  # created_at 是 Python 侧 default 已有值，updated_at 是 server_default 需 refresh
     if task.start_time is not None:
-        from services.reminders import wake_reminder_loop
-        wake_reminder_loop()
+        _wake_reminders()
     logger.info(
         "新建任务 id=%s「%s」：%s",
         task.id, task.title,
@@ -771,6 +777,8 @@ def update_task(
                                          - exception.duration_mins
                                          if exception.start_time else None))
                 db.commit()
+        if exception.start_time is not None and exception.done_at is None:
+            _wake_reminders()
         undo.finish(undo_entry)
         return exception
     if mode == "following":  # 场景 B：老系列 UNTIL 截断 + 新建主记录
@@ -780,6 +788,8 @@ def update_task(
         if subtask_items is not None:  # 新系列承接清单（构造已复制，此处覆盖为提交态）
             _replace_subtasks(db, new, subtask_items)
             db.commit()
+        if new.start_time is not None and new.done_at is None:
+            _wake_reminders()
         undo.finish(undo_entry)
         return new
     # mode == all：直接更新任务本体
@@ -870,8 +880,7 @@ def update_task(
     db.commit()
     db.refresh(task)  # updated_at 已是 Python 侧 onupdate（本地 naive），refresh 仅防御性同步
     if task.start_time is not None and task.done_at is None:
-        from services.reminders import wake_reminder_loop
-        wake_reminder_loop()
+        _wake_reminders()
     if subtask_items is not None:
         _attach_subtasks(db, [task])  # 响应回填需真实清单（防前端本地态被空 [] 抹掉）
     logger.info(

@@ -901,9 +901,10 @@ pub fn run() {
                         return;
                     }
                     // reminder 同为常驻辅助窗：无论关闭行为是 hide 还是 quit，Alt+F4
-                    // 一律只隐藏不销毁，避免本会话后续悬浮框提醒全部退化
+                    // 一律通知前端清空残余卡片并隐藏，避免销毁窗口或下次弹出残显旧卡
                     if window.label() == "reminder" {
                         api.prevent_close();
+                        let _ = window.emit("reminder-dismiss-all", ());
                         let _ = window.hide();
                         return;
                     }
@@ -913,8 +914,7 @@ pub fn run() {
                             eprintln!("关闭时落盘主窗口状态失败: {e}");
                         }
                     }
-                    // 关闭行为拦截对非 widget 窗口统一生效（reminder 的 Alt+F4 hide
-                    // 拦截依赖此逻辑，不能因上面 gate main 而跳过）
+                    // 主窗口关闭行为拦截（widget 与 reminder 已在上方早退恒 hide）
                     let behavior = window
                         .app_handle()
                         .state::<CloseBehavior>()

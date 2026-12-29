@@ -12,6 +12,7 @@ import { currentMonitor, primaryMonitor } from "@tauri-apps/api/window";
 import { PhysicalPosition } from "@tauri-apps/api/dpi";
 import ReminderToast, {
   beginToastExit,
+  clearAllToastTimers,
   pauseToastExit,
   resumeToastExit,
   scheduleToastExit,
@@ -114,18 +115,38 @@ function ReminderWindow() {
     };
   }, [applyAppearance]);
 
-  // 事件到达：入列渲染并启动可暂停倒计时
+  // 事件到达：入列渲染并启动可暂停倒计时；同时监听原生 Alt+F4 隐藏清空残余卡片
   useEffect(() => {
     if (!isTauri()) return;
-    const promise = listen<ReminderEvent>("reminder-event", (e) => {
+    let disposed = false;
+    const pEvent = listen<ReminderEvent>("reminder-event", (e) => {
       void refreshAppearance();
       const key = ++keyRef.current;
       setItems((prev) => [...prev, toToastItem(e.payload, key)]);
       scheduleToastExit(key, setItems);
     });
-    promise.catch(() => {});
+    const pDismiss = listen("reminder-dismiss-all", () => {
+      clearAllToastTimers();
+      hadItemsRef.current = false;
+      setItems([]);
+    });
+    // 冷启动兜底：若窗口在监听挂载前已被 show 但无卡片到达，立即收起防隐形置顶挡点击
+    void pEvent.then(async () => {
+      if (disposed || hadItemsRef.current) return;
+      const win = getCurrentWebviewWindow();
+      if (await win.isVisible().catch(() => false)) {
+        if (!disposed && !hadItemsRef.current) void win.hide().catch(() => {});
+      }
+    });
+    pEvent.catch(() => {});
+    pDismiss.catch(() => {});
     return () => {
-      promise.then(
+      disposed = true;
+      pEvent.then(
+        (unlisten) => unlisten(),
+        () => {},
+      );
+      pDismiss.then(
         (unlisten) => unlisten(),
         () => {},
       );

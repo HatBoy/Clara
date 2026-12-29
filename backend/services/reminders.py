@@ -242,27 +242,28 @@ def claim_due(db: Session, now: datetime, grace: float = REMINDER_GRACE_SECONDS)
         task = db.get(Task, r.task_id)
         if task is None or task.is_deleted or task.done_at is not None or task.start_time is None:
             continue  # 幽灵提醒（任务已删/已完成/取消排期）
-        tiers = _task_lead_tiers(task, lead)
         if is_manual:
             effective_lead = 0
             report_lead: int | None = 0
-        elif task.recurrence_rule is None:
-            matched_tier = next(
-                (t for t in tiers if r.fire_at == task.start_time - timedelta(minutes=t)),
-                None,
-            )
-            if matched_tier is None:
-                continue  # 单次任务已改期或档位失效
-            effective_lead = matched_tier
-            report_lead = None if lead is None else matched_tier
         else:
-            # 重复系列按实例钟点反推命中档位（系列重锚属边缘场景，未命中回退全局档放行）
-            matched_tier = next(
-                (t for t in tiers if (r.fire_at + timedelta(minutes=t)).time() == task.start_time.time()),
-                None,
-            )
-            effective_lead = matched_tier if matched_tier is not None else (0 if lead is None else lead)
-            report_lead = None if lead is None else effective_lead
+            tiers = _task_lead_tiers(task, lead)
+            if task.recurrence_rule is None:
+                matched_tier = next(
+                    (t for t in tiers if r.fire_at == task.start_time - timedelta(minutes=t)),
+                    None,
+                )
+                if matched_tier is None:
+                    continue  # 单次任务已改期或档位失效
+                effective_lead = matched_tier
+                report_lead = None if lead is None else matched_tier
+            else:
+                # 重复系列按实例钟点反推命中档位（系列重锚属边缘场景，未命中回退全局档放行）
+                matched_tier = next(
+                    (t for t in tiers if (r.fire_at + timedelta(minutes=t)).time() == task.start_time.time()),
+                    None,
+                )
+                effective_lead = matched_tier if matched_tier is not None else (0 if lead is None else lead)
+                report_lead = None if lead is None else effective_lead
         project_name = None
         if task.project_id is not None:
             project_name = db.scalar(
