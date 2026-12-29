@@ -5,6 +5,7 @@ import type { InputHTMLAttributes } from "react";
 import { ArrowLeft, ArrowRight, Check, X } from "lucide-react";
 import { completeOnboarding, toFrontendSettings, type ApiSettings } from "../lib/api";
 import type { Settings } from "../lib/settings";
+import { SetTimeRangeSelect } from "./settings/SettingsControls";
 import "./OnboardingWizard.css";
 
 const PEAK_OPTIONS = [
@@ -202,12 +203,10 @@ export default function OnboardingWizard({
               </label>
               {lunchEnabled && (
                 <div className="onb-row">
-                  <span>午休 {fmtHour(lunchStart)} - {fmtHour(lunchEnd)}</span>
+                  <span>午休时间</span>
                   <span className="onb-inline">
-                    <NumInput type="number" min={0} max={23} step={0.5} value={lunchStart}
-                              onCommit={setLunchStart} />
-                    <NumInput type="number" min={1} max={24} step={0.5} value={lunchEnd}
-                              onCommit={setLunchEnd} />
+                    <SetTimeRangeSelect start={lunchStart} end={lunchEnd} minSpan={30}
+                                         onStartChange={setLunchStart} onEndChange={setLunchEnd} />
                   </span>
                 </div>
               )}
