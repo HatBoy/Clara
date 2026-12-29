@@ -2,7 +2,7 @@
 // 按 DESIGN.md「幕僚案头」规范：两段式结构（上半信息区 + 下半通栏操作栏），
 // 10px 圆角、1px 细边框、--surface 实底、6px 案头文具操作件；
 // 悬停/聚焦/请求中/报错自动暂停 15s 倒计时；并发 >2 条折叠底部汇总条。
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { BellRing, Check, Clock, Sparkles, X } from "lucide-react";
 import type { ReminderEvent } from "../lib/api";
 import { isAiPseudoTaskId } from "../lib/sync";
@@ -182,6 +182,7 @@ function ReminderToast({
   onOpenMain,
   onPause,
   onResume,
+  onDragStart,
   inline = false,
   corner = false,
 }: {
@@ -192,6 +193,7 @@ function ReminderToast({
   onOpenMain?: (item: ReminderToastItem) => void;
   onPause?: (key: number) => void;
   onResume?: (key: number) => void;
+  onDragStart?: (e: ReactPointerEvent<HTMLDivElement>) => void;
   inline?: boolean;
   corner?: boolean;
 }) {
@@ -252,7 +254,12 @@ function ReminderToast({
             key={it.key}
             role="alert"
             aria-live="assertive"
-            className={`reminder-toast${it.urgent ? " urgent" : ""}${it.leaving ? " leaving" : ""}${paused ? " paused" : ""}`}
+            className={`reminder-toast${it.urgent ? " urgent" : ""}${it.leaving ? " leaving" : ""}${paused ? " paused" : ""}${onDragStart ? " draggable" : ""}`}
+            onPointerDown={(e) => {
+              if (!onDragStart || e.button !== 0) return;
+              if ((e.target as HTMLElement).closest("button")) return;
+              onDragStart(e);
+            }}
             onPointerEnter={() => {
               hoveredRef.current.add(it.key);
               syncPause(it.key, it);

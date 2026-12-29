@@ -51,6 +51,15 @@
   animation: reminder-toast-out 0.22s ease-in forwards;
 }
 
+.reminder-toast.draggable {
+  cursor: grab;
+  user-select: none;
+}
+
+.reminder-toast.draggable:active {
+  cursor: grabbing;
+}
+
 @keyframes reminder-toast-in {
   from {
     opacity: 0;
@@ -87,7 +96,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  padding: 12px 10px 10px 12px;
+  padding: 13px 12px 10px 14px;
 }
 
 /* 语义标识：提前预告 = 幕僚靛，准点开始/稍后提醒 = 琥珀（不用朱批红） */
@@ -172,21 +181,21 @@
 }
 
 .reminder-toast-error {
-  padding: 0 12px 8px;
+  padding: 0 14px 8px;
   font-size: 11px;
   line-height: 1.4;
+  text-align: center;
   color: var(--danger-deep);
 }
 
-/* 下半通栏操作栏：1px 细分隔线，统一 26px 高度与 6px 案头文具圆角，单行不折行 */
+/* 下半操作区：与上半区统一 --surface 底色（无分割线），完成 / 稍后 / 打开并列居中 */
 .reminder-toast-actions {
   display: flex;
   align-items: center;
+  justify-content: center;
   flex-wrap: nowrap;
-  gap: 6px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--footer-line);
-  background: var(--footer-bg);
+  gap: 8px;
+  padding: 2px 14px 13px;
 }
 
 .reminder-toast-act {
@@ -230,11 +239,7 @@
   background: color-mix(in srgb, var(--green) 18%, transparent);
 }
 
-/* 右侧打开 / 看准备：右对齐；看准备走浅印主色 */
-.reminder-toast-act.open {
-  margin-left: auto;
-}
-
+/* 打开 / 看准备：普通态中性案头框，会前准备走浅印主色 */
 .reminder-toast-act.open.prep {
   border-color: var(--accent-border);
   background: var(--accent-softer);

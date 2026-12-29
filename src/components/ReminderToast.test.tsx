@@ -226,4 +226,20 @@ describe("ReminderToast rendering matrix", () => {
     expect(html).toContain("还有 1 条");
     expect(html).toContain("全部关闭");
   });
+
+  it("传入 onDragStart 时为卡片挂 draggable 类以支持独立窗自由拖动", () => {
+    const draggableHtml = renderToStaticMarkup(
+      <ReminderToast
+        items={[makeItem()]}
+        onClose={noop}
+        onDragStart={noop}
+      />,
+    );
+    expect(draggableHtml).toContain("reminder-toast draggable");
+
+    const inlineHtml = renderToStaticMarkup(
+      <ReminderToast inline items={[makeItem()]} onClose={noop} />,
+    );
+    expect(inlineHtml).not.toContain("draggable");
+  });
 });

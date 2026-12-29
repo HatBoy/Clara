@@ -67,22 +67,28 @@ function ReminderWindow() {
   const keyRef = useRef(0);
   const hadItemsRef = useRef(false);
 
-  const applyAppearance = useCallback((themeMode: ThemeMode, notifyStyle: string) => {
-    themeModeRef.current = themeMode;
-    applyTheme(themeMode);
-    const isCorner = notifyStyle === "corner";
-    setCorner(isCorner);
-    void positionWindow(isCorner);
-  }, []);
+  const applyAppearance = useCallback(
+    (themeMode: ThemeMode, notifyStyle: string, reposition = true) => {
+      themeModeRef.current = themeMode;
+      applyTheme(themeMode);
+      const isCorner = notifyStyle === "corner";
+      setCorner(isCorner);
+      if (reposition) void positionWindow(isCorner);
+    },
+    [],
+  );
 
-  const refreshAppearance = useCallback(async () => {
-    try {
-      const s = toFrontendSettings(await fetchSettings());
-      applyAppearance(s.themeMode, s.notifyStyle);
-    } catch {
-      // 后端未就绪等场景静默
-    }
-  }, [applyAppearance]);
+  const refreshAppearance = useCallback(
+    async (reposition = true) => {
+      try {
+        const s = toFrontendSettings(await fetchSettings());
+        applyAppearance(s.themeMode, s.notifyStyle, reposition);
+      } catch {
+        // 后端未就绪等场景静默
+      }
+    },
+    [applyAppearance],
+  );
 
   // 挂载定位 + 拉取设置
   useEffect(() => {
@@ -121,7 +127,8 @@ function ReminderWindow() {
     if (!isTauri()) return;
     let disposed = false;
     const pEvent = listen<ReminderEvent>("reminder-event", (e) => {
-      void refreshAppearance();
+      // 仅在窗口从空新弹出时重算默认落位；已有可见卡片时不覆盖用户手动拖放位置
+      void refreshAppearance(!hadItemsRef.current);
       const key = ++keyRef.current;
       setItems((prev) => [...prev, toToastItem(e.payload, key)]);
       scheduleToastExit(key, setItems);
@@ -241,6 +248,13 @@ function ReminderWindow() {
     })();
   }, []);
 
+  const handleDragStart = useCallback(() => {
+    if (!isTauri()) return;
+    void getCurrentWebviewWindow()
+      .startDragging()
+      .catch(() => {});
+  }, []);
+
   return (
     <ReminderToast
       items={items}
@@ -251,6 +265,7 @@ function ReminderWindow() {
       onOpenMain={handleOpenMain}
       onPause={handlePause}
       onResume={handleResume}
+      onDragStart={handleDragStart}
     />
   );
 }
