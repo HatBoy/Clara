@@ -26,18 +26,22 @@ export type ReminderOpenPlan = {
   jump: { dateISO: string; taskId: string; openDetail: true } | null;
 };
 
+/** 判定任务 ID 是否为 AI 工作流伪提醒（taskId 缺失或以 "ai-" 开头）。 */
+export function isAiPseudoTaskId(taskId?: string | null): boolean {
+  return !taskId || taskId.startsWith("ai-");
+}
+
 /** 提醒卡「打开 / 看准备」的目标导航判定（纯函数，主窗跨窗接收与页内兜底共用）：
  *  - 真实日程：切至日程视图、跳至目标日期并打开日程详情浮层；含会前准备时同时展开右侧助手面板
- *  - AI 伪提醒（无 taskId 或 taskId 以 ai- 开头）：仅展开右侧助手面板 */
+ *  - AI 伪提醒：切至日程视图（CopilotPanel 仅在日程视图可见）并展开右侧助手面板 */
 export function resolveReminderOpenPlan(payload: {
   taskId?: string;
   startIso?: string;
   prep?: boolean;
 }): ReminderOpenPlan {
-  const isRealTask = Boolean(payload.taskId && !payload.taskId.startsWith("ai-"));
-  if (!isRealTask) {
+  if (isAiPseudoTaskId(payload.taskId)) {
     return {
-      switchToSchedule: false,
+      switchToSchedule: true,
       expandAssistant: true,
       jump: null,
     };

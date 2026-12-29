@@ -17,6 +17,7 @@
   --accent-border: #c7d2fe;
   --danger: #ef4444;
   --green: #22c55e;
+  --green-deep: #15803d;
   --orange: #f59e0b;
   --font-sans: "Inter Variable", "PingFang SC", "Microsoft YaHei", system-ui,
     sans-serif;
@@ -130,6 +131,7 @@ html[data-theme="dark"] {
   --accent-border: rgba(129, 140, 248, 0.4);
   --danger: #f87171;
   --green: #4ade80;
+  --green-deep: #4ade80;
   --orange: #fbbf24;
 
   --shadow-detail: 0 8px 28px rgba(0, 0, 0, 0.36);

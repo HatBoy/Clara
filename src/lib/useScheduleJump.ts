@@ -37,15 +37,15 @@ export function useScheduleJump(
     [],
   );
 
-  // rAF 后平滑滚动：等本轮渲染把新卡 / 切日后的时间轴挂上再量视口高
+  // rAF 后滚动：等本轮渲染把新卡 / 切日后的时间轴挂上再量视口高
   const scrollToHour = useCallback(
-    (targetHour: number) => {
+    (targetHour: number, behavior: ScrollBehavior = "smooth") => {
       requestAnimationFrame(() => {
         const el = scrollRef.current;
         if (!el) return;
         el.scrollTo({
           top: jumpScrollTop(targetHour, startHour, el.clientHeight),
-          behavior: "smooth",
+          behavior,
         });
       });
     },

@@ -1423,11 +1423,12 @@ function ScheduleCanvas({
           setViewedDate(dt);
           setViewMode("day");
         }
+        const scrollBehavior: ScrollBehavior = opts?.openDetail ? "instant" : "smooth";
         if (viewModeRef.current === "month") {
           // 月视图无小时时间轴，等切回日视图挂载完成后再执行滚动
           pendingScrollHourRef.current = targetHour;
         } else {
-          scrollToHour(targetHour);
+          scrollToHour(targetHour, scrollBehavior);
         }
         if (opts?.taskId || opts?.ghostTitle) {
           // 幽灵块脉冲为主窗独有态，与任务卡脉冲共用同一 2.5s 节拍（highlightTask(null) = 只重置节拍）
@@ -1455,36 +1456,51 @@ function ScheduleCanvas({
     if (viewMode !== "day" || pendingScrollHourRef.current === null) return;
     const hour = pendingScrollHourRef.current;
     pendingScrollHourRef.current = null;
-    requestAnimationFrame(() => scrollToHour(hour));
-  }, [viewMode, viewedDate, scrollToHour]);
+    const behavior: ScrollBehavior = pendingOpenDetail ? "instant" : "smooth";
+    requestAnimationFrame(() => scrollToHour(hour, behavior));
+  }, [viewMode, viewedDate, scrollToHour, pendingOpenDetail]);
 
-  // 消费提醒卡「打开」后的日程详情浮层定位（待日期切换与滚动渲染完成后打开）
+  // 消费提醒卡「打开」后的日程详情浮层定位（待日视图挂载与 instant 滚动完成后再量卡片矩形）
   useEffect(() => {
     if (!pendingOpenDetail) return;
-    if (!events.some((ev) => ev.id === pendingOpenDetail.taskId)) return;
+    const expireTimer = window.setTimeout(() => setPendingOpenDetail(null), 2000);
+    if (
+      viewMode !== "day" ||
+      pendingScrollHourRef.current !== null ||
+      !events.some((ev) => ev.id === pendingOpenDetail.taskId)
+    ) {
+      return () => window.clearTimeout(expireTimer);
+    }
     const { taskId, offset } = pendingOpenDetail;
-    const raf = requestAnimationFrame(() => {
-      const escaped =
-        typeof CSS !== "undefined" && typeof CSS.escape === "function"
-          ? CSS.escape(taskId)
-          : taskId.replace(/"/g, '\\"');
-      const card = document.querySelector<HTMLElement>(
-        `.timeline-event[data-task-id="${escaped}"]`,
-      );
-      const cardRect = card?.getBoundingClientRect();
-      const rect =
-        cardRect && cardRect.width > 0 && cardRect.height > 0
-          ? cardRect
-          : new DOMRect(
-              Math.max(12, (window.innerWidth - DETAIL_W) / 2),
-              Math.max(12, window.innerHeight * 0.28),
-              DETAIL_W + 40,
-              48,
-            );
-      openDetail(taskId, offset, rect);
-      setPendingOpenDetail(null);
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        const escaped =
+          typeof CSS !== "undefined" && typeof CSS.escape === "function"
+            ? CSS.escape(taskId)
+            : taskId.replace(/"/g, '\\"');
+        const card = document.querySelector<HTMLElement>(
+          `.timeline-event[data-task-id="${escaped}"]`,
+        );
+        const cardRect = card?.getBoundingClientRect();
+        const rect =
+          cardRect && cardRect.width > 0 && cardRect.height > 0
+            ? cardRect
+            : new DOMRect(
+                Math.max(12, (window.innerWidth - DETAIL_W) / 2),
+                Math.max(12, window.innerHeight * 0.28),
+                DETAIL_W + 40,
+                48,
+              );
+        openDetail(taskId, offset, rect);
+        setPendingOpenDetail(null);
+      });
     });
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      window.clearTimeout(expireTimer);
+      cancelAnimationFrame(raf1);
+      if (raf2) cancelAnimationFrame(raf2);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- openDetail 仅在 pendingOpenDetail/events/视图变更时触发
   }, [pendingOpenDetail, events, viewMode, viewedDate]);
 

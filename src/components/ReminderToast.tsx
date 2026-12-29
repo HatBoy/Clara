@@ -5,6 +5,7 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { BellRing, Check, Clock, Sparkles, X } from "lucide-react";
 import type { ReminderEvent } from "../lib/api";
+import { isAiPseudoTaskId } from "../lib/sync";
 import "./ReminderToast.css";
 
 // 可见时长（入场后停留）与淡出时长
@@ -48,9 +49,7 @@ const SNOOZE_CHOICES: readonly {
 export function snoozeMinutesForAction(
   action: Exclude<ReminderAction, "done">,
 ): 15 | 30 | 60 {
-  if (action === "snooze15") return 15;
-  if (action === "snooze30") return 30;
-  return 60;
+  return SNOOZE_CHOICES.find((c) => c.action === action)!.minutes;
 }
 
 const fmtHHMM = (iso: string) => {
@@ -61,7 +60,7 @@ const fmtHHMM = (iso: string) => {
 // ReminderEvent（SSE 载荷）→ 悬浮卡片条目
 export function toToastItem(ev: ReminderEvent, key: number): ReminderToastItem {
   const timeText = fmtHHMM(ev.start_at);
-  const real = !ev.task_id.startsWith("ai-");
+  const real = !isAiPseudoTaskId(ev.task_id);
   const manual = ev.manual === true;
   const leadMin = ev.lead_min ?? 0;
   const refTimeText = ev.ref_start ? fmtHHMM(ev.ref_start) : timeText;

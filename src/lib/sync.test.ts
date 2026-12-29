@@ -88,16 +88,16 @@ describe("resolveReminderOpenPlan", () => {
     });
   });
 
-  it("only expands assistant panel for AI pseudo reminders", () => {
+  it("switches to schedule and expands assistant panel for AI pseudo reminders", () => {
     expect(resolveReminderOpenPlan({ taskId: undefined, prep: false })).toEqual({
-      switchToSchedule: false,
+      switchToSchedule: true,
       expandAssistant: true,
       jump: null,
     });
     expect(
       resolveReminderOpenPlan({ taskId: "ai-brief-1", startIso: "2026-12-29T08:30:00" }),
     ).toEqual({
-      switchToSchedule: false,
+      switchToSchedule: true,
       expandAssistant: true,
       jump: null,
     });

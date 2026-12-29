@@ -597,6 +597,34 @@ function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bootSeq]);
 
+  // 提醒卡「打开 / 看准备」统一导航（跨窗 onPeerSync 与页内兜底共用）：
+  // 关掉可能遮挡画布的设置/搜索弹层，切至日程视图并按需展开右侧助手，
+  // 下一帧再派发画布跳转（确保从 reports 切回 schedule 后画布已脱离 display:none）。
+  const applyReminderOpenPlan = useCallback(
+    (payload: { taskId?: string; startIso?: string; prep?: boolean }) => {
+      const plan = resolveReminderOpenPlan(payload);
+      setSettingsOpen(false);
+      setSearchOpen(false);
+      if (plan.switchToSchedule) {
+        setActiveView("schedule");
+        setActiveProject(null);
+      }
+      if (plan.expandAssistant) {
+        setRightCollapsed(false);
+      }
+      if (plan.jump) {
+        const jump = plan.jump;
+        requestAnimationFrame(() => {
+          dispatchCanvasJump(jump.dateISO, {
+            taskId: jump.taskId,
+            openDetail: true,
+          });
+        });
+      }
+    },
+    [],
+  );
+
   // 桌面小部件同步监听：widget 只发 upsert（快捷录入建任务/拖动拉伸改排期，载荷为
   // 前端形状零转换直接入列）、整删与 reload 三类。接收处理纯读不回发，双窗写操作各发
   // 各的，天然无回环；reload = widget 的 Clone & Override 编辑/删除（this/following）与
@@ -614,20 +642,7 @@ function App() {
         return;
       }
       if (payload.kind === "open-reminder") {
-        const plan = resolveReminderOpenPlan(payload);
-        if (plan.switchToSchedule) {
-          setActiveView("schedule");
-          setActiveProject(null);
-        }
-        if (plan.expandAssistant) {
-          setRightCollapsed(false);
-        }
-        if (plan.jump) {
-          dispatchCanvasJump(plan.jump.dateISO, {
-            taskId: plan.jump.taskId,
-            openDetail: true,
-          });
-        }
+        applyReminderOpenPlan(payload);
         return;
       }
       if (payload.kind === "split") {
@@ -1924,24 +1939,11 @@ function App() {
         onClose={closeToast}
         onAction={handleToastAction}
         onOpenMain={(it) => {
-          const plan = resolveReminderOpenPlan({
+          applyReminderOpenPlan({
             taskId: it.taskId,
             startIso: it.refStartIso,
             prep: it.prep,
           });
-          if (plan.switchToSchedule) {
-            setActiveView("schedule");
-            setActiveProject(null);
-          }
-          if (plan.expandAssistant) {
-            setRightCollapsed(false);
-          }
-          if (plan.jump) {
-            dispatchCanvasJump(plan.jump.dateISO, {
-              taskId: plan.jump.taskId,
-              openDetail: true,
-            });
-          }
           closeToast(it.key);
         }}
         onPause={pauseToast}

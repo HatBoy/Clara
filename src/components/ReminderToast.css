@@ -222,7 +222,7 @@
 .reminder-toast-act.done {
   border-color: color-mix(in srgb, var(--green) 28%, transparent);
   background: color-mix(in srgb, var(--green) 10%, transparent);
-  color: var(--lunch-text);
+  color: var(--green-deep);
 }
 
 .reminder-toast-act.done:hover:not(:disabled) {
@@ -278,7 +278,7 @@
 
 .reminder-toast-snooze {
   min-width: 34px;
-  height: 20px;
+  height: 100%;
   padding: 0 5px;
   border: none;
   border-radius: 4px;
