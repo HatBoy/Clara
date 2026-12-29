@@ -33,3 +33,12 @@ export const dayLabelOfOffset = (dayOffset: number): string => {
   d.setDate(d.getDate() + dayOffset);
   return `${d.getMonth() + 1}月${d.getDate()}日 周${WEEKDAY_NAMES[d.getDay()]}`;
 };
+
+// 相对今天偏移 → 短日标签（小部件「已排入 <日标签> HH:MM」提示用：今天 / 明天 / MM-DD）
+export const shortDayLabel = (dayOffset: number): string => {
+  if (dayOffset === 0) return "今天";
+  if (dayOffset === 1) return "明天";
+  const d = new Date();
+  d.setDate(d.getDate() + dayOffset);
+  return `${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};

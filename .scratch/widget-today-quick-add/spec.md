@@ -156,3 +156,13 @@ Status: ready-for-agent
 - **提交纪律**：Conventional Commits，不 push；工作区常有无关 WIP（当前 AGENTS.md 已改、`.scratch/tmp-fmt/` 未跟踪），按路径显式暂存。docs/、CLAUDE.md、.claude/ 不入库，批量改文档前先备份；本 spec 随段①提交一并入库。
 
 ## Comments
+
+**实施回记（2026-12-29，按落地结果回改，不改用户裁决）**
+
+- **hook 实际 API**：`useScheduleJump(scrollRef, startHour, onPulseEnd?)` 返回 `scrollToHour / jumpTo / highlightTask / highlightedTaskId`。比「架构」节多出 `highlightTask` 与 `onPulseEnd`：画布的 `scrollRef` 在月视图也挂着（不是 null），月分支必须「先记待滚动小时」而不能调 `jumpTo`；主窗幽灵块脉冲与任务卡脉冲原本共用同一个 2500ms 定时器（互相截断），为做到逐字节不变且定时器只留一份，画布走 `scrollToHour` + `highlightTask(taskId ?? null)`、经 `onPulseEnd` 一同清幽灵态。`jumpTo` 是小部件用的组合（`scrollToHour` + `highlightTask`）。单源目标（公式 / 定时器 / 清除）达成。
+- **定位链只对 `dateOffset === 0`**：步骤 2 字面是「有日期即定位」，但真机截图抓到 `@明天9:00` 把今日时间轴滚向 09:00（非今日无处可跳，与 Out of Scope 一致），已改为只对今天定位；收件箱页待定位项也随之只记今天（否则 `@明天` 留下永不消费的待定位项）。旅程幕③加「时间轴不动」断言。
+- **`checkCreated` 与主窗同宽，熔断胶囊改悬头部正下方**（评审发现 + 用户裁决）：后端 `last_focus` 只对明日判定，`@明天` 录入经 `checkCreated` 会让小部件第一次弹出熔断胶囊，而「熔断胶囊偏移不动」的前提「它从不显示」不再成立——原 `top: 52px` fixed 偏移按旧头部（44px）标定会盖住新输入框。裁决：保持任何带日期的非全天录入都查（与主窗一致），`.widget-shell .focus-breaker-bar` 改为 absolute 悬在 `.widget-today-head` 正下方（与预览条同基准、超宽换行）。
+- **非今日全天提示**显「已排入 明天 全天」而非「00:00」。
+- **旅程五幕**：spec 写四幕，落地加了第五幕 `@全天`（story 10 的唯一机证）。
+- **回归网缺口**：`widget-today-parity` 须 16:00 后跑，实施当晚会话未能复跑；主窗五条路径中拆解首块 / 草案回执需真实模型，仅机证了快捷录入、搜索跳转、月 → 日待滚动三条。
+- **顺带发现的既有缺陷（未修）**：小部件 `reloadToday` 窗口 `[今天 0 点, 明天 0 点)` × 后端 `coalesce(end_time, start_time) > start` → 冷启动丢单日全天行（`docs/windows-widget.md` 已登记）。

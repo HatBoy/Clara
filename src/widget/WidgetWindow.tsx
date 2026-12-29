@@ -59,8 +59,10 @@ import {
   allDaySpan,
   fmtTime,
   HOUR_HEIGHT,
+  shortDayLabel,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
+import { useScheduleJump } from "../lib/useScheduleJump";
 import {
   assignLanes,
   fmtLoadHours,
@@ -584,13 +586,7 @@ function WidgetWindow() {
           source: "widget",
         });
         if (isScheduled(frontend)) {
-          const day =
-            frontend.dateOffset === 0
-              ? "今天"
-              : frontend.dateOffset === 1
-                ? "明天"
-                : dateKeyOfOffset(frontend.dateOffset).slice(5);
-          showNotice(`已排入 ${day} ${fmtTime(frontend.start)}`);
+          showNotice(`已排入 ${shortDayLabel(frontend.dateOffset)} ${fmtTime(frontend.start)}`);
         } else {
           showNotice("已安排");
         }
@@ -716,6 +712,38 @@ function WidgetWindow() {
   // 专注块熔断（与主窗同源 useFocusGuard）：拖拽期预览提示 + 松手后 8 秒胶囊；
   // 小部件只呈现今天，起始日 / 落点日恒为今天
   const focus = useFocusGuard(drag, dragBaseRef, 0, 0);
+
+  // 定位链 = 与主窗画布同一 hook（滚到录入时刻 + 新卡 2.5s 脉冲）。收件箱页带今天日期录入要经
+  // QuickAdd.onJumpDate 切回今日才有时间轴可滚：先记待定位项，今日页挂载 effect 优先消费（主窗
+  // 月 → 日待滚动同款）
+  const { jumpTo, highlightedTaskId } = useScheduleJump(scrollRef, START);
+  const pendingJumpRef = useRef<{ startHour: number; id: string } | null>(null);
+
+  // 两处挂载点（收件箱页 / 今日页）共用的快捷录入提交后处理：建任务 → 定位链（只对今天的录入：今日页直接跳、
+  // 收件箱页记待定位项；非今日日期无处可跳，只提示）→ 专注熔断（与主窗同一条 checkCreated、同宽）→ 裸输入 /
+  // 非今日日期两种提示。输入框保持聚焦、不切页；切页只由 QuickAdd 的 onJumpDate（带今天日期）决定
+  const handleQuickAddCreate = async (draft: ParsedInput) => {
+    const created = await handleCreateTask(draft);
+    const { dateOffset, startHour } = draft;
+    const dated = dateOffset !== undefined && startHour !== undefined;
+    if (dated) {
+      // 定位链只对今天的录入（周期录入定位到今天的实例）；非今日日期无处可跳，只提示
+      if (dateOffset === 0) {
+        if (tab === "today") jumpTo(startHour, created.id);
+        else pendingJumpRef.current = { startHour, id: created.id };
+      }
+      // 专注熔断与主窗同一条 checkCreated、同宽（任何带日期的非全天录入都查）：后端 last_focus 只对明日判定，
+      // 故 @明天 录入会在今日页头部正下方弹 8 秒胶囊（与预览条同基准，可一键移至推荐槽）
+      if (!draft.allDay)
+        focus.checkCreated(created.id, dateOffset, startHour, draft.endHour);
+    }
+    if (!dated) showNotice("已加入收件箱");
+    else if (dateOffset !== 0)
+      showNotice(
+        `已排入 ${shortDayLabel(dateOffset)} ${draft.allDay ? "全天" : fmtTime(startHour)}`,
+      );
+    return created;
+  };
 
   const onCardPointerDown = (
     e: ReactPointerEvent<HTMLDivElement>,
@@ -864,7 +892,7 @@ function WidgetWindow() {
         role="button"
         tabIndex={0}
         aria-label={eventCardLabel(event, start, end)}
-        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflicts.length > 0 ? " conflict" : ""}${detail?.id === event.id ? " detailing" : ""}${event.done ? " done" : ""}${isPastEvent(end) ? " past" : ""}`}
+        className={`timeline-event card prio-${event.priority}${narrow ? " narrow" : ""}${isShort ? " short" : ""}${dragging ? " dragging" : ""}${conflicts.length > 0 ? " conflict" : ""}${detail?.id === event.id ? " detailing" : ""}${highlightedTaskId === event.id ? " split-highlight" : ""}${event.done ? " done" : ""}${isPastEvent(end) ? " past" : ""}`}
         style={{
           top: top + 4,
           height: Math.max(0, bottom - top - 8),
@@ -899,12 +927,18 @@ function WidgetWindow() {
     );
   };
 
-  // 时间轴初始滚动到当前时刻
+  // 时间轴初始滚动到当前时刻；收件箱页带今天日期录入切回时优先消费待定位项（滚到录入时刻 + 脉冲新卡，
+  // 从「现在」起平滑滚过去）
   useEffect(() => {
     if (tab !== "today") return;
     const el = scrollRef.current;
     if (el) el.scrollTop = nowTop - el.clientHeight / 2;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    const pending = pendingJumpRef.current;
+    if (pending) {
+      pendingJumpRef.current = null;
+      jumpTo(pending.startHour, pending.id);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 仅 tab 变化触发（设置晚到不重滚）；nowTop / jumpTo 取当次渲染值
   }, [tab]);
 
   // 切 tab：两页展开态先落盘再收——浮层 force 关（锚点随页失效）；待办卡走 closeExpanded 而非直接
@@ -1052,7 +1086,7 @@ function WidgetWindow() {
         <div className="widget-page" role="tabpanel" aria-label="收件箱">
           <QuickAdd
             projects={projects}
-            onCreateTask={handleCreateTask}
+            onCreateTask={handleQuickAddCreate}
             onJumpDate={(offset) => {
               if (offset === 0) setTab("today");
             }}
@@ -1382,7 +1416,7 @@ function WidgetWindow() {
         </div>
       ) : (
         <div className="widget-page" role="tabpanel" aria-label="今日">
-          {/* 今日头部（relative = 拖拽期专注预览条的定位基准，与主窗控制台同义）：顶栏 + 会议过载条 + 专注提示 */}
+          {/* 今日头部（relative = 拖拽期专注预览条的定位基准，与主窗控制台同义）：顶栏 + 快捷录入 + 会议过载条 + 专注提示 */}
           <div className="widget-today-head">
             <div className="widget-today-bar" title={loadTooltip}>
               <span className="widget-today-date">{todayDateText}</span>
@@ -1416,7 +1450,15 @@ function WidgetWindow() {
                 </span>
               </div>
             </div>
-  
+            {/* 快捷录入（与主窗控制台同序：日期 → 快捷录入 → 过载条 → 专注提示；与收件箱页同在 tab 栏正下方）：
+                同一组件、同一文法、同一提交后包装；placeholder 用小部件短式（主窗默认约 45 字按中栏宽度设计，360px 必截断）。
+                不传 onJumpDate——今日页无处可切 */}
+            <QuickAdd
+              projects={projects}
+              onCreateTask={handleQuickAddCreate}
+              hours={{ start: START, end: END }}
+              placeholder="添加日程… 支持 #项目 @时间 ~耗时"
+            />
             {/* 会议过载提示条（与主窗日视图同一组件）：检测在后端，忽略按日记忆；插入缓冲走快捷录入同一条建任务链 */}
             <DayOverloadBar
               chain={overloadChain}
@@ -1434,7 +1476,7 @@ function WidgetWindow() {
               }}
               onDismiss={dismissOverload}
             />
-            {/* 专注提示（拖拽期预览条 / 松手熔断胶囊）：预览条 absolute 悬在头部正下方（顶栏 / 过载条之下），
+            {/* 专注提示（拖拽期预览条 / 松手熔断胶囊）：预览条 absolute 悬在头部正下方（输入框 / 过载条之下），
                 不挤压布局——拖拽中插入流内会让时间轴在指针下跳动 */}
             <FocusGuardNote
               dragging={drag !== null}

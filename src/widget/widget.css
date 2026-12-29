@@ -288,8 +288,8 @@ html[data-theme="dark"] body {
   color: var(--text-muted);
 }
 
-/* 今日头部（顶栏 + 会议过载条 + 专注提示）：relative = 拖拽期专注预览条的定位基准
-   （主窗以控制台为准；relative 不改 fixed 弹层包含块） */
+/* 今日头部（顶栏 + 快捷录入 + 会议过载条 + 专注提示）：relative = 拖拽期专注预览条的定位基准
+   （主窗以控制台为准；relative 不改 fixed 弹层包含块）；快捷录入边距沿用 .widget-page .schedule-quick-add */
 .widget-today-head {
   position: relative;
   flex-shrink: 0;
@@ -462,8 +462,9 @@ html[data-theme="dark"] body {
 }
 
 /* 与主窗共用的提示条在小部件里的几何适配：
-   ① 会议过载条落在顶栏下方，与全天条同边距；② 拖拽期专注预览条悬在今日头部正下方（顶栏 / 过载条之下），
-   左右与过载条同边距；③ 熔断胶囊 fixed 定位，下移到头部（44px）之下不盖 tab */
+   ① 会议过载条落在顶栏 / 快捷录入下方，与全天条同边距；② 拖拽期专注预览条悬在今日头部正下方（输入框 / 过载条之下），
+   左右与过载条同边距；③ 熔断胶囊与预览条同基准（悬在今日头部正下方）——今日页 `@明天` 录入经 checkCreated 也会弹出，
+   头部高度随输入框 / 过载条变化，不能再按固定像素下移；内容超 360px 时换行 */
 .widget-shell .schedule-overload-bar {
   margin: 0 10px 4px;
   flex-shrink: 0;
@@ -476,7 +477,13 @@ html[data-theme="dark"] body {
 }
 
 .widget-shell .focus-breaker-bar {
-  top: 52px;
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: calc(100% + 4px);
+  transform: none;
+  flex-wrap: wrap;
+  justify-content: center;
 }
 
 .widget-timeline-empty {

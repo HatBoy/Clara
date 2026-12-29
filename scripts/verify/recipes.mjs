@@ -1864,6 +1864,251 @@ async function widgetTodayParity(ctx) {
   return { steps, sideEffects: { eventId: high.id, patchCount: 2 } };
 }
 
+// —— 小部件今日页快捷录入（widget-today-quick-add）——
+// 定位链与主窗同一 hook：落点 = max(0, (hour − START) × 80 − 视口高 × 0.35)。判据只取外部可观察结果——
+// 时间轴上的卡、滚动容器落定后的 scrollTop、卡容器的 split-highlight 类、role=status 提示文本、当前 tab、
+// 输入框取值与聚焦；持久值经 REST 读回。钟点固定 16:00（在默认时间轴区间 8–22 内、落点不触底）。
+
+/** 滚动容器落定（scrollTop 连续 300ms 不变，带下限的稳定判据）后取几何：期望落点按主窗同式公式在页内算出，
+    splitHighlight = 目标卡此刻是否带脉冲类。 */
+function jumpSettled(widget, title, startHour, dayStart) {
+  return widget.waitForFunction(
+    ([t, hour, start]) => {
+      const el = document.querySelector(".widget-scroll");
+      const card = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(t));
+      if (!el || !card) return false;
+      const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+      if (el.scrollTop !== w.last) {
+        w.last = el.scrollTop;
+        w.at = performance.now();
+        return false;
+      }
+      if (performance.now() - w.at < 300) return false;
+      return {
+        scrollTop: el.scrollTop,
+        clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
+        expected: Math.max(0, (hour - start) * 80 - el.clientHeight * 0.35),
+        splitHighlight: card.classList.contains("split-highlight"),
+      };
+    },
+    [title, startHour, dayStart],
+    { timeout: 10_000 },
+  );
+}
+
+/** 落点核验：公式值须在可滚动范围内（否则被钳到底部、断言失去判别力），实际 scrollTop 与之误差 ≤ 2px，且新卡在脉冲。 */
+function expectLanding(ctx, geo, label) {
+  ctx.assert(geo.expected <= geo.scrollHeight - geo.clientHeight, `${label}：预置不成立——公式落点 ${geo.expected} 超出可滚动范围 ${geo.scrollHeight - geo.clientHeight}`);
+  ctx.assert(Math.abs(geo.scrollTop - geo.expected) <= 2, `${label}：落点应为主窗同式公式值，scrollTop=${geo.scrollTop} expected=${geo.expected}（视口高 ${geo.clientHeight}）`);
+  ctx.assert(geo.splitHighlight, `${label}：新卡应带 split-highlight 脉冲类`);
+}
+
+/** 「不该滚」判据：scrollTop 连续 500ms 恒等于 want（期间任何偏离即重新计时——平滑滚动起步的头几帧偏离很小，
+    只比对一次会漏判）。 */
+function scrollHolds(widget, want) {
+  return widget.waitForFunction(
+    (t) => {
+      const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+      if (document.querySelector(".widget-scroll").scrollTop !== t) {
+        w.last = -1;
+        return false;
+      }
+      if (w.last !== t) {
+        w.last = t;
+        w.at = performance.now();
+        return false;
+      }
+      return performance.now() - w.at >= 500;
+    },
+    want,
+    { timeout: 5_000 },
+  );
+}
+
+/** 五幕：① 今日页 `@16:00 …` → 滚到公式落点 + 新卡脉冲（2.5s 后消失）；② 裸输入 → 「已加入收件箱」、不切页、
+    输入框清空且聚焦；③ `@明天9:00 …` → 「已排入 明天 09:00」、今日页无卡；④ 收件箱页 `@16:00 …` → 自动切回今日，
+    同样定位 + 脉冲；⑤ `@全天 …` → 只滚到顶、无脉冲。 */
+async function widgetTodayQuickAdd(ctx) {
+  const { widget, api } = ctx;
+  const steps = [];
+  await prepareTwoWindows(ctx, "widget");
+  const settings = await api("GET", "/api/settings");
+  const dayStart = settings.calendar_start_min / 60;
+  const suffix = Date.now().toString(36).slice(-4);
+  const T = (name) => `快捷录入·${name}-${suffix}`;
+  const p = (n) => String(n).padStart(2, "0");
+  const now = new Date();
+  const iso = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const today = iso(now);
+  const tomorrowD = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  const tomorrow = iso(tomorrowD);
+  const dayAfter = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2));
+  const rows = (from, to) => api("GET", `/api/tasks?start=${from}T00:00:00&end=${to}T00:00:00`);
+  const widgetCtx = ctx.on(widget);
+  const input = widget.getByRole("combobox", { name: "快捷录入日程或待办" });
+  const tabIs = (name) => widget.locator('.widget-tab[aria-selected="true"]').filter({ hasText: name }).waitFor({ state: "visible", timeout: 10_000 });
+  // 稳定判据的 watch 是页级全局：每幕前清零，防上一幕的落点值碰巧等于本幕首帧而误判「已落定」
+  const resetWatch = () => widget.evaluate(() => void (window.__qaScrollWatch = { last: -1, at: 0 }));
+  const HOUR = 16;
+
+  await widget.getByRole("tab", { name: /今日/ }).click();
+  await tabIs("今日");
+  steps.push(
+    await widgetCtx.step("小部件切到「今日」tab：输入框在日期栏与时间轴之间（空态）", () => {}, () => input.waitFor({ state: "visible", timeout: 5_000 }), {
+      evidence: "widget-quick-add-today-empty",
+    }),
+  );
+
+  // ① 今日页带钟点录入 → 定位链
+  const title1 = T("周报");
+  await resetWatch();
+  let geo1;
+  steps.push(
+    await widgetCtx.step(
+      `今日页键入「@16:00 ${title1}」回车 → 时间轴滚到 16 点附近、新卡脉冲`,
+      async () => {
+        await input.fill(`@16:00 ${title1}`);
+        await input.press("Enter");
+      },
+      async () => {
+        geo1 = await (await jumpSettled(widget, title1, HOUR, dayStart)).jsonValue();
+      },
+      { evidence: "widget-quick-add-jump-pulse" },
+    ),
+  );
+  expectLanding(ctx, geo1, "幕①");
+  const row1 = (await rows(today, tomorrow)).find((t) => t.title === title1);
+  ctx.assert(row1?.start_time === `${today}T16:00:00`, `幕①：后端 start_time 应为今天 16:00，实际 ${row1?.start_time}`);
+  steps.push(
+    await widgetCtx.step(
+      "新卡脉冲约 2.5s 后消失",
+      () => {},
+      () =>
+        widget.waitForFunction(
+          (t) => {
+            const c = [...document.querySelectorAll(".timeline-event.card")].find((n) => (n.textContent || "").includes(t));
+            return !!c && !c.classList.contains("split-highlight");
+          },
+          title1,
+          { timeout: 5_000 },
+        ),
+      { evidence: "widget-quick-add-pulse-ended" },
+    ),
+  );
+
+  // ② 裸输入 → 收件箱待办 + 提示，不切页、输入框清空聚焦
+  const title2 = T("裸输入");
+  steps.push(
+    await widgetCtx.step(
+      `今日页键入「${title2}」（无 @）回车 → 提示「已加入收件箱」、仍在今日、输入框清空且聚焦`,
+      async () => {
+        await input.fill(title2);
+        await input.press("Enter");
+      },
+      async () => {
+        await widget.waitForFunction(() => document.querySelector('.widget-notice[role="status"]')?.textContent.trim() === "已加入收件箱", null, { timeout: 5_000 });
+        await widget.waitForFunction(
+          () => {
+            const i = document.querySelector(".quick-add-input");
+            return !!i && i.value === "" && document.activeElement === i;
+          },
+          null,
+          { timeout: 5_000 },
+        );
+        await tabIs("今日");
+      },
+      { evidence: "widget-quick-add-inbox-notice" },
+    ),
+  );
+  const row2 = (await api("GET", "/api/tasks?unscheduled=true")).find((t) => t.title === title2);
+  ctx.assert(row2 && !row2.start_time, `幕②：后端应为未排期待办（无 start_time），实际 ${JSON.stringify(row2 && { start_time: row2.start_time })}`);
+
+  // ③ 非今日日期 → 提示落点，今日页无卡、时间轴不动（无处可跳）
+  const title3 = T("牙医");
+  await resetWatch();
+  steps.push(
+    await widgetCtx.step(
+      `今日页键入「@明天9:00 ${title3}」回车 → 提示「已排入 明天 09:00」、今日页无新卡、时间轴不动`,
+      async () => {
+        await input.fill(`@明天9:00 ${title3}`);
+        await input.press("Enter");
+      },
+      async () => {
+        await widget.waitForFunction(() => document.querySelector('.widget-notice[role="status"]')?.textContent.trim() === "已排入 明天 09:00", null, { timeout: 5_000 });
+        await tabIs("今日");
+        ctx.assert((await widget.locator(".timeline-event.card").filter({ hasText: title3 }).count()) === 0, "幕③：@明天 的任务不应出现在今日页时间轴");
+        // 曾对任何带日期的录入都走定位链，把今日时间轴滚向 09:00——非今日无处可跳，落点必须原地保持
+        await scrollHolds(widget, geo1.scrollTop);
+      },
+      { evidence: "widget-quick-add-tomorrow-notice" },
+    ),
+  );
+  const row3 = (await rows(tomorrow, dayAfter)).find((t) => t.title === title3);
+  ctx.assert(row3?.start_time === `${tomorrow}T09:00:00`, `幕③：后端 start_time 应为明天 09:00，实际 ${row3?.start_time}`);
+
+  // ④ 收件箱页录入带今天日期 → 自动切回今日后消费待定位项
+  const title4 = T("收件箱路径");
+  await widget.getByRole("tab", { name: /收件箱/ }).click();
+  await tabIs("收件箱");
+  await resetWatch();
+  let geo4;
+  steps.push(
+    await widgetCtx.step(
+      `收件箱页键入「@16:00 ${title4}」回车 → 自动切回今日、同样滚到 16 点并脉冲`,
+      async () => {
+        await input.fill(`@16:00 ${title4}`);
+        await input.press("Enter");
+      },
+      async () => {
+        await tabIs("今日");
+        geo4 = await (await jumpSettled(widget, title4, HOUR, dayStart)).jsonValue();
+      },
+      { evidence: "widget-quick-add-inbox-jump" },
+    ),
+  );
+  expectLanding(ctx, geo4, "幕④");
+  ctx.assert(geo4.scrollTop === geo1.scrollTop, `幕④：收件箱页路径的落点应与今日页路径相同（${geo1.scrollTop}），实际 ${geo4.scrollTop}`);
+  const row4 = (await rows(today, tomorrow)).find((t) => t.title === title4);
+  ctx.assert(row4?.start_time === `${today}T16:00:00`, `幕④：后端 start_time 应为今天 16:00，实际 ${row4?.start_time}`);
+
+  // ⑤ 全天录入 → 只滚到顶、不脉冲
+  const title5 = T("全天");
+  await resetWatch();
+  steps.push(
+    await widgetCtx.step(
+      `今日页键入「@全天 ${title5}」回车 → 只滚到时间轴顶部、全天条出现、无脉冲`,
+      async () => {
+        await input.fill(`@全天 ${title5}`);
+        await input.press("Enter");
+      },
+      () =>
+        widget.waitForFunction(
+          (t) => {
+            const el = document.querySelector(".widget-scroll");
+            if (!el || !(document.querySelector(".widget-allday")?.textContent || "").includes(t)) return false;
+            const w = (window.__qaScrollWatch ||= { last: -1, at: 0 });
+            if (el.scrollTop !== w.last) {
+              w.last = el.scrollTop;
+              w.at = performance.now();
+              return false;
+            }
+            return performance.now() - w.at >= 300 && el.scrollTop === 0 && !document.querySelector(".timeline-event.card.split-highlight");
+          },
+          title5,
+          { timeout: 10_000 },
+        ),
+      { evidence: "widget-quick-add-allday" },
+    ),
+  );
+  // 读回窗口从前一日 0 点起：后端 list_tasks 以 coalesce(end_time, start_time) > start 过滤，单日全天行
+  //（end_time=null、start=当日 0 点）会被以当日 0 点为起点的窗口排除（既有口径，非本次改动）
+  const yesterday = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const row5 = (await rows(yesterday, dayAfter)).find((t) => t.title === title5);
+  ctx.assert(row5?.all_day === true && row5.start_time === `${today}T00:00:00`, `幕⑤：后端应为今天 00:00 起的全天行（all_day=true），实际 start_time=${row5?.start_time} all_day=${row5?.all_day}`);
+  return { steps, sideEffects: { taskIds: [row1, row2, row3, row4, row5].map((r) => r?.id), landing: { today: geo1.scrollTop, inboxPath: geo4.scrollTop, expected: geo1.expected } } };
+}
+
 export const recipes = {
   nav,
   "quick-add": quickAdd,
@@ -1888,4 +2133,5 @@ export const recipes = {
   "detail-recurring-done": detailRecurringDone,
   "widget-detail-icebreak": widgetDetailIcebreak,
   "widget-today-parity": widgetTodayParity,
+  "widget-today-quick-add": widgetTodayQuickAdd,
 };
