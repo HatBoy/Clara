@@ -50,11 +50,14 @@ import { dispatchCanvasJump } from "../lib/shortcuts";
 import {
   applyEstimateHint,
   pickDurationPreset,
+  PRIORITY_ORDER,
   resolveEstimateChipState,
   restoreEstimateHint,
+  selectInboxTodos,
   useTodoCardController,
   type EstimateHintData,
   type EstimateUndoSnapshot,
+  type InboxQuickFilter,
 } from "../lib/useTodoCardController";
 import ConfirmPopover from "./ConfirmPopover";
 import SubtaskList from "./SubtaskList";
@@ -70,13 +73,6 @@ import "./InboxPanel.css";
 
 // 透传给 CopilotPanel 等既有调用方（单源在 TaskEditControls.tsx）
 export { DURATION_PRESETS };
-
-// 优先级排序权重（高 → 低），同优先级保持原序（sort 稳定）
-const PRIORITY_ORDER: Record<Task["priority"], number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
-};
 
 // 小时（小数）→ "HH:MM"（与 ScheduleCanvas 同口径的本地实现，仅供已排期任务列表展示）
 const fmtTime = (hour: number) =>
@@ -341,7 +337,7 @@ function InboxPanel({
   onRetry?: () => void;
 }) {
   // 快筛胶囊（Batch 3）：全部 / 高优 / ≤30m 碎片任务；右侧互斥「已完成」回看视图
-  const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
+  const [quickFilter, setQuickFilter] = useState<InboxQuickFilter>("all");
   const [showCompleted, setShowCompleted] = useState(false);
   const [completed, setCompleted] = useState<CompletedListState>(EMPTY_COMPLETED_STATE);
   const [completedExpandedId, setCompletedExpandedId] = useState<string | null>(null);
@@ -808,20 +804,18 @@ function InboxPanel({
         ? PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority]
         : 0;
     });
+    if (quickFilter === "high") {
+      list = list.filter((t) => t.priority === "high");
+    } else if (quickFilter === "short") {
+      list = list.filter((t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30);
+    }
   } else {
-    // filter 返回新数组，原地排序无副作用；已完成行隐藏（口径同 project 分支注释）
-    list = tasks.filter(
-      (t) => !isScheduled(t) && !t.done && (toggleOn || !t.project),
-    );
-    if (byPriority)
-      list = list.sort(
-        (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
-      );
-  }
-  if (quickFilter === "high") {
-    list = list.filter((t) => t.priority === "high");
-  } else if (quickFilter === "short") {
-    list = list.filter((t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30);
+    // 收件箱模式与桌面小部件收件箱页共源筛选与排序（selectInboxTodos）
+    list = selectInboxTodos(tasks, {
+      includeProject: toggleOn,
+      quickFilter,
+      byPriority,
+    });
   }
 
   const filteredEmpty =

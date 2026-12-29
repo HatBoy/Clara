@@ -10,6 +10,7 @@ import {
   resolveEstimateChipState,
   resolveListKeyAction,
   restoreEstimateHint,
+  selectInboxTodos,
   shouldCloseExpandedOnKey,
   shouldCloseExpandedOnPointerDown,
   type TodoEditDraft,
@@ -417,5 +418,62 @@ describe("estimate hint pure helpers", () => {
     expect(toggledOff.undo).toBeNull();
     expect(toggledOff.draft.minutes).toBeUndefined();
     expect(toggledOff.draft.duration).toBeUndefined();
+  });
+});
+
+describe("selectInboxTodos（主窗与小部件收件箱共源筛选与排序）", () => {
+  const sampleTasks: Task[] = [
+    { id: "low-inbox", title: "低优无项目", priority: "low", minutes: 15 },
+    { id: "high-proj", title: "高优项目", priority: "high", project: "研发", minutes: 60 },
+    { id: "med-inbox", title: "中优无项目", priority: "medium", minutes: 30 },
+    { id: "high-inbox", title: "高优无项目", priority: "high", minutes: 45 },
+    { id: "done-inbox", title: "已完成", priority: "high", done: true },
+    { id: "sched-inbox", title: "已排期", priority: "high", dateOffset: 0, start: 10 },
+  ];
+
+  it("默认按优先级高→低排序且隐藏项目/已完成/已排期任务", () => {
+    const res = selectInboxTodos(sampleTasks, {
+      includeProject: false,
+      quickFilter: "all",
+      byPriority: true,
+    });
+    expect(res.map((t) => t.id)).toEqual(["high-inbox", "med-inbox", "low-inbox"]);
+  });
+
+  it("关闭优先级排序时保持原序，不破坏输入数组顺序", () => {
+    const res = selectInboxTodos(sampleTasks, {
+      includeProject: false,
+      quickFilter: "all",
+      byPriority: false,
+    });
+    expect(res.map((t) => t.id)).toEqual(["low-inbox", "med-inbox", "high-inbox"]);
+  });
+
+  it("开启「所有待办」后包含归属项目的未排期待办，并与快筛组合生效", () => {
+    const allWithProj = selectInboxTodos(sampleTasks, {
+      includeProject: true,
+      quickFilter: "all",
+      byPriority: true,
+    });
+    expect(allWithProj.map((t) => t.id)).toEqual([
+      "high-proj",
+      "high-inbox",
+      "med-inbox",
+      "low-inbox",
+    ]);
+
+    const highOnly = selectInboxTodos(sampleTasks, {
+      includeProject: true,
+      quickFilter: "high",
+      byPriority: false,
+    });
+    expect(highOnly.map((t) => t.id)).toEqual(["high-proj", "high-inbox"]);
+
+    const shortOnly = selectInboxTodos(sampleTasks, {
+      includeProject: true,
+      quickFilter: "short",
+      byPriority: true,
+    });
+    expect(shortOnly.map((t) => t.id)).toEqual(["med-inbox", "low-inbox"]);
   });
 });

@@ -190,8 +190,24 @@ html[data-theme="dark"] body {
   color: var(--accent-deep);
 }
 
-.widget-filter-pill.right {
+.widget-filter-pill:focus-visible {
+  outline: 2px solid var(--accent-border);
+  outline-offset: 2px;
+}
+
+.widget-filter-right {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.widget-filter-bar .inbox-sort {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  flex-shrink: 0;
 }
 
 .widget-inbox-list {

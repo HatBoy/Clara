@@ -8,6 +8,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
+  ArrowUpDown,
   CalendarClock,
   CalendarDays,
   CalendarPlus,
@@ -51,7 +52,11 @@ import { notifyPeer, onPeerSync } from "../lib/sync";
 import type { ParsedInput } from "../lib/syntax";
 import { fetchWidgetVisible, hideWidgetPersisted, isTauri } from "../lib/tauri";
 import * as taskStore from "../lib/taskStore";
-import { useTodoCardController } from "../lib/useTodoCardController";
+import {
+  selectInboxTodos,
+  useTodoCardController,
+  type InboxQuickFilter,
+} from "../lib/useTodoCardController";
 import ConfirmPopover from "../components/ConfirmPopover";
 import { DayOverloadBar, useDayOverload } from "../components/DayOverloadBar";
 import { FocusGuardNote, useFocusGuard } from "../components/FocusGuard";
@@ -130,11 +135,65 @@ const RESIZE_EDGES: { cls: string; dir: ResizeDir }[] = [
   { cls: "sw", dir: "SouthWest" },
 ];
 
-const PRIORITY_ORDER: Record<Task["priority"], number> = {
-  high: 0,
-  medium: 1,
-  low: 2,
-};
+/** 桌面小部件收件箱快筛与排序栏（左侧快筛胶囊；右侧排序钮 + 「所有待办」开关，与主窗收件箱一致）。 */
+export function WidgetInboxFilterBar({
+  quickFilter,
+  byPriority,
+  includeProject,
+  onSelectFilter,
+  onToggleSort,
+  onToggleAllTodos,
+}: {
+  quickFilter: InboxQuickFilter;
+  byPriority: boolean;
+  includeProject: boolean;
+  onSelectFilter: (next: InboxQuickFilter) => void;
+  onToggleSort: () => void;
+  onToggleAllTodos: () => void;
+}) {
+  return (
+    <div className="widget-filter-bar" role="group" aria-label="筛选">
+      {(
+        [
+          ["all", "全部"],
+          ["high", "高优"],
+          ["short", "≤30m"],
+        ] as const
+      ).map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          aria-pressed={quickFilter === id}
+          className={`widget-filter-pill${quickFilter === id ? " on" : ""}`}
+          onClick={() => onSelectFilter(id)}
+        >
+          {label}
+        </button>
+      ))}
+      <div className="widget-filter-right">
+        <button
+          type="button"
+          className={`inbox-sort${byPriority ? " on" : ""}`}
+          title={byPriority ? "按优先级排序" : "按默认排序"}
+          aria-label="切换优先级排序"
+          aria-pressed={byPriority}
+          onClick={onToggleSort}
+        >
+          <ArrowUpDown size={14} strokeWidth={2} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          aria-pressed={includeProject}
+          className={`widget-filter-pill${includeProject ? " on" : ""}`}
+          onClick={onToggleAllTodos}
+          title="显示已归属项目的未排期待办"
+        >
+          所有待办
+        </button>
+      </div>
+    </div>
+  );
+}
 
 const readSavedPinned = (): boolean => {
   try {
@@ -194,9 +253,10 @@ function WidgetWindow() {
   const showNotice = (text: string, bad = false, undo?: { taskId: string }) =>
     setNotice({ text, bad, undo });
 
-  // —— 收件箱筛选与共享待办卡片编辑控制器 ——
-  const [quickFilter, setQuickFilter] = useState<"all" | "high" | "short">("all");
+  // —— 收件箱筛选、排序与共享待办卡片编辑控制器 ——
+  const [quickFilter, setQuickFilter] = useState<InboxQuickFilter>("all");
   const [includeProject, setIncludeProject] = useState(false);
+  const [byPriority, setByPriority] = useState(true);
 
   const handleWriteError = (label: string, e: unknown) => {
     console.error(label, e);
@@ -515,20 +575,15 @@ function WidgetWindow() {
     todaySig,
   );
 
-  // —— 派生：收件箱列表 ——
+  // —— 派生：收件箱列表（与主窗 InboxPanel 收件箱模式共源筛选与排序） ——
   const rawInboxList = tasks.filter(
     (t) => !isScheduled(t) && !t.done && (includeProject || !t.project),
   );
-  let inboxList = [...rawInboxList].sort(
-    (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
-  );
-  if (quickFilter === "high") {
-    inboxList = inboxList.filter((t) => t.priority === "high");
-  } else if (quickFilter === "short") {
-    inboxList = inboxList.filter(
-      (t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30,
-    );
-  }
+  const inboxList = selectInboxTodos(tasks, {
+    includeProject,
+    quickFilter,
+    byPriority,
+  });
 
   // —— 写 handler（统一收归 taskStore 写命令）——
   const handleCreateTask = (draftInput: ParsedInput) =>
@@ -1091,34 +1146,14 @@ function WidgetWindow() {
             hours={{ start: START, end: END }}
             placeholder="添加待办… 支持 #项目 @时间 ~耗时"
           />
-          <div className="widget-filter-bar" role="group" aria-label="筛选">
-            {(
-              [
-                ["all", "全部"],
-                ["high", "高优"],
-                ["short", "≤30m"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                aria-pressed={quickFilter === id}
-                className={`widget-filter-pill${quickFilter === id ? " on" : ""}`}
-                onClick={() => setQuickFilter(id)}
-              >
-                {label}
-              </button>
-            ))}
-            <button
-              type="button"
-              aria-pressed={includeProject}
-              className={`widget-filter-pill right${includeProject ? " on" : ""}`}
-              onClick={() => setIncludeProject((v) => !v)}
-              title="显示已归属项目的未排期待办"
-            >
-              含项目
-            </button>
-          </div>
+          <WidgetInboxFilterBar
+            quickFilter={quickFilter}
+            byPriority={byPriority}
+            includeProject={includeProject}
+            onSelectFilter={setQuickFilter}
+            onToggleSort={() => setByPriority((v) => !v)}
+            onToggleAllTodos={() => setIncludeProject((v) => !v)}
+          />
           <div
             className="inbox-list widget-inbox-list"
             role="listbox"

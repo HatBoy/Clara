@@ -8,6 +8,42 @@ import { useEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { durationText, isScheduled, type Task } from "../data/tasks";
 
+export type InboxQuickFilter = "all" | "high" | "short";
+
+/** 优先级排序权重（高 → 低），同优先级保持原序（Array.prototype.sort 稳定）。 */
+export const PRIORITY_ORDER: Record<Task["priority"], number> = {
+  high: 0,
+  medium: 1,
+  low: 2,
+};
+
+/** 收件箱待办列表筛选与排序（主窗 InboxPanel 收件箱模式与桌面小部件收件箱页共源）。 */
+export function selectInboxTodos(
+  tasks: Task[],
+  opts: {
+    includeProject: boolean;
+    quickFilter: InboxQuickFilter;
+    byPriority: boolean;
+  },
+): Task[] {
+  let list = tasks.filter(
+    (t) => !isScheduled(t) && !t.done && (opts.includeProject || !t.project),
+  );
+  if (opts.byPriority) {
+    list = list.sort(
+      (a, b) => PRIORITY_ORDER[a.priority] - PRIORITY_ORDER[b.priority],
+    );
+  }
+  if (opts.quickFilter === "high") {
+    list = list.filter((t) => t.priority === "high");
+  } else if (opts.quickFilter === "short") {
+    list = list.filter(
+      (t) => typeof t.minutes === "number" && t.minutes > 0 && t.minutes <= 30,
+    );
+  }
+  return list;
+}
+
 export type TodoEditDraft = Pick<
   Task,
   "minutes" | "duration" | "priority" | "recurrence"
