@@ -1,6 +1,7 @@
 /**
  * 「现在」线跟随（2026-12-29，主窗日视图今天 / 桌面小部件今日页共用）：激活瞬间把红线放到视口 30% 高度处
- * （复用定位链落点公式 jumpScrollTop、比例 0.3——中间偏上，接下来的日程直接可见），之后每分钟对齐一次、
+ * （复用定位链落点公式 jumpScrollTop、比例 0.3——中间偏上，接下来的日程直接可见；上午早段 / 下午后段落点钳在轴顶 / 轴底），
+ * 之后每分钟对齐一次、
  * 容器尺寸变化时按当前视口重新对齐（两窗尺寸用户可调）——任何时刻、任何窗口大小打开「今日」视图都不用手动翻时间轴。
  * 用户手动滚离红线附近（scrollTop 偏离落点 > 8px，含定位链 jumpTo 的平滑滚动）即暂停，滚回附近恢复；
  * active 变 true 或 recenterKey 变化（主窗点「今天」/ 小部件跨日）重新跟随；滚离后 30 分钟自动平滑归位
@@ -34,9 +35,12 @@ export function useNowFollow(
     if (!active || !el) return;
     // 每次都按容器当前 clientHeight 重算：主窗 / 小部件窗口尺寸用户可调，拖动边缘时 ResizeObserver 逐帧对齐
     const target = () => jumpScrollTop(nowHourOf(), startHour, el.clientHeight, NOW_LINE_RATIO);
+    // 落点钳在可滚范围内：上午早段 jumpScrollTop 已钳 0（轴顶），下午后段落点超出可滚上限时钳在轴底——
+    // 钳位值就是落点，否则自家 align 写出的 scrollTop 会被 scroll 监听判成「滚离」而进暂停态
+    const landing = () => Math.min(target(), el.scrollHeight - el.clientHeight);
     let following = true;
     const align = () => {
-      el.scrollTop = target();
+      el.scrollTop = landing();
     };
     align(); // 激活 / 重新激活即定位
     // 滚离后的自动归位计时：滚离事件重新计时，滚回附近 / 重新激活时清掉；到点平滑滚回「现在」并恢复跟随
@@ -53,12 +57,12 @@ export function useNowFollow(
       pauseTimer = window.setTimeout(() => {
         pauseTimer = null;
         following = true;
-        el.scrollTo({ top: target(), behavior: "smooth" });
+        el.scrollTo({ top: landing(), behavior: "smooth" });
       }, PAUSE_RETURN_MS);
     };
     // 自家对齐也会派发 scroll，但此刻 scrollTop === 落点 → 仍判为跟随；只有真正滚离才翻成暂停
     const onScroll = () => {
-      following = Math.abs(el.scrollTop - target()) <= NEAR_PX;
+      following = Math.abs(el.scrollTop - landing()) <= NEAR_PX;
       if (following) clearPauseTimer();
       else armPauseTimer();
     };
@@ -68,10 +72,10 @@ export function useNowFollow(
     }, 60_000);
     // observe() 的首次通知只报初始尺寸：跳过——它会落在同次提交后定位链 jumpTo 的 rAF 平滑滚动起步之后、
     // 首个 scroll 事件之前（following 还是 true），即时 align 会把平滑滚动打断（小部件收件箱页路径真机实证）
-    let observed = false;
+    let skippedInitialResize = false;
     const observer = new ResizeObserver(() => {
-      if (!observed) {
-        observed = true;
+      if (!skippedInitialResize) {
+        skippedInitialResize = true;
         return;
       }
       if (following) align();

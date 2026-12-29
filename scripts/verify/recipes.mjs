@@ -2128,6 +2128,7 @@ function nowLineState(scope, sel) {
         offset: Math.round((line.getBoundingClientRect().top - origin - el.clientHeight * ratio) * 10) / 10,
         scrollTop: el.scrollTop,
         clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
         label: el.querySelector(".timeline-now-label")?.textContent.trim() ?? null,
       };
     },
@@ -2135,15 +2136,14 @@ function nowLineState(scope, sel) {
   );
 }
 
-/** 等红线贴回落点：落点公式 max(0, (now − START) × 80 − ratio × 视口) 钳到 0 时（上午早段红线距轴顶不足 ratio 视口）
-    视图在时间轴顶即为对齐；否则 |偏差| ≤ 2px（follow 容差 8px 之内）。 */
+/** 等红线贴回落点：|偏差| ≤ 2px（follow 容差 8px 之内）。落点钳在轴顶 / 轴底（scrollTop 恒 0 / 最大值）时
+    「在边上就算对齐」会让核验退化成恒真——钳位时段由旅程开头的护栏直接拒绝，谓词只认严格几何。 */
 function nowLineAnchored(scope, sel) {
   return scope.waitForFunction(
     ([s, ratio]) => {
       const el = document.querySelector(s);
       const line = el?.querySelector(".timeline-now-line");
       if (!el || !line) return false;
-      if (el.scrollTop <= 0) return true;
       return Math.abs(line.getBoundingClientRect().top - (el.querySelector(".timeline").getBoundingClientRect().top + el.scrollTop) - el.clientHeight * ratio) <= 2;
     },
     [sel, NOW_LINE_RATIO],
@@ -2207,6 +2207,7 @@ async function nowFollow(ctx) {
   const steps = [];
   await prepareTwoWindows(ctx, "widget");
   const dayStart = (await api("GET", "/api/settings")).calendar_start_min / 60;
+  const p = (n) => String(n).padStart(2, "0");
   const MAIN = ".schedule-scroll";
   const WIDGET = ".widget-scroll";
   const widgetCtx = ctx.on(widget);
@@ -2214,11 +2215,24 @@ async function nowFollow(ctx) {
   const widgetSize = await widget.evaluate(() => [window.innerWidth, window.innerHeight]);
 
   // 激活即对齐：主窗回到今天日视图、小部件切今日 tab
-  steps.push(await ctx.step("主窗点「今天」→ 红线落在 30% 落点（上午早段钳在轴顶）", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-anchored" }));
+  steps.push(await ctx.step("主窗点「今天」→ 红线落在 30% 落点", () => page.getByRole("button", { name: "今天" }).first().click(), () => nowLineAnchored(page, MAIN), { evidence: "now-follow-main-anchored" }));
   const mainA = await nowLineState(page, MAIN);
   steps.push(await widgetCtx.step("小部件切「今日」tab → 红线落在视口 30% 高度处", () => widget.getByRole("tab", { name: /今日/ }).click(), () => nowLineAnchored(widget, WIDGET), { evidence: "now-follow-widget-anchored" }));
   const widgetA = await nowLineState(widget, WIDGET);
   ctx.assert(mainA.label && widgetA.label, `两窗都应有 HH:MM 红线标签：主窗 ${mainA.label} 小部件 ${widgetA.label}`);
+  // 护栏：两窗 30% 落点都须脱离钳位——上午早段钳在轴顶（scrollTop 恒 0）、下午后段钳在轴底（恒为可滚上限），
+  // 此时「贴落点」退化成 0 === 0 / 恒在边上，F1 / F1b 什么都没验；可跑时段按当前视口 / 可滚上限算出写进报错
+  const hhmm = (h) => {
+    const m = Math.round(h * 60);
+    return `${p(Math.floor(m / 60))}:${p(m % 60)}`;
+  };
+  for (const [name, s] of [["主窗", mainA], ["小部件", widgetA]]) {
+    const max = s.scrollHeight - s.clientHeight;
+    ctx.assert(
+      s.scrollTop > 0 && s.scrollTop < max - 1,
+      `${name} 30% 落点钳在轴顶 / 轴底（scrollTop ${s.scrollTop}，可滚 0–${max}）：视口 ${s.clientHeight}px 下须在约 ${hhmm(dayStart + (NOW_LINE_RATIO * s.clientHeight) / 80)}–${hhmm(dayStart + (max + NOW_LINE_RATIO * s.clientHeight) / 80)} 之间运行`,
+    );
+  }
   // 取证：拦截小部件容器的 scrollTop setter（程序性写入带调用栈）与 scroll 事件，断言失败时随消息带出
   const widgetLog = () => widget.evaluate(() => (window.__nowFollowLog || []).slice(-10));
   await widget.evaluate(() => {
