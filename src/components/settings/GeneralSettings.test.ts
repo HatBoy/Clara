@@ -10,13 +10,12 @@ vi.mock("../../lib/tauri", () => ({
 import { getPortStatusHint } from "./GeneralSettings";
 
 describe("getPortStatusHint", () => {
-  it("returns null when there is no conflict, error, or pending save", () => {
+  it("returns null when there is no conflict and no validation error", () => {
     expect(
       getPortStatusHint({
         serverPort: 8086,
         conflictPort: null,
         portError: null,
-        portSaved: false,
       }),
     ).toBeNull();
   });
@@ -26,7 +25,6 @@ describe("getPortStatusHint", () => {
       serverPort: 8086,
       conflictPort: 8086,
       portError: null,
-      portSaved: false,
     });
     expect(hint).toEqual({
       tone: "bad",
@@ -34,16 +32,15 @@ describe("getPortStatusHint", () => {
     });
   });
 
-  it("switches to restart notice once user saves a different port", () => {
+  it("shows restart notice whenever configured port differs from conflicted startup port", () => {
     const hint = getPortStatusHint({
       serverPort: 9090,
       conflictPort: 8086,
       portError: null,
-      portSaved: true,
     });
     expect(hint).toEqual({
       tone: "ok",
-      text: "已保存新端口 9090，请重启应用以生效",
+      text: "已修改为端口 9090，请重启应用以生效",
     });
   });
 
@@ -52,7 +49,6 @@ describe("getPortStatusHint", () => {
       serverPort: 8086,
       conflictPort: 8086,
       portError: null,
-      portSaved: true,
     });
     expect(hint?.tone).toBe("bad");
     expect(hint?.text).toContain("8086");
@@ -63,7 +59,6 @@ describe("getPortStatusHint", () => {
       serverPort: 8086,
       conflictPort: 8086,
       portError: "请输入 1024–65535 之间的整数端口，已恢复原值",
-      portSaved: false,
     });
     expect(hint).toEqual({
       tone: "bad",

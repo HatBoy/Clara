@@ -107,30 +107,29 @@ const SOUND_OPTIONS: SelectOption<Sound>[] = [
 
 // 服务端口行仅在打包版（Tauri + PROD）可编辑；dev 手动 uvicorn 固定 15678 置灰
 const PORT_EDITABLE = isTauri() && import.meta.env.PROD;
-const DEFAULT_PORT_LABEL = PORT_EDITABLE ? 8086 : 15678;
+const DEFAULT_PORT = PORT_EDITABLE ? 8086 : 15678;
 
 export function getPortStatusHint(opts: {
   serverPort: number;
   conflictPort: number | null;
   portError: string | null;
-  portSaved: boolean;
 }): { tone: "bad" | "ok"; text: string } | null {
   if (opts.portError) {
     return { tone: "bad", text: opts.portError };
   }
-  if (opts.conflictPort !== null && opts.serverPort === opts.conflictPort) {
+  if (opts.conflictPort === null) {
+    return null;
+  }
+  if (opts.serverPort === opts.conflictPort) {
     return {
       tone: "bad",
       text: `端口 ${opts.conflictPort} 已被其他程序占用，无法启动后台服务，请修改为其他端口后重启应用`,
     };
   }
-  if (opts.portSaved) {
-    return {
-      tone: "ok",
-      text: `已保存新端口 ${opts.serverPort}，请重启应用以生效`,
-    };
-  }
-  return null;
+  return {
+    tone: "ok",
+    text: `已修改为端口 ${opts.serverPort}，请重启应用以生效`,
+  };
 }
 
 function GeneralSettings({
@@ -142,10 +141,9 @@ function GeneralSettings({
 }) {
   // 服务端口（组件内自治行）：serverPort = 已存配置（dev 显示固定 15678），
   // portDraft = 输入框草稿；挂载拉一次 Tauri 配置（StrictMode 双跑幂等无害）
-  const [serverPort, setServerPortState] = useState(DEFAULT_PORT_LABEL);
-  const [portDraft, setPortDraft] = useState(String(DEFAULT_PORT_LABEL));
+  const [serverPort, setServerPortState] = useState(DEFAULT_PORT);
+  const [portDraft, setPortDraft] = useState(String(DEFAULT_PORT));
   const [conflictPort, setConflictPort] = useState<number | null>(null);
-  const [portSaved, setPortSaved] = useState(false);
   const [portError, setPortError] = useState<string | null>(null);
   const [energyError, setEnergyError] = useState<string | null>(null);
   const updateEnergyRange = (
@@ -188,7 +186,6 @@ function GeneralSettings({
       void setServerPort(p).then((ok) => {
         if (ok) {
           setServerPortState(p);
-          setPortSaved(true);
         } else {
           setPortError("端口保存失败，已恢复原值");
           setPortDraft(String(serverPort));
@@ -203,7 +200,6 @@ function GeneralSettings({
     serverPort,
     conflictPort,
     portError,
-    portSaved,
   });
 
   return (

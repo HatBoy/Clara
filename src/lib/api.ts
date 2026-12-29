@@ -14,12 +14,13 @@ import { fetchServerPort, isTauri } from "./tauri";
 // import 方读到更新值，消费点仅本文件 getJson/request 与 App.tsx 的 EventSource
 export let API_BASE = "http://127.0.0.1:15678";
 
-// 入口 render 前 await 一次：打包版（Tauri + PROD）invoke 读 Tauri 配置端口；
-// 纯浏览器 / tauri dev 保持 15678；失败回退默认
+// 入口 render 前 await 一次：打包版（Tauri + PROD）invoke 读 Tauri 配置端口，
+// 读取失败时回退正式版默认端口 8086（与 Rust DEFAULT_SERVER_PORT 对齐）；
+// 纯浏览器 / tauri dev 保持 15678
 export async function initApiBase(): Promise<void> {
   if (!(isTauri() && import.meta.env.PROD)) return;
   const port = await fetchServerPort();
-  if (port !== null) API_BASE = `http://127.0.0.1:${port}`;
+  API_BASE = `http://127.0.0.1:${port ?? 8086}`;
 }
 
 // —— 启动期网络重试（2026-11-16 真机批）——————————————————————————————
