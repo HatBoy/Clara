@@ -39,7 +39,7 @@ REMINDER_GRACE_SECONDS = 120
 # 稍后提醒（2026-11-17 批 1）：合法档位；manual 行宽限 2 小时（二轮批 1 从
 # 30 分钟放宽）——用户显式请求过的提醒，睡眠/锁屏唤醒后迟响好过无声蒸发；
 # 不取更长（早上的会深夜弹是幽灵提醒，auto 档 120s 要防的正是这个）
-SNOOZE_MINUTES_CHOICES = (10, 60)
+SNOOZE_MINUTES_CHOICES = (15, 30, 60)
 MANUAL_GRACE_SECONDS = 7200
 
 # 任务级提前量覆盖档（2026-10-22 批 2 情境感知）：重要会议 60 / 差旅出行 40 /
@@ -312,7 +312,7 @@ def snooze_reminder(db: Session, task_id: str, minutes: int,
     先清该任务现有的 manual/auto 待发行：同一任务重复点稍后只保留最新一次，
     且避免原自动提醒在同一时段再次弹出。返回新的 fire_at。"""
     if minutes not in SNOOZE_MINUTES_CHOICES:
-        raise ValueError("稍后提醒仅支持 10 或 60 分钟")
+        raise ValueError("稍后提醒仅支持 15、30 或 60 分钟")
     task = db.get(Task, task_id)
     if task is None or task.is_deleted:
         raise ValueError("任务不存在")

@@ -75,7 +75,6 @@ const VIEW_OPTIONS: SegmentOption<DefaultView>[] = [
 ];
 
 const NOTIFY_OPTIONS: SegmentOption<NotifyStyle>[] = [
-  { value: "system", label: "系统通知" },
   { value: "floating", label: "居中悬浮框" },
   { value: "corner", label: "右下角悬浮框" },
 ];

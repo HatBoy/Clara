@@ -83,18 +83,59 @@ def test_patch_invalid_enum_422(client: TestClient):
         ("theme_mode", "auto"),
         ("default_view", "year"),
         ("notify_style", "email"),
+        ("notify_style", "system"),
         ("sound", "bell"),
     ]:
         assert client.patch("/api/settings", json={key: bad}).status_code == 422
 
 
 def test_patch_notify_style_corner(client: TestClient):
-    # 通知形式第三档"右下角悬浮框"（2026-09-16 增）：合法枚举可持久化
+    # 通知形式收口为 floating / corner 两档，合法枚举可持久化
     client.get("/api/settings")
     resp = client.patch("/api/settings", json={"notify_style": "corner"})
     assert resp.status_code == 200
     assert resp.json()["notify_style"] == "corner"
     assert client.get("/api/settings").json()["notify_style"] == "corner"
+
+
+def test_legacy_notify_style_system_normalized_on_read(client: TestClient):
+    """数据库残留历史值 notify_style="system" 时，读取静默归一化为 "corner" 并落库。"""
+    client.get("/api/settings")
+    with TestingSessionLocal() as db:
+        row = db.get(AppSettings, 1)
+        row.notify_style = "system"
+        db.commit()
+    resp = client.get("/api/settings")
+    assert resp.status_code == 200
+    assert resp.json()["notify_style"] == "corner"
+    assert _row().notify_style == "corner"
+
+
+def test_legacy_notify_style_system_normalized_in_sync_and_backup(client: TestClient):
+    """同步编解码（row_codec）与配置快照恢复（config_backup）遇到历史值 "system" 均归一为 "corner"。"""
+    from services import config_backup, row_codec
+
+    client.get("/api/settings")
+    canon = row_codec.canonical_rows("app_settings", [{"id": 1, "notify_style": "system"}])
+    assert canon[0]["notify_style"] == "corner"
+
+    table, _ = row_codec.table_meta("app_settings")
+    revived = row_codec.revive_row(table, {"id": 1, "notify_style": "system"})
+    assert revived["notify_style"] == "corner"
+
+    with TestingSessionLocal() as db:
+        snap = config_backup.dump_config(db)
+        snap["app_settings"][0]["notify_style"] = "system"
+        config_backup.restore_config(db, snap)
+    assert _row().notify_style == "corner"
+
+
+def test_chat_config_notify_style_omits_system():
+    from services.chat_config import _CHAT_SETTINGS
+
+    desc = _CHAT_SETTINGS["notify_style"]
+    assert "system" not in desc
+    assert "系统通知" not in desc
 
 
 def test_patch_widget_transparency(client: TestClient):

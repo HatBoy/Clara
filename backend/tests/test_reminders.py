@@ -577,13 +577,13 @@ def test_snooze_creates_manual_row_without_moving_task():
     tid = _add_task(title="评审会", start_time=start,
                     end_time=start + timedelta(minutes=60), duration_mins=60)
     with TestingSessionLocal() as db:
-        fire = snooze_reminder(db, tid, 10)
+        fire = snooze_reminder(db, tid, 15)
         row = db.scalar(select(Reminder).where(Reminder.task_id == tid))
         task = db.get(Task, tid)
     assert task.start_time == start  # 日程时间未移动
     assert task.end_time == start + timedelta(minutes=60)
     assert row.kind == "manual" and row.ref_start == start
-    assert abs((fire - (now + timedelta(minutes=10))).total_seconds()) < 5
+    assert abs((fire - (now + timedelta(minutes=15))).total_seconds()) < 5
 
 
 def test_snooze_replaces_previous_manual_row():
@@ -591,7 +591,8 @@ def test_snooze_replaces_previous_manual_row():
     start = datetime.now() + timedelta(hours=1)
     tid = _add_task(start_time=start)
     with TestingSessionLocal() as db:
-        snooze_reminder(db, tid, 10)
+        snooze_reminder(db, tid, 15)
+        snooze_reminder(db, tid, 30)
         snooze_reminder(db, tid, 60)
     rows = [r for r in _queue_rows() if r.task_id == tid]
     assert len(rows) == 1 and (rows[0].fire_at - datetime.now()).total_seconds() > 3000
@@ -672,14 +673,28 @@ def test_clear_pending_keeps_manual_rows():
 
 def test_snooze_endpoint_contract(client: TestClient):
     _set_lead(15)
-    start = datetime.now() + timedelta(hours=2)
+    start = (datetime.now() + timedelta(hours=2)).replace(microsecond=0)
     tid = _add_task(title="端点测试", start_time=start)
-    res = client.post(f"/api/reminders/{tid}/snooze", json={"minutes": 10})
-    assert res.status_code == 200, res.text
-    assert res.json()["ok"] is True
+    for minutes in (15, 30, 60):
+        res = client.post(
+            f"/api/reminders/{tid}/snooze",
+            json={"minutes": minutes, "ref_start": start.isoformat()},
+        )
+        assert res.status_code == 200, res.text
+        assert res.json()["ok"] is True
     assert client.post(f"/api/reminders/{tid}/snooze",
-                       json={"minutes": 30}).status_code == 422
-    assert client.post("/api/reminders/no-such/snooze",
                        json={"minutes": 10}).status_code == 422
+    assert client.post(f"/api/reminders/{tid}/snooze",
+                       json={"minutes": 45}).status_code == 422
+    assert client.post("/api/reminders/no-such/snooze",
+                       json={"minutes": 15}).status_code == 422
+    # 到点认领携带 manual=True 与 ref_start
+    with TestingSessionLocal() as db:
+        row = db.scalar(select(Reminder).where(Reminder.task_id == tid))
+        assert row is not None
+        events = claim_due(db, row.fire_at + timedelta(seconds=1))
+    assert len(events) == 1
+    assert events[0]["manual"] is True
+    assert events[0]["ref_start"] == start.isoformat()
 
 

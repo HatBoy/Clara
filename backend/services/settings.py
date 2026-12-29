@@ -111,6 +111,12 @@ def get_settings(db: Session) -> AppSettings:
     )
     if created:
         logger.info("初始化设置行：按默认值落库 %s", DEFAULTS)
+    elif row.notify_style == "system":
+        # ADR-0004：淘汰 Windows 原生 Toast，历史值 "system" 静默迁移为 "corner"（右下角悬浮框）
+        row.notify_style = "corner"
+        db.commit()
+        db.refresh(row)
+        logger.info("检测到历史 notify_style='system'，已静默迁移为 'corner'")
     return row
 
 

@@ -172,6 +172,8 @@ export type CanvasJumpOptions = {
   ghostTitle?: string;
   /** true 时仅当目标日期与当前查看日不同才切换日期，同日只平滑滚至目标时刻并高亮 */
   onlyIfDifferentDay?: boolean;
+  /** true 时跳转并滚动完成后自动打开目标日程的日程详情浮层（提醒卡「打开」用） */
+  openDetail?: boolean;
 };
 
 type CanvasJumpDetail = { dateISO: string } & CanvasJumpOptions;

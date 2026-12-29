@@ -1,15 +1,14 @@
-// 日程提醒悬浮卡片（"通知形式 = 居中/右下角悬浮框"时呈现）：入场淡入、到时淡出后移除。
-// 纯受控展示组件——items 由消费侧（独立提醒窗口 ReminderWindow，或 App 的纯浏览器
-// dev 页内兜底）管理；倒计时暂停/恢复与定时器清理统一收口于此。
-// 交互：悬停/聚焦/请求中自动暂停倒计时；手动关闭或操作完成即清理定时器防二次触发；
-// 超过 2 张并发卡片时折叠尾项为汇总条，防超出 420×300 固定窗口被裁切。
+// 日程提醒悬浮卡片（独立透明置顶提醒窗与纯浏览器 dev 页内兜底共用）：
+// 按 DESIGN.md「幕僚案头」规范：两段式结构（上半信息区 + 下半通栏操作栏），
+// 10px 圆角、1px 细边框、--surface 实底、6px 案头文具操作件；
+// 悬停/聚焦/请求中/报错自动暂停 15s 倒计时；并发 >2 条折叠底部汇总条。
 import { memo, useEffect, useRef, useState } from "react";
-import { BellRing, Check, Sparkles, X } from "lucide-react";
+import { BellRing, Check, Clock, Sparkles, X } from "lucide-react";
 import type { ReminderEvent } from "../lib/api";
 import "./ReminderToast.css";
 
 // 可见时长（入场后停留）与淡出时长
-export const TOAST_DISPLAY_MS = 12000;
+export const TOAST_DISPLAY_MS = 15000;
 export const TOAST_FADING_MS = 220;
 const RESUME_MIN_MS = 3000;
 const MAX_VISIBLE_TOASTS = 2;
@@ -32,8 +31,27 @@ export interface ReminderToastItem {
   manual?: boolean;
 }
 
-// 提醒卡操作：done = 标记完成；snooze10/60 = 只推迟提醒、不移动日程
-export type ReminderAction = "done" | "snooze10" | "snooze60";
+// 提醒卡操作：done = 标记完成；snooze15/30/60 = 只推迟提醒、不移动日程
+export type ReminderAction = "done" | "snooze15" | "snooze30" | "snooze60";
+
+const SNOOZE_CHOICES: readonly {
+  action: Exclude<ReminderAction, "done">;
+  minutes: 15 | 30 | 60;
+  label: string;
+  title: string;
+}[] = [
+  { action: "snooze15", minutes: 15, label: "15m", title: "15 分钟后再提醒（不修改日程时间）" },
+  { action: "snooze30", minutes: 30, label: "30m", title: "30 分钟后再提醒（不修改日程时间）" },
+  { action: "snooze60", minutes: 60, label: "1h", title: "1 小时后再提醒（不修改日程时间）" },
+];
+
+export function snoozeMinutesForAction(
+  action: Exclude<ReminderAction, "done">,
+): 15 | 30 | 60 {
+  if (action === "snooze15") return 15;
+  if (action === "snooze30") return 30;
+  return 60;
+}
 
 const fmtHHMM = (iso: string) => {
   const d = new Date(iso);
@@ -229,6 +247,7 @@ function ReminderToast({
         const paused =
           pausedKeys.has(it.key) || Boolean(it.busyAction) || Boolean(it.error);
         const busy = Boolean(it.busyAction);
+        const hasFooter = Boolean((onAction && it.taskId) || onOpenMain);
         return (
           <div
             key={it.key}
@@ -254,85 +273,98 @@ function ReminderToast({
               }
             }}
           >
-            <span className="reminder-toast-icon" aria-hidden="true">
-              <BellRing size={16} strokeWidth={2} />
-            </span>
-            <div className="reminder-toast-body">
-              <span className="reminder-toast-title" title={it.title}>
-                {it.title}
+            <div className="reminder-toast-top">
+              <span className="reminder-toast-icon" aria-hidden="true">
+                <BellRing size={15} strokeWidth={2} />
               </span>
-              <span className="reminder-toast-meta">
-                <span className="reminder-toast-time">{it.timeText}</span>
-                <span className={`reminder-toast-lead${it.urgent ? " urgent" : ""}`}>
-                  {it.leadText}
+              <div className="reminder-toast-body">
+                <span className="reminder-toast-title" title={it.title}>
+                  {it.title}
                 </span>
-                {it.projectName && (
-                  <span className="reminder-toast-proj">{it.projectName}</span>
-                )}
-              </span>
-              {(onAction && it.taskId) || onOpenMain ? (
-                <div className="reminder-toast-actions">
-                  {onAction && it.taskId && !it.series && (
-                    <button
-                      type="button"
-                      className="reminder-toast-act done"
-                      disabled={busy}
-                      onClick={() => onAction(it, "done")}
-                    >
-                      <Check size={12} strokeWidth={2.5} aria-hidden="true" />
-                      {it.busyAction === "done" ? "处理中" : "完成"}
-                    </button>
-                  )}
-                  {onAction && it.taskId && (
-                    <span className="reminder-toast-snooze-group" role="group" aria-label="稍后提醒">
-                      <button
-                        type="button"
-                        className="reminder-toast-snooze"
-                        disabled={busy}
-                        title="10 分钟后再提醒"
-                        onClick={() => onAction(it, "snooze10")}
-                      >
-                        {it.busyAction === "snooze10" ? "…" : "10m"}
-                      </button>
-                      <button
-                        type="button"
-                        className="reminder-toast-snooze"
-                        disabled={busy}
-                        title="1 小时后再提醒"
-                        onClick={() => onAction(it, "snooze60")}
-                      >
-                        {it.busyAction === "snooze60" ? "…" : "1h"}
-                      </button>
+                <span className="reminder-toast-meta">
+                  <span className="reminder-toast-time">{it.timeText}</span>
+                  <span className="reminder-toast-sep" aria-hidden="true">
+                    ·
+                  </span>
+                  <span className={`reminder-toast-lead${it.urgent ? " urgent" : ""}`}>
+                    {it.leadText}
+                  </span>
+                  {it.projectName && (
+                    <span className="reminder-toast-proj" title={it.projectName}>
+                      {it.projectName}
                     </span>
                   )}
-                  {onOpenMain && (
-                    <button
-                      type="button"
-                      className={`reminder-toast-act${it.prep ? " open" : ""}`}
-                      onClick={() => onOpenMain(it)}
-                      title={it.prep ? "打开主界面查看会前准备" : "打开主界面"}
-                    >
-                      {it.prep && <Sparkles size={11} strokeWidth={2} aria-hidden="true" />}
-                      {it.prep ? "看准备" : "打开"}
-                    </button>
-                  )}
-                </div>
-              ) : null}
-              {it.error && (
-                <span className="reminder-toast-error" role="status">
-                  {it.error}
                 </span>
-              )}
+              </div>
+              <button
+                type="button"
+                className="reminder-toast-close"
+                onClick={() => onClose(it.key)}
+                aria-label="关闭提醒"
+                title="关闭 (Esc)"
+              >
+                <X size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
             </div>
-            <button
-              type="button"
-              className="reminder-toast-close"
-              onClick={() => onClose(it.key)}
-              aria-label="关闭提醒"
-              title="关闭 (Esc)"
-            >
-              <X size={14} strokeWidth={2} aria-hidden="true" />
-            </button>
+            {it.error && (
+              <div className="reminder-toast-error" role="status">
+                {it.error}
+              </div>
+            )}
+            {hasFooter && (
+              <div className="reminder-toast-actions">
+                {onAction && it.taskId && !it.series && (
+                  <button
+                    type="button"
+                    className="reminder-toast-act done"
+                    disabled={busy}
+                    aria-label="标记完成"
+                    title="标记该日程为已完成"
+                    onClick={() => onAction(it, "done")}
+                  >
+                    <Check size={12} strokeWidth={2.5} aria-hidden="true" />
+                    {it.busyAction === "done" ? "处理中" : "完成"}
+                  </button>
+                )}
+                {onAction && it.taskId && (
+                  <div
+                    className="reminder-toast-snooze-group"
+                    role="group"
+                    aria-label="稍后提醒"
+                  >
+                    <span className="reminder-toast-snooze-label" aria-hidden="true">
+                      <Clock size={11} strokeWidth={2} />
+                      稍后
+                    </span>
+                    {SNOOZE_CHOICES.map((choice) => (
+                      <button
+                        key={choice.action}
+                        type="button"
+                        className="reminder-toast-snooze"
+                        disabled={busy}
+                        title={choice.title}
+                        aria-label={`稍后 ${choice.label} 再提醒`}
+                        onClick={() => onAction(it, choice.action)}
+                      >
+                        {it.busyAction === choice.action ? "…" : choice.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+                {onOpenMain && (
+                  <button
+                    type="button"
+                    className={`reminder-toast-act open${it.prep ? " prep" : ""}`}
+                    onClick={() => onOpenMain(it)}
+                    aria-label={it.prep ? "查看会前准备" : "打开日程详情"}
+                    title={it.prep ? "打开日程并查看会前准备" : "在主界面打开日程详情"}
+                  >
+                    {it.prep && <Sparkles size={11} strokeWidth={2} aria-hidden="true" />}
+                    {it.prep ? "看准备" : "打开"}
+                  </button>
+                )}
+              </div>
+            )}
             <span className="reminder-toast-progress" aria-hidden="true" />
           </div>
         );

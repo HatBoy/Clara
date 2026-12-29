@@ -311,7 +311,7 @@ class TaskReorderIn(BaseModel):
 CloseAction = Literal["hide", "quit"]  # 关闭主窗口：隐藏到托盘 / 完全退出
 ThemeMode = Literal["system", "light", "dark"]  # 外观模式
 DefaultView = Literal["day", "week", "month"]  # 启动默认视图：日 / 周 / 月
-NotifyStyle = Literal["system", "floating", "corner"]  # 通知形式：系统通知 / 居中悬浮框 / 右下角悬浮框
+NotifyStyle = Literal["floating", "corner"]  # 通知形式：居中悬浮框 / 右下角悬浮框
 Sound = Literal["chime", "bowl", "water", "off"]  # 提示音：铃声 / 颂钵 / 水滴 / 关闭
 # AI 回复风格四档（2026-10-20）：均衡默认 / 简洁 / 详细 / 严谨
 AiStyle = Literal["balanced", "concise", "detailed", "rigorous"]
@@ -461,9 +461,9 @@ class StatsImageExportIn(BaseModel):
 
 
 class ReminderSnoozeIn(BaseModel):
-    """稍后提醒入参（2026-11-17 批 1）：只允许 10 / 60 分钟两档。"""
+    """稍后提醒入参：允许 15 / 30 / 60 分钟三档。"""
 
-    minutes: Literal[10, 60]
+    minutes: Literal[15, 30, 60]
     ref_start: datetime | None = None  # 原实例开始时刻（前端从提醒事件透传）
 
 

@@ -15,6 +15,7 @@ import ReminderToast, {
   pauseToastExit,
   resumeToastExit,
   scheduleToastExit,
+  snoozeMinutesForAction,
   toToastItem,
   type ReminderAction,
   type ReminderToastItem,
@@ -72,17 +73,14 @@ import {
   taskDurationMins,
 } from "./lib/longTaskPrompt";
 import { playSound } from "./lib/sound";
-import { notifyPeer, onPeerSync } from "./lib/sync";
+import { notifyPeer, onPeerSync, resolveReminderOpenPlan } from "./lib/sync";
 import { dispatchCanvasJump, dispatchShortcutCmd, onCanvasJump } from "./lib/shortcuts";
 import {
   forwardReminderEvent,
   onAppShortcut,
-  onReminderToastAction,
   panelWidths,
   savePanelWidths,
-  sendSystemNotification,
   setCloseBehavior,
-  showActionableReminderToast,
   syncAutostart,
 } from "./lib/tauri";
 import type { ParsedInput } from "./lib/syntax";
@@ -439,13 +437,15 @@ function App() {
     [],
   );
 
+  // 整窗重拉任务纠偏：收编 taskStore.reloadPruned（剪枝谓词/项目同批回填/迟到
+  // 结果丢弃/in-flight 守卫全在 store；窗口起点读 store 当前值——闭包零陈旧）
+  const reloadTasks = taskStore.reloadPruned;
+
   // 日程提醒事件流（SSE 长链接，后端调度循环精确到点推送）：主窗口是唯一 SSE
   // 消费者与提示音播放者（WebView2 后台音频允许），事件到达按设置分发——提示音
-  // 播放 + 通知形式分发（互斥，跟随设置）；"不提醒"档的仅声音事件（lead_min
-  // 为 null）只播提示音、无视觉呈现。"居中/右下角悬浮框" = 转发给独立置顶提醒窗
-  // 口（主窗口最小化/被遮挡也浮在屏幕上——位置随"居中/右下角"设置由窗口侧
-  // 定位；转发失败回落页内兜底——纯浏览器 dev
-  // 无独立窗口）；"系统通知" = Tauri 原生通知。断线 EventSource 自动重连（后端
+  // 播放 + 独立置顶提醒窗口呈现；"不提醒"档的仅声音事件（lead_min
+  // 为 null）只播提示音、无视觉呈现。位置随"居中/右下角"设置由窗口侧
+  // 定位；转发失败回落页内兜底（纯浏览器 dev 无独立窗口）。断线 EventSource 自动重连（后端
   // 不在时静默失败重试，恢复即续上）；断线期间错过的提醒后端不回放（无可提醒对象）
   useEffect(() => {
     let disposed = false;
@@ -466,27 +466,6 @@ function App() {
         if (s.sound !== "off") playSound(s.sound);
         // "不提醒"档（lead_min = null）= 仅提示音通道：只播声音，无任何视觉呈现
         if (ev.lead_min === null) return;
-        if (s.notifyStyle === "system") {
-          const startAt = new Date(ev.start_at);
-          const timeText = `${String(startAt.getHours()).padStart(2, "0")}:${String(startAt.getMinutes()).padStart(2, "0")}`;
-          // 会前准备已生成的会议附注记，引导去助手面板看清单（2026-10-20）
-          const prepNote = ev.prep_proposal_id
-            ? "（准备清单已生成，见助手面板）"
-            : "";
-          const body = `${ev.title} ${timeText}${prepNote}`;
-          // 可操作 toast（2026-11-17 批 4）：带「完成 / 稍后」按钮；非 Windows
-          // 或显示失败回落插件通知（无按钮，动作走提醒窗/页内 toast）
-          void showActionableReminderToast({
-            taskId: ev.task_id,
-            title: "Clara 日程提醒",
-            body,
-            canDone: !ev.recurrence, // 系列 V1 不支持完成
-            refStart: ev.ref_start ?? ev.start_at,
-          }).then((ok) => {
-            if (!ok) void sendSystemNotification("Clara 日程提醒", body);
-          });
-          return;
-        }
         void forwardReminderEvent(ev).then((ok) => {
           if (ok) return;
           const key = ++toastKeyRef.current;
@@ -510,50 +489,6 @@ function App() {
       if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer);
       es?.close();
     };
-  }, []);
-
-  // 系统 toast 按钮回传（2026-11-17 批 4）：完成 = 勾选任务；稍后 = 只推迟提醒
-  // 不移动日程；"open"（点通知本体）= 无动作。写回后整体重拉 + 通知对端窗口。
-  useEffect(() => {
-    let disposed = false;
-    let unlisten: (() => void) | undefined;
-    void onReminderToastAction(
-      ({ task_id: taskId, action, ref_start: refStart }) => {
-        if (!taskId) return;
-        if (action === "done") {
-          void taskStore.updateTaskFields(
-            taskId,
-            { done: true },
-            { source: "main" },
-          );
-          return;
-        }
-        const req =
-          action === "snooze10" || action === "snooze60"
-            ? snoozeReminder(
-                taskId,
-                action === "snooze10" ? 10 : 60,
-                refStart,
-              )
-            : null;
-        if (!req) return;
-        req
-          .then(() => {
-            // eslint-disable-next-line react-hooks/immutability -- reloadTasks 为 store 稳定引用（taskStore.reloadPruned），Toast 回调异步触发时早已初始化
-            reloadTasks();
-            notifyPeer("main", { kind: "reload" });
-          })
-          .catch((e) => console.error("提醒通知按钮写回失败", action, e));
-      },
-    ).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
-    return () => {
-      disposed = true;
-      unlisten?.();
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- reloadTasks 定义在本 effect 之后（挂载一次即可）
   }, []);
 
   // AI 工作流事件流（SSE，后端 asyncio 调度推送）。2026-11-04 通知分轨（用户拍板，
@@ -676,6 +611,23 @@ function App() {
       // 数据半边收 taskStore.applyPeer（两窗同构分派单源）；reload 是窗口编排
       if (payload.kind === "reload") {
         reloadTasks();
+        return;
+      }
+      if (payload.kind === "open-reminder") {
+        const plan = resolveReminderOpenPlan(payload);
+        if (plan.switchToSchedule) {
+          setActiveView("schedule");
+          setActiveProject(null);
+        }
+        if (plan.expandAssistant) {
+          setRightCollapsed(false);
+        }
+        if (plan.jump) {
+          dispatchCanvasJump(plan.jump.dateISO, {
+            taskId: plan.jump.taskId,
+            openDetail: true,
+          });
+        }
         return;
       }
       if (payload.kind === "split") {
@@ -827,10 +779,6 @@ function App() {
     },
     [loadedFromDay],
   );
-
-  // 整窗重拉任务纠偏：收编 taskStore.reloadPruned（剪枝谓词/项目同批回填/迟到
-  // 结果丢弃/in-flight 守卫全在 store；窗口起点读 store 当前值——闭包零陈旧）
-  const reloadTasks = taskStore.reloadPruned;
 
   // 写请求失败自愈：乐观更新已生效（错值可能已推给 widget），本地重拉 + 通知对端 reload，
   // 并显式给出可关闭错误条提示，避免静默回滚令用户困惑
@@ -1516,7 +1464,7 @@ function App() {
       }
       const req = snoozeReminder(
         it.taskId,
-        action === "snooze10" ? 10 : 60,
+        snoozeMinutesForAction(action),
         it.refStartIso,
       );
       req
@@ -1975,6 +1923,27 @@ function App() {
         items={reminderToasts}
         onClose={closeToast}
         onAction={handleToastAction}
+        onOpenMain={(it) => {
+          const plan = resolveReminderOpenPlan({
+            taskId: it.taskId,
+            startIso: it.refStartIso,
+            prep: it.prep,
+          });
+          if (plan.switchToSchedule) {
+            setActiveView("schedule");
+            setActiveProject(null);
+          }
+          if (plan.expandAssistant) {
+            setRightCollapsed(false);
+          }
+          if (plan.jump) {
+            dispatchCanvasJump(plan.jump.dateISO, {
+              taskId: plan.jump.taskId,
+              openDetail: true,
+            });
+          }
+          closeToast(it.key);
+        }}
         onPause={pauseToast}
         onResume={resumeToast}
       />

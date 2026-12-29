@@ -1,5 +1,6 @@
-/* 日程提醒悬浮卡片：默认在独立提醒窗口内呈现（透明置顶）；
-   inline 变体 = 主窗口页内兜底；corner 变体 = 右下角贴底右对齐向上堆叠。 */
+/* 日程提醒悬浮卡片（DESIGN.md「幕僚案头」规范）：
+   独立透明置顶提醒窗使用 --surface 实底（实底例外 Rule）+ 1px 细边框 + 10px 圆角 + --shadow-float；
+   inline 变体 = 纯浏览器 dev 页内兜底；corner 变体 = 右下角贴底右对齐向上堆叠。 */
 
 .reminder-toasts {
   position: fixed;
@@ -18,33 +19,31 @@
   z-index: 80;
 }
 
-/* 右下角模式：贴窗口右下（外层 window 已留 CORNER_MARGIN=16px，此处仅留微距） */
+/* 右下角模式：贴窗口右下（外层 window 已留 CORNER_MARGIN=16px，此处仅留投影余量） */
 .reminder-toasts.corner {
   align-items: flex-end;
   justify-content: flex-end;
-  padding: 0 4px 4px 0;
+  padding: 0 6px 6px 0;
 }
 
 .reminder-toast {
   position: relative;
   overflow: hidden;
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  width: 348px;
+  flex-direction: column;
+  width: 376px;
   max-width: calc(100vw - 16px);
-  padding: 12px 10px 12px 12px;
-  border: 1.5px solid var(--border);
-  border-radius: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-float);
   pointer-events: auto;
-  /* 独立透明窗 hide→show 时 WebView2 唤醒需数百 ms，delay 等上屏后播动画 */
-  animation: reminder-toast-in 0.22s ease-out 0.25s backwards;
+  /* 独立透明窗 hide→show 时 WebView2 唤醒需数百 ms，delay 等上屏后播入场动画 */
+  animation: reminder-toast-in 0.16s ease-out 0.25s backwards;
 }
 
 .reminder-toasts.inline .reminder-toast {
-  animation: reminder-toast-in 0.22s ease-out backwards;
+  animation: reminder-toast-in 0.16s ease-out backwards;
 }
 
 .reminder-toast.leaving {
@@ -55,7 +54,7 @@
 @keyframes reminder-toast-in {
   from {
     opacity: 0;
-    transform: translateY(10px);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
@@ -70,7 +69,7 @@
   }
   to {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-6px);
   }
 }
 
@@ -83,15 +82,23 @@
   }
 }
 
-/* 图标位：两档轻语义——提前预告用幕僚靛，现在开始/稍后提醒用琥珀 */
+/* 上半信息区：语义图标 + 标题/元信息 + 右上关闭钮 */
+.reminder-toast-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 10px 10px 12px;
+}
+
+/* 语义标识：提前预告 = 幕僚靛，准点开始/稍后提醒 = 琥珀（不用朱批红） */
 .reminder-toast-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 30px;
+  width: 28px;
+  height: 28px;
   flex-shrink: 0;
-  border-radius: 8px;
+  border-radius: 6px;
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
@@ -125,7 +132,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 4px 6px;
+  gap: 4px 5px;
   font-size: 11.5px;
   line-height: 1.4;
   color: var(--text-secondary);
@@ -137,8 +144,13 @@
   font-weight: 500;
 }
 
+.reminder-toast-sep {
+  color: var(--text-muted);
+}
+
 .reminder-toast-lead {
   color: var(--accent-deep);
+  font-weight: 500;
 }
 
 .reminder-toast-lead.urgent {
@@ -146,41 +158,54 @@
 }
 
 .reminder-toast-proj {
-  max-width: 110px;
+  max-width: 112px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   padding: 0 5px;
-  border-radius: 999px;
+  border-radius: 4px;
   background: var(--glass-track);
   color: var(--text-secondary);
   font-size: 10.5px;
-  line-height: 16px;
+  font-weight: 500;
+  line-height: 17px;
 }
 
-/* 操作行：完成（松绿） + 紧凑推迟组（10m / 1h） + 看准备/打开 */
+.reminder-toast-error {
+  padding: 0 12px 8px;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--danger-deep);
+}
+
+/* 下半通栏操作栏：1px 细分隔线，统一 26px 高度与 6px 案头文具圆角，单行不折行 */
 .reminder-toast-actions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-  margin-top: 4px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--footer-line);
+  background: var(--footer-bg);
 }
 
 .reminder-toast-act {
-  height: 24px;
+  height: 26px;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  justify-content: center;
+  gap: 4px;
   padding: 0 9px;
+  flex-shrink: 0;
   border: 1px solid var(--border);
-  border-radius: 999px;
-  background: transparent;
+  border-radius: 6px;
+  background: var(--surface);
   font: inherit;
   font-size: 11.5px;
   font-weight: 500;
-  color: var(--text-secondary);
+  color: var(--text-body);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -190,28 +215,33 @@
 
 .reminder-toast-act:hover:not(:disabled) {
   background: var(--grid-line);
-  border-color: var(--border);
   color: var(--text-primary);
 }
 
+/* 完成钮：浅松绿印色底 + 松绿字，悬停加深一档 */
 .reminder-toast-act.done {
-  border-color: color-mix(in srgb, var(--green) 35%, transparent);
+  border-color: color-mix(in srgb, var(--green) 28%, transparent);
   background: color-mix(in srgb, var(--green) 10%, transparent);
-  color: var(--green);
+  color: var(--lunch-text);
 }
 
 .reminder-toast-act.done:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--green) 55%, transparent);
-  background: color-mix(in srgb, var(--green) 16%, transparent);
+  border-color: color-mix(in srgb, var(--green) 48%, transparent);
+  background: color-mix(in srgb, var(--green) 18%, transparent);
 }
 
+/* 右侧打开 / 看准备：右对齐；看准备走浅印主色 */
 .reminder-toast-act.open {
+  margin-left: auto;
+}
+
+.reminder-toast-act.open.prep {
   border-color: var(--accent-border);
   background: var(--accent-softer);
   color: var(--accent-deep);
 }
 
-.reminder-toast-act.open:hover:not(:disabled) {
+.reminder-toast-act.open.prep:hover:not(:disabled) {
   background: var(--accent-border);
 }
 
@@ -221,28 +251,44 @@
   cursor: not-allowed;
 }
 
-/* 紧凑稍后推迟组：10m / 1h 共用一颗轨道胶囊 */
+/* 稍后分段轨：时钟图标 + "稍后" 前缀 + 15m / 30m / 1h 等宽三段 */
 .reminder-toast-snooze-group {
   display: inline-flex;
   align-items: center;
-  height: 24px;
+  height: 26px;
   padding: 2px;
+  gap: 1px;
+  flex-shrink: 0;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 6px;
   background: var(--glass-track);
 }
 
+.reminder-toast-snooze-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 5px 0 6px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  white-space: nowrap;
+  user-select: none;
+}
+
 .reminder-toast-snooze {
-  height: 18px;
-  padding: 0 7px;
+  min-width: 34px;
+  height: 20px;
+  padding: 0 5px;
   border: none;
-  border-radius: 999px;
+  border-radius: 4px;
   background: transparent;
   font: inherit;
   font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background 0.15s,
@@ -252,13 +298,6 @@
 .reminder-toast-snooze:hover:not(:disabled) {
   background: var(--surface);
   color: var(--text-primary);
-}
-
-.reminder-toast-error {
-  margin-top: 2px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--danger-deep);
 }
 
 .reminder-toast-close {
@@ -284,7 +323,7 @@
   color: var(--text-primary);
 }
 
-/* 底部 2px 倒计时进度轨：悬停/聚焦/请求中暂停 */
+/* 底部 2px 倒计时进度轨：15s 与 TOAST_DISPLAY_MS 同步，悬停/聚焦/请求中/报错暂停 */
 .reminder-toast-progress {
   position: absolute;
   left: 0;
@@ -293,11 +332,11 @@
   height: 2px;
   transform-origin: left center;
   background: var(--accent-border);
-  animation: reminder-toast-countdown 12s linear 0.25s both;
+  animation: reminder-toast-countdown 15s linear 0.25s both;
 }
 
 .reminder-toasts.inline .reminder-toast-progress {
-  animation: reminder-toast-countdown 12s linear both;
+  animation: reminder-toast-countdown 15s linear both;
 }
 
 .reminder-toast.urgent .reminder-toast-progress {
@@ -316,7 +355,7 @@
   gap: 8px;
   padding: 4px 10px;
   border: 1px solid var(--border);
-  border-radius: 999px;
+  border-radius: 8px;
   background: var(--surface);
   box-shadow: var(--shadow-detail);
   font-size: 11px;

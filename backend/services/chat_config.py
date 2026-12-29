@@ -48,7 +48,7 @@ logger = logging.getLogger(__name__)
 _CHAT_SETTINGS: dict[str, str] = {
     "reminder_lead_min": "提醒提前量（分钟）：0/5/10/15/30 之一；null = 不提醒（仅提示音）",
     "sound": "提示音：chime 铃声 / bowl 颂钵 / water 水滴 / off 关闭",
-    "notify_style": "日程提醒形式（仅作用于日程提醒，助手消息在日程助手聊天框查看）：floating 居中悬浮框 / corner 右下角悬浮框 / system 系统通知",
+    "notify_style": "日程提醒形式（仅作用于日程提醒，助手消息在日程助手聊天框查看）：floating 居中悬浮框 / corner 右下角悬浮框",
     "theme_mode": "外观：light 亮色 / dark 暗色 / system 跟随系统",
     "work_minutes_per_day": "每日工时上限（分钟）：60-720",
     "lunch_enabled": "午休避让开关：true / false",

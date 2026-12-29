@@ -906,7 +906,7 @@ export type ApiSettings = {
   lunch_end_min: number;
   work_minutes_per_day: number;
   reminder_lead_min: number | null; // null = 不提醒
-  notify_style: "system" | "floating" | "corner";
+  notify_style: "floating" | "corner";
   sound: "chime" | "bowl" | "water" | "off";
   ai_enabled: boolean; // AI 主开关（阶段二）
   morning_brief_min: number; // 晨间简报时刻（分钟整数，默认 510 = 08:30）
@@ -979,7 +979,7 @@ export function toFrontendSettings(s: ApiSettings): Settings {
     lunchEnd: s.lunch_end_min / 60,
     workHours: s.work_minutes_per_day / 60,
     reminderLeadMin: s.reminder_lead_min,
-    notifyStyle: s.notify_style,
+    notifyStyle: s.notify_style === "floating" ? "floating" : "corner",
     sound: s.sound,
     aiEnabled: s.ai_enabled,
     morningBriefAt: s.morning_brief_min / 60,
@@ -1640,7 +1640,7 @@ export const applyUndo = () =>
 // —— 稍后提醒（只推迟提醒，不移动日程）——
 export const snoozeReminder = (
   taskId: string,
-  minutes: 10 | 60,
+  minutes: 15 | 30 | 60,
   refStart?: string | null,
 ) =>
   request<{ ok: boolean; fire_at: string }>(

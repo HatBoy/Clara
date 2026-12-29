@@ -40,7 +40,7 @@ def _activate_model() -> None:
 # —— Happy Path 1：提醒稍后推迟（Snooze）与时间重算（HTTP 公开边界） ——————
 
 
-@pytest.mark.parametrize("minutes", [10, 60])
+@pytest.mark.parametrize("minutes", [15, 30, 60])
 def test_snooze_http_pushes_fire_at_without_moving_task(client: TestClient, minutes: int):
     start = (datetime.now() + timedelta(hours=3)).replace(microsecond=0)
     end = start + timedelta(minutes=45)
@@ -76,8 +76,8 @@ def test_snooze_http_rejects_invalid_minutes_and_missing_task(client: TestClient
         "start_time": start.isoformat(),
         "end_time": (start + timedelta(minutes=30)).isoformat(),
     }).json()["id"]
-    assert client.post(f"/api/reminders/{tid}/snooze", json={"minutes": 15}).status_code == 422
-    assert client.post("/api/reminders/non-existent-id/snooze", json={"minutes": 10}).status_code == 422
+    assert client.post(f"/api/reminders/{tid}/snooze", json={"minutes": 10}).status_code == 422
+    assert client.post("/api/reminders/non-existent-id/snooze", json={"minutes": 15}).status_code == 422
 
 
 # —— Happy Path 2：自定义简报 CRUD 与定时槽位防重复认领 ————————————————————

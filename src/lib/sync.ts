@@ -17,7 +17,46 @@ export type SyncPayload =
   | { kind: "delete"; taskIds: string[] }
   | { kind: "settings"; settings: Settings }
   | { kind: "reload" }
-  | { kind: "split"; taskId: string };
+  | { kind: "split"; taskId: string }
+  | { kind: "open-reminder"; taskId?: string; startIso?: string; prep?: boolean };
+
+export type ReminderOpenPlan = {
+  switchToSchedule: boolean;
+  expandAssistant: boolean;
+  jump: { dateISO: string; taskId: string; openDetail: true } | null;
+};
+
+/** 提醒卡「打开 / 看准备」的目标导航判定（纯函数，主窗跨窗接收与页内兜底共用）：
+ *  - 真实日程：切至日程视图、跳至目标日期并打开日程详情浮层；含会前准备时同时展开右侧助手面板
+ *  - AI 伪提醒（无 taskId 或 taskId 以 ai- 开头）：仅展开右侧助手面板 */
+export function resolveReminderOpenPlan(payload: {
+  taskId?: string;
+  startIso?: string;
+  prep?: boolean;
+}): ReminderOpenPlan {
+  const isRealTask = Boolean(payload.taskId && !payload.taskId.startsWith("ai-"));
+  if (!isRealTask) {
+    return {
+      switchToSchedule: false,
+      expandAssistant: true,
+      jump: null,
+    };
+  }
+  const hasValidStart = Boolean(
+    payload.startIso && !Number.isNaN(new Date(payload.startIso).getTime()),
+  );
+  return {
+    switchToSchedule: true,
+    expandAssistant: Boolean(payload.prep),
+    jump: hasValidStart
+      ? {
+          dateISO: payload.startIso!,
+          taskId: payload.taskId!,
+          openDetail: true,
+        }
+      : null,
+  };
+}
 
 const SYNC_EVENT = "peer-sync";
 

@@ -1377,6 +1377,12 @@ function ScheduleCanvas({
   // 全局快捷键（经 App 转派的组件级动作）：视图档位 / 回今天 / 翻页。翻页口径与
   // 上方翻页按钮分派一致（日 ±1 天 / 周 ±7 天 / 月 ±1 月）。依赖 viewMode 重订阅
   // 保处理器读到最新档位（shiftDay/shiftMonth 走函数式 setViewedDate，旧闭包等价）。
+  const [pendingOpenDetail, setPendingOpenDetail] = useState<{
+    taskId: string;
+    offset: number;
+    seq: number;
+  } | null>(null);
+
   // 与上方 defaultView 对齐 effect 互不覆盖：那个只在设置项变化时重跑。
   useEffect(() => {
     const offs = [
@@ -1432,6 +1438,13 @@ function ScheduleCanvas({
           );
           highlightTask(opts.taskId ?? null);
         }
+        if (opts?.openDetail && opts.taskId) {
+          setPendingOpenDetail((prev) => ({
+            taskId: opts.taskId!,
+            offset: targetDay - epochDayOf(new Date()),
+            seq: (prev?.seq ?? 0) + 1,
+          }));
+        }
       }),
     ];
     return () => offs.forEach((off) => off());
@@ -1444,6 +1457,36 @@ function ScheduleCanvas({
     pendingScrollHourRef.current = null;
     requestAnimationFrame(() => scrollToHour(hour));
   }, [viewMode, viewedDate, scrollToHour]);
+
+  // 消费提醒卡「打开」后的日程详情浮层定位（待日期切换与滚动渲染完成后打开）
+  useEffect(() => {
+    if (!pendingOpenDetail) return;
+    if (!events.some((ev) => ev.id === pendingOpenDetail.taskId)) return;
+    const { taskId, offset } = pendingOpenDetail;
+    const raf = requestAnimationFrame(() => {
+      const escaped =
+        typeof CSS !== "undefined" && typeof CSS.escape === "function"
+          ? CSS.escape(taskId)
+          : taskId.replace(/"/g, '\\"');
+      const card = document.querySelector<HTMLElement>(
+        `.timeline-event[data-task-id="${escaped}"]`,
+      );
+      const cardRect = card?.getBoundingClientRect();
+      const rect =
+        cardRect && cardRect.width > 0 && cardRect.height > 0
+          ? cardRect
+          : new DOMRect(
+              Math.max(12, (window.innerWidth - DETAIL_W) / 2),
+              Math.max(12, window.innerHeight * 0.28),
+              DETAIL_W + 40,
+              48,
+            );
+      openDetail(taskId, offset, rect);
+      setPendingOpenDetail(null);
+    });
+    return () => cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- openDetail 仅在 pendingOpenDetail/events/视图变更时触发
+  }, [pendingOpenDetail, events, viewMode, viewedDate]);
 
   // 日程卡片渲染（日/周/月视图共用）：重叠日程经泳道算法分列并排（按事件区宽度平分 + 2px 列缝），
   // 3 列起进入窄卡降级（隐藏项目 pill；周视图列窄恒降级），已过降淡；可拖动调整时间。
@@ -1481,6 +1524,7 @@ function ScheduleCanvas({
     return (
       <div
         key={event.id}
+        data-task-id={event.id}
         role="button"
         tabIndex={0}
         aria-label={eventCardLabel(event, start, end)}

@@ -1,4 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { DEFAULT_SETTINGS } from "../../lib/settings";
 
 vi.mock("../../lib/tauri", () => ({
   isTauri: () => false,
@@ -7,7 +10,7 @@ vi.mock("../../lib/tauri", () => ({
   setServerPort: vi.fn(),
 }));
 
-import { getPortStatusHint } from "./GeneralSettings";
+import GeneralSettings, { getPortStatusHint } from "./GeneralSettings";
 
 describe("getPortStatusHint", () => {
   it("returns null when there is no conflict and no validation error", () => {
@@ -64,5 +67,19 @@ describe("getPortStatusHint", () => {
       tone: "bad",
       text: "请输入 1024–65535 之间的整数端口，已恢复原值",
     });
+  });
+});
+
+describe("GeneralSettings notify_style options", () => {
+  it("renders only floating and corner options without system notification", () => {
+    const html = renderToStaticMarkup(
+      createElement(GeneralSettings, {
+        settings: DEFAULT_SETTINGS,
+        onUpdate: () => {},
+      }),
+    );
+    expect(html).toContain("居中悬浮框");
+    expect(html).toContain("右下角悬浮框");
+    expect(html).not.toContain("系统通知");
   });
 });

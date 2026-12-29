@@ -8,11 +8,6 @@ import { WebviewWindow } from "@tauri-apps/api/webviewWindow";
 import { disable, enable, isEnabled } from "@tauri-apps/plugin-autostart";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { openUrl } from "@tauri-apps/plugin-opener";
-import {
-  isPermissionGranted,
-  requestPermission,
-  sendNotification,
-} from "@tauri-apps/plugin-notification";
 import type { ReminderEvent } from "./api";
 import type { CloseAction } from "./settings";
 
@@ -210,72 +205,6 @@ export async function resetShortcuts(): Promise<ShortcutTable | null> {
 export function onAppShortcut(handler: (action: string) => void): Promise<UnlistenFn> {
   if (!isTauri()) return Promise.resolve(() => {});
   return listen<string>("app-shortcut", (e) => handler(e.payload));
-}
-
-/**
- * 发系统通知（"通知形式 = 系统通知"时日程提醒的呈现通道）。
- * 首次调用补权限请求（Windows 通常已授权，无感）；非 Tauri 环境 no-op + warn。
- */
-export async function sendSystemNotification(title: string, body: string): Promise<void> {
-  if (!isTauri()) {
-    console.warn("非 Tauri 环境，跳过系统通知");
-    return;
-  }
-  try {
-    let granted = await isPermissionGranted();
-    if (!granted) {
-      granted = (await requestPermission()) === "granted";
-    }
-    if (granted) sendNotification({ title, body });
-  } catch (e) {
-    console.error("发送系统通知失败", e);
-  }
-}
-
-/** toast 按钮回传事件载荷（Rust reminder-toast-action）。 */
-export type ReminderToastActionPayload = {
-  task_id: string;
-  action: string; // done / snooze10 / snooze60 / open（点通知本体）
-  ref_start: string | null;
-};
-
-/**
- * 带动作按钮的提醒通知（2026-11-17 批 4）：Windows 原生 toast，按钮点击由 Rust
- * 发 reminder-toast-action 事件回主窗。返回 false = 非 Windows / 显示失败——
- * 调用方回落 sendSystemNotification。
- */
-export async function showActionableReminderToast(payload: {
-  taskId: string;
-  title: string;
-  body: string;
-  canDone: boolean;
-  refStart?: string | null;
-}): Promise<boolean> {
-  if (!isTauri()) return false;
-  try {
-    return await invoke<boolean>("show_actionable_reminder", {
-      payload: {
-        task_id: payload.taskId,
-        title: payload.title,
-        body: payload.body,
-        can_done: payload.canDone,
-        ref_start: payload.refStart ?? null,
-      },
-    });
-  } catch (e) {
-    console.error("可操作提醒通知失败", e);
-    return false;
-  }
-}
-
-/** 订阅 toast 按钮回传事件（返回退订函数）。 */
-export async function onReminderToastAction(
-  cb: (payload: ReminderToastActionPayload) => void,
-): Promise<UnlistenFn> {
-  // 非 Tauri 返回空函数（形态同 onPeerSync/onAppShortcut——2026-11-17 浏览器
-  // 冒烟实证：缺此守卫时 listen 在纯浏览器 dev 直接炸 transformCallback）
-  if (!isTauri()) return () => {};
-  return listen<ReminderToastActionPayload>("reminder-toast-action", (e) => cb(e.payload));
 }
 
 /**

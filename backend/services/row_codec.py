@@ -57,11 +57,25 @@ def ser_value(value: Any) -> Any:
     return value
 
 
+def _normalize_legacy_value(col, value: Any) -> Any:
+    """历史枚举迁移归一：app_settings.notify_style='system' → 'corner'（ADR-0004）。"""
+    if (
+        col is not None
+        and getattr(col, "table", None) is not None
+        and col.table.name == "app_settings"
+        and col.name == "notify_style"
+        and value == "system"
+    ):
+        return "corner"
+    return value
+
+
 def revive_value(col, value: Any) -> Any:
     """规范形值 → SQLAlchemy 可写值：datetime 族文本按列类型转回对象
     （SQLite DateTime 方言只认对象）；非空布尔列的 None 归 False；JSON 列
     拿到字符串先 loads（失败透传——直接交 SQLAlchemy 会再 dumps 一次落成
     双重编码字符串）。datetime 解析失败 ValueError 上抛（写路径严格）。"""
+    value = _normalize_legacy_value(col, value)
     if value is None:
         return False if (isinstance(col.type, Boolean) and not col.nullable) else None
     if isinstance(col.type, DateTime):
@@ -118,6 +132,7 @@ def canonical_value(col, value: Any) -> Any:
     的文本对齐语义）。坏 datetime 文本原样透传（读路径容忍）。"""
     if value is None or col is None:
         return value
+    value = _normalize_legacy_value(col, value)
     t = col.type
     if isinstance(t, (DateTime, Date, Time)):
         if isinstance(value, str):

@@ -165,6 +165,21 @@ def _clamp_clock_minutes(eng) -> None:
             conn.execute(text("UPDATE custom_briefs SET brief_min = 1410 WHERE brief_min >= 1440"))
 
 
+def _migrate_legacy_notify_style(eng) -> None:
+    """历史 notify_style='system' 迁移为 'corner'（右下角悬浮框，ADR-0004），幂等。"""
+    from sqlalchemy import inspect, text
+
+    inspector = inspect(eng)
+    if "app_settings" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("app_settings")}
+    if "notify_style" not in cols:
+        return
+    with eng.begin() as conn:
+        conn.execute(text(
+            "UPDATE app_settings SET notify_style = 'corner' WHERE notify_style = 'system'"))
+
+
 def _migrate_reminder_columns(eng) -> None:
     """reminders 表补 kind/ref_start（2026-11-17 批 1：稍后提醒 manual 行）。
     机制同 app_settings 版；老行 kind 回填 auto。"""
@@ -715,6 +730,7 @@ def init_db() -> None:
     _migrate_task_columns(engine)
     _migrate_app_settings_columns(engine)
     _clamp_clock_minutes(engine)
+    _migrate_legacy_notify_style(engine)
     _migrate_reminder_columns(engine)
     _migrate_integration_settings_columns(engine)
     _migrate_mcp_server_columns(engine)

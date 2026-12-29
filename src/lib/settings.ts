@@ -6,7 +6,7 @@
 export type CloseAction = "hide" | "quit";
 export type ThemeMode = "system" | "light" | "dark";
 export type DefaultView = "day" | "week" | "month"; // 与 ScheduleCanvas 的 viewMode 同构
-export type NotifyStyle = "system" | "floating" | "corner";
+export type NotifyStyle = "floating" | "corner";
 export type Sound = "chime" | "bowl" | "water" | "off";
 export type EnergyMode = "auto" | "custom";
 // AI 回复风格四档（balanced = 默认均衡，零提示词注入）

@@ -27,7 +27,7 @@ async def stream_reminders():
 
 @router.post("/{task_id}/snooze", response_model=ReminderSnoozeOut)
 def snooze(task_id: str, body: ReminderSnoozeIn, db: Session = Depends(get_db)):
-    """稍后提醒（10 / 60 分钟）：只延后提醒，不移动日程（2026-11-17 批 1）。"""
+    """稍后提醒（15 / 30 / 60 分钟）：只延后提醒，不移动日程。"""
     try:
         fire_at = reminders_service.snooze_reminder(
             db, task_id, body.minutes, ref_start=body.ref_start)

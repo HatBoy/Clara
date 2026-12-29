@@ -16,6 +16,7 @@ import ReminderToast, {
   pauseToastExit,
   resumeToastExit,
   scheduleToastExit,
+  snoozeMinutesForAction,
   toToastItem,
   type ReminderAction,
   type ReminderToastItem,
@@ -200,7 +201,7 @@ function ReminderWindow() {
     const req =
       action === "done"
         ? updateTask(it.taskId, { done: true })
-        : snoozeReminder(it.taskId, action === "snooze10" ? 10 : 60, it.refStartIso);
+        : snoozeReminder(it.taskId, snoozeMinutesForAction(action), it.refStartIso);
     req
       .then(() => {
         notifyPeer("reminder", { kind: "reload" });
@@ -227,6 +228,12 @@ function ReminderWindow() {
         await main.show();
         await main.unminimize();
         await main.setFocus();
+        notifyPeer("reminder", {
+          kind: "open-reminder",
+          taskId: it.taskId,
+          startIso: it.refStartIso,
+          prep: it.prep,
+        });
       } catch (e) {
         console.error("唤起主窗口失败", e);
       }

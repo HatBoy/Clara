@@ -302,6 +302,23 @@ def test_clamp_clock_minutes_repairs_legacy_1440():
     _clamp_clock_minutes(engine)  # 幂等
 
 
+def test_migrate_legacy_notify_style_system_to_corner():
+    """老库残留 notify_style='system' 启动时收敛到 'corner'，幂等且保留 floating。"""
+    from database import _migrate_legacy_notify_style
+
+    engine = create_engine("sqlite://")
+    with engine.connect() as conn:
+        conn.execute(text(
+            "CREATE TABLE app_settings (id INTEGER PRIMARY KEY, notify_style VARCHAR(10))"
+        ))
+        conn.execute(text("INSERT INTO app_settings VALUES (1, 'system')"))
+        conn.commit()
+    _migrate_legacy_notify_style(engine)
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT notify_style FROM app_settings WHERE id = 1")).scalar_one() == "corner"
+    _migrate_legacy_notify_style(engine)  # 幂等
+
+
 def test_migrate_onboarded_at_backfills_existing_row():
     """老库已有设置行：补列时回填 created_at → 老用户不重看首启访谈。"""
     from database import _migrate_app_settings_columns

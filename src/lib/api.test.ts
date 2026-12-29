@@ -8,8 +8,10 @@ import {
   priorityToNum,
   request,
   toFrontendProject,
+  toFrontendSettings,
   toFrontendTask,
   toNaiveLocalISO,
+  type ApiSettings,
   type ApiTask,
 } from "./api";
 
@@ -192,5 +194,67 @@ describe("api request base: timeout vs cancel", () => {
     );
     expect(err.name).toBe("TimeoutError");
     expect(err.message).toContain("POST /api/stats/reports");
+  });
+});
+
+describe("toFrontendSettings notify_style normalization", () => {
+  const baseApiSettings: ApiSettings = {
+    auto_start: false,
+    close_action: "hide",
+    theme_mode: "system",
+    default_view: "day",
+    widget_transparency: 20,
+    calendar_start_min: 480,
+    calendar_end_min: 1320,
+    lunch_enabled: true,
+    lunch_start_min: 690,
+    lunch_end_min: 810,
+    work_minutes_per_day: 480,
+    reminder_lead_min: 15,
+    notify_style: "floating",
+    sound: "off",
+    ai_enabled: true,
+    morning_brief_min: 510,
+    ingest_enabled: false,
+    ingest_brief_min: 540,
+    ingest_runs_per_day: 2,
+    ingest_llm_budget: 30,
+    nightly_start_min: 1200,
+    morning_enabled: true,
+    nightly_enabled: true,
+    prep_enabled: true,
+    hardtask_enabled: true,
+    weekly_report_enabled: true,
+    minutes_enabled: true,
+    chat_autocompact_enabled: true,
+    coach_probe_deep: false,
+    assistant_chime: false,
+    onboarded_at: null,
+    meeting_buffer_enabled: true,
+    long_task_split_prompt: true,
+    energy_rail_enabled: true,
+    energy_mode: "auto",
+    energy_peak_start_min: 540,
+    energy_peak_end_min: 660,
+    energy_low_start_min: 840,
+    energy_low_end_min: 960,
+    weather_city: null,
+    ai_style: "balanced",
+    ai_philosophy: null,
+    ai_philosophy_custom: null,
+  };
+
+  it("keeps floating and corner as-is", () => {
+    expect(toFrontendSettings({ ...baseApiSettings, notify_style: "floating" }).notifyStyle).toBe("floating");
+    expect(toFrontendSettings({ ...baseApiSettings, notify_style: "corner" }).notifyStyle).toBe("corner");
+  });
+
+  it("normalizes legacy system and unknown notify_style values to corner", () => {
+    expect(
+      toFrontendSettings({ ...baseApiSettings, notify_style: "system" as unknown as ApiSettings["notify_style"] }).notifyStyle,
+    ).toBe("corner");
+    expect(
+      toFrontendSettings({ ...baseApiSettings, notify_style: "legacy" as unknown as ApiSettings["notify_style"] }).notifyStyle,
+    ).toBe("corner");
   });
 });
