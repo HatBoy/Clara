@@ -342,8 +342,8 @@ html[data-theme="dark"] body {
   font-variant-numeric: tabular-nums;
 }
 
-/* 「高优 Xh」「共 Y/Z」「超载 Nh」各自不拆行，换行只落在「 · 」分隔处 */
-.widget-load-seg {
+/* 「高优 Xh」「共 Y/Z」「超载 Nh」各自不拆行，换行只落在「 · 」分隔处（与进度条分段 .schedule-load-seg 区分命名） */
+.widget-load-text-seg {
   white-space: nowrap;
 }
 

@@ -63,7 +63,7 @@ import {
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useScheduleJump } from "../lib/useScheduleJump";
-import { dayLoad, loadText, loadTitle } from "../lib/scheduleLoad";
+import { dayLoad, LOAD_TEXT_SEP, loadTextSegments, loadTitle } from "../lib/scheduleLoad";
 import {
   assignLanes,
   laneLeft,
@@ -1440,15 +1440,15 @@ function WidgetWindow() {
                   }`}
                   title={loadTitle(prioHours, loadTotal, WORK_HOURS)}
                 >
-                  {/* 文本与主窗同一份；按「 · 」分段渲染，窄窗换行只落在分隔处（段内「共 8.3h/8h」不拆） */}
-                  {loadText(prioHours, loadTotal, WORK_HOURS)
-                    .split(" · ")
-                    .map((seg, i) => (
+                  {/* 文本与主窗同一份；按段渲染（段内不换行，窄窗只在分隔处断），分隔符与段来自 lib/scheduleLoad 同一常量 */}
+                  {loadTextSegments(prioHours, loadTotal, WORK_HOURS).map(
+                    (seg, i) => (
                       <Fragment key={seg}>
-                        {i > 0 && " · "}
-                        <span className="widget-load-seg">{seg}</span>
+                        {i > 0 && LOAD_TEXT_SEP}
+                        <span className="widget-load-text-seg">{seg}</span>
                       </Fragment>
-                    ))}
+                    ),
+                  )}
                 </span>
               </div>
             </div>

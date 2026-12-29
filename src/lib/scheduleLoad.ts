@@ -26,12 +26,29 @@ export function dayLoad(events: ScheduledTask[], workHours: number) {
   };
 }
 
+// 文案段之间的分隔符（主窗 join 成一行；小部件按段渲染时用它回插，窄窗换行只落在分隔处）
+export const LOAD_TEXT_SEP = " · ";
+
 // 悬浮明细（进度条与文本共用）
 export const loadTitle = (prioHours: LoadHours, loadTotal: number, workHours: number) =>
-  `高优 ${fmtLoadHours(prioHours.high)} · 中优 ${fmtLoadHours(prioHours.medium)} · 低优 ${fmtLoadHours(prioHours.low)} · 共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(workHours)}`;
+  `高优 ${fmtLoadHours(prioHours.high)}${LOAD_TEXT_SEP}中优 ${fmtLoadHours(prioHours.medium)}${LOAD_TEXT_SEP}低优 ${fmtLoadHours(prioHours.low)}${LOAD_TEXT_SEP}共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(workHours)}`;
 
-// 可读化负载文本（F8）：消除 4h/7h/8h 误读为「已完成/总计」——有高优才前缀「高优 Xh · 」，超工时才缀「 · 超载 Nh」
-export const loadText = (prioHours: LoadHours, loadTotal: number, workHours: number) =>
-  `${prioHours.high > 0 ? `高优 ${fmtLoadHours(prioHours.high)} · ` : ""}共 ${fmtLoadHours(loadTotal)}/${fmtLoadHours(workHours)}${
-    loadTotal > workHours ? ` · 超载 ${fmtLoadHours(loadTotal - workHours)}` : ""
-  }`;
+// 可读化负载文本（F8）：消除 4h/7h/8h 误读为「已完成/总计」——有高优才前缀「高优 Xh」，超工时才缀「超载 Nh」
+export function loadTextSegments(
+  prioHours: LoadHours,
+  loadTotal: number,
+  workHours: number,
+): string[] {
+  const segs: string[] = [];
+  if (prioHours.high > 0) segs.push(`高优 ${fmtLoadHours(prioHours.high)}`);
+  segs.push(`共 ${fmtLoadHours(loadTotal)}/${fmtLoadHours(workHours)}`);
+  if (loadTotal > workHours)
+    segs.push(`超载 ${fmtLoadHours(loadTotal - workHours)}`);
+  return segs;
+}
+
+export const loadText = (
+  prioHours: LoadHours,
+  loadTotal: number,
+  workHours: number,
+) => loadTextSegments(prioHours, loadTotal, workHours).join(LOAD_TEXT_SEP);

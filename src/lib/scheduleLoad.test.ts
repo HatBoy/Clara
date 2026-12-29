@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
 import type { ScheduledTask } from "../data/tasks";
-import { dayLoad, fmtLoadHours, loadText, loadTitle } from "./scheduleLoad";
+import {
+  dayLoad,
+  fmtLoadHours,
+  loadText,
+  loadTextSegments,
+  loadTitle,
+} from "./scheduleLoad";
 
 // 主窗日程头部与小部件今日页共用同一份负载文案（期望值为字面量，不复算）
 const ev = (
   start: number,
-  end: number,
+  end: number | undefined,
   priority: ScheduledTask["priority"],
   extra: Partial<ScheduledTask> = {},
 ): ScheduledTask => ({ id: `${start}-${end}`, title: "x", priority, dateOffset: 0, start, end, ...extra });
@@ -21,7 +27,7 @@ describe("fmtLoadHours", () => {
 describe("dayLoad", () => {
   it("按优先级累计耗时（end 缺省按 start+1），全天行不占时段预算", () => {
     const load = dayLoad(
-      [ev(9, 10.5, "high"), ev(13, 14, "low"), ev(15, 16, "medium"), ev(0, 24, "high", { allDay: true })],
+      [ev(9, 10.5, "high"), ev(13, 14, "low"), ev(15, undefined, "medium"), ev(0, 24, "high", { allDay: true })],
       8,
     );
     expect(load.prioHours).toEqual({ high: 1.5, medium: 1, low: 1 });
@@ -51,6 +57,14 @@ describe("loadText / loadTitle", () => {
     expect(loadText(exact.prioHours, exact.loadTotal, 8)).toBe("共 8h/8h");
     const over = dayLoad([ev(9, 17.5, "medium")], 8);
     expect(loadText(over.prioHours, over.loadTotal, 8)).toBe("共 8.5h/8h · 超载 0.5h");
+  });
+
+  it("分段返回（小部件按段渲染）：有高优 / 超载才多出对应段，join 后即 loadText", () => {
+    const full = dayLoad([ev(9, 10.5, "high"), ev(11, 17.8, "medium")], 8);
+    expect(loadTextSegments(full.prioHours, full.loadTotal, 8)).toEqual(["高优 1.5h", "共 8.3h/8h", "超载 0.3h"]);
+    const plain = dayLoad([ev(9, 11, "low")], 8);
+    expect(loadTextSegments(plain.prioHours, plain.loadTotal, 8)).toEqual(["共 2h/8h"]);
+    expect(loadTextSegments(full.prioHours, full.loadTotal, 8).join(" · ")).toBe(loadText(full.prioHours, full.loadTotal, 8));
   });
 
   it("悬浮明细列三档耗时与每日工时", () => {

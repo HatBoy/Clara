@@ -63,7 +63,8 @@ export function useScheduleJump(
     [onPulseEnd],
   );
 
-  /** 定位链：滚到 hour；给了 taskId 则同时脉冲该卡（全天 / 纯滚动不传） */
+  /** 定位链：滚到 hour；给了 taskId 则同时置脉冲高亮（卡容器按 id 匹配挂 split-highlight——全天条等无脉冲
+   *  渲染面的任务传入无害，主窗 / 小部件对全天录入同样传 id） */
   const jumpTo = useCallback(
     (hour: number, taskId?: string) => {
       scrollToHour(hour);
