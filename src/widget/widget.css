@@ -295,7 +295,7 @@ html[data-theme="dark"] body {
   flex-shrink: 0;
 }
 
-/* 今日页顶栏：日期锚点 + 精简负载条 */
+/* 今日页顶栏：日期锚点 + 负载条（分段进度条 + 文案与主窗日程头部同一份，只省「N个日程」） */
 .widget-today-bar {
   display: flex;
   align-items: center;
@@ -329,10 +329,22 @@ html[data-theme="dark"] body {
   max-width: 110px;
 }
 
+/* 负载文本与主窗同一份（「高优 Xh · 共 Y/Zh · 超载 Nh」，省去「N个日程」）：360px 下一行放得下；
+   最小宽 300px 下最长文案放不下时换行（balance 让两行均分、断在「·」分隔处；右对齐、不截断、不溢出页面），
+   进度条先收到 48px 下限 */
 .widget-load .schedule-load-text {
-  white-space: nowrap;
+  min-width: 0;
+  text-align: right;
+  white-space: normal;
+  text-wrap: balance;
+  line-height: 1.35;
   font-size: 11px;
   font-variant-numeric: tabular-nums;
+}
+
+/* 「高优 Xh」「共 Y/Z」「超载 Nh」各自不拆行，换行只落在「 · 」分隔处 */
+.widget-load-seg {
+  white-space: nowrap;
 }
 
 /* 全天日程折叠条 */

@@ -5,7 +5,7 @@
 // 今日页时间轴引导层（精力轨道 / 透镜 / 午休 / 会议缓冲 TimelineGuides）、
 // 专注熔断 FocusGuard、会议过载 DayOverloadBar 同样与主窗同一组件（两面一致）。
 // 窗口位置与尺寸自管（localStorage 逻辑坐标与宽高），透明直透壁纸 + CSS tint。
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { PointerEvent as ReactPointerEvent } from "react";
 import {
   CalendarClock,
@@ -63,9 +63,9 @@ import {
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useScheduleJump } from "../lib/useScheduleJump";
+import { dayLoad, loadText, loadTitle } from "../lib/scheduleLoad";
 import {
   assignLanes,
-  fmtLoadHours,
   laneLeft,
   laneRight,
   renderHourMarks,
@@ -486,16 +486,11 @@ function WidgetWindow() {
   const lunchLane = lunch ? lanes.get(lunch) : undefined;
   const todayCount = todayAllEvents.length + todayAllDayEvents.length;
 
-  const prioHours = { high: 0, medium: 0, low: 0 } as Record<
-    Task["priority"],
-    number
-  >;
-  for (const e of todayAllEvents)
-    prioHours[e.priority] += (e.end ?? e.start + 1) - e.start;
-  const loadTotal = prioHours.high + prioHours.medium + prioHours.low;
-  const loadRate = loadTotal / WORK_HOURS;
-  const loadDenom = Math.max(loadTotal, WORK_HOURS);
-  const loadTooltip = `高优 ${fmtLoadHours(prioHours.high)} / 已排 ${fmtLoadHours(loadTotal)} / 目标 ${fmtLoadHours(WORK_HOURS)}`;
+  // 负载口径与文案 = lib/scheduleLoad（与主窗日程头部同一份：分段进度条 + 「高优 · 共 · 超载」文本，省去「N个日程」——tab 徽标已计数）
+  const { prioHours, loadTotal, loadRate, loadDenom } = dayLoad(
+    todayAllEvents,
+    WORK_HOURS,
+  );
 
   // —— 时间轴引导层（与主窗同源 hook / 组件，两面一致）：生物钟精力轨道 + 记忆红线透镜、
   // 会议缓冲虚拟块（隐藏集 localStorage 与主窗共键）、会议过载检测（签名只随日程变）——
@@ -1418,11 +1413,12 @@ function WidgetWindow() {
         <div className="widget-page" role="tabpanel" aria-label="今日">
           {/* 今日头部（relative = 拖拽期专注预览条的定位基准，与主窗控制台同义）：顶栏 + 快捷录入 + 会议过载条 + 专注提示 */}
           <div className="widget-today-head">
-            <div className="widget-today-bar" title={loadTooltip}>
+            <div className="widget-today-bar">
               <span className="widget-today-date">{todayDateText}</span>
               <div className="schedule-load widget-load" aria-label="今日负载">
                 <div
                   className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
+                  title={loadTitle(prioHours, loadTotal, WORK_HOURS)}
                 >
                   {(["high", "medium", "low"] as const).map((p) => (
                     <span
@@ -1442,11 +1438,17 @@ function WidgetWindow() {
                   className={`schedule-load-text${
                     loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
                   }`}
+                  title={loadTitle(prioHours, loadTotal, WORK_HOURS)}
                 >
-                  {fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
-                  {loadRate > 1
-                    ? ` 超${fmtLoadHours(loadTotal - WORK_HOURS)}`
-                    : ""}
+                  {/* 文本与主窗同一份；按「 · 」分段渲染，窄窗换行只落在分隔处（段内「共 8.3h/8h」不拆） */}
+                  {loadText(prioHours, loadTotal, WORK_HOURS)
+                    .split(" · ")
+                    .map((seg, i) => (
+                      <Fragment key={seg}>
+                        {i > 0 && " · "}
+                        <span className="widget-load-seg">{seg}</span>
+                      </Fragment>
+                    ))}
                 </span>
               </div>
             </div>

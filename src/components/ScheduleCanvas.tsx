@@ -45,6 +45,7 @@ import {
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useScheduleJump } from "../lib/useScheduleJump";
+import { dayLoad, loadText, loadTitle } from "../lib/scheduleLoad";
 import type { GhostBlock } from "../lib/ai";
 import { lunchWindow } from "../lib/scheduleStrategy";
 import type { Settings } from "../lib/settings";
@@ -69,10 +70,6 @@ import {
   useTimelineGuides,
 } from "./TimelineGuides";
 import "./ScheduleCanvas.css";
-
-// 小时（小数）→ 负载指示器耗时文本："4h" / "4.5h"（一位小数四舍五入、去尾零——
-// 两位小数过细无决策价值，2026-11-10 用户要求收窄；主窗口与小部件共用单源）
-export const fmtLoadHours = (h: number) => `${Number(h.toFixed(1))}h`;
 
 // 某日日程负载档位（周/月视图每日指示灯圆点）：所有日程总耗时 / 一天总工作时间，
 // 口径与分档同日视图负载指示器（≤50% 绿、50–80% 橙、>80% 红；无日程 = 0% → 绿）；
@@ -691,21 +688,11 @@ function ScheduleCanvas({
     () => loadDayEvents.filter((e) => !e.allDay),
     [loadDayEvents],
   );
-  const { prioHours, loadTotal, loadRate, loadDenom } = useMemo(() => {
-    const prioHours = { high: 0, medium: 0, low: 0 } as Record<
-      Task["priority"],
-      number
-    >;
-    for (const e of loadTimeline)
-      prioHours[e.priority] += (e.end ?? e.start + 1) - e.start;
-    const loadTotal = prioHours.high + prioHours.medium + prioHours.low;
-    return {
-      prioHours,
-      loadTotal,
-      loadRate: loadTotal / WORK_HOURS,
-      loadDenom: Math.max(loadTotal, WORK_HOURS),
-    };
-  }, [loadTimeline, WORK_HOURS]);
+  // 负载口径与文案 = lib/scheduleLoad（与桌面小部件今日页同一份）
+  const { prioHours, loadTotal, loadRate, loadDenom } = useMemo(
+    () => dayLoad(loadDayEvents, WORK_HOURS),
+    [loadDayEvents, WORK_HOURS],
+  );
 
   // 周视图派生：所在周的周一为起点（getDay 周日=0，(day+6)%7 即"周一列"所需的回退天数）
   const weekStart = useMemo(
@@ -2259,7 +2246,7 @@ function ScheduleCanvas({
                       不足 8h 以 8h 为分母空闲段浅灰补尾；负载率 > 80% 外包淡红描边提醒 */}
                   <div
                     className={`schedule-load-bar${loadRate > 0.8 ? " over" : ""}`}
-                    title={`高优 ${fmtLoadHours(prioHours.high)} · 中优 ${fmtLoadHours(prioHours.medium)} · 低优 ${fmtLoadHours(prioHours.low)} · 共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(WORK_HOURS)}`}
+                    title={loadTitle(prioHours, loadTotal, WORK_HOURS)}
                   >
                     {(["high", "medium", "low"] as const).map((p) => (
                       <span
@@ -2277,20 +2264,14 @@ function ScheduleCanvas({
                       }}
                     />
                   </div>
-                  {/* 可读化负载文本（F8）：消除 4h/7h/8h 误读为「已完成/总计」 */}
+                  {/* 可读化负载文本（F8）：消除 4h/7h/8h 误读为「已完成/总计」（文案单源 lib/scheduleLoad） */}
                   <span
                     className={`schedule-load-text${
                       loadRate > 0.8 ? " danger" : loadRate > 0.5 ? " warn" : ""
                     }`}
-                    title={`高优 ${fmtLoadHours(prioHours.high)} · 中优 ${fmtLoadHours(prioHours.medium)} · 低优 ${fmtLoadHours(prioHours.low)} · 共 ${fmtLoadHours(loadTotal)} / 每日工时 ${fmtLoadHours(WORK_HOURS)}`}
+                    title={loadTitle(prioHours, loadTotal, WORK_HOURS)}
                   >
-                    {prioHours.high > 0
-                      ? `高优 ${fmtLoadHours(prioHours.high)} · `
-                      : ""}
-                    共 {fmtLoadHours(loadTotal)}/{fmtLoadHours(WORK_HOURS)}
-                    {loadRate > 1
-                      ? ` · 超载 ${fmtLoadHours(loadTotal - WORK_HOURS)}`
-                      : ""}
+                    {loadText(prioHours, loadTotal, WORK_HOURS)}
                   </span>
                 </div>
               ) : null}
