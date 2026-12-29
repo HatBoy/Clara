@@ -8,9 +8,9 @@ export const HOUR_HEIGHT = 80;
 
 // 时间轴拖拽/拉伸/外部拖入吸附常量（主窗画布与小部件今日页唯一真源）：
 // 默认 15 分钟（每小时 4 格），按住 Alt 精细 5 分钟（每小时 12 格）；底边拉伸最短耗时 15 分钟
-export const SNAP_DEFAULT_SLOTS = 4;
-export const SNAP_FINE_SLOTS = 12;
-export const MIN_RESIZE_DURATION_HOURS = 0.25;
+const SNAP_DEFAULT_SLOTS = 4;
+const SNAP_FINE_SLOTS = 12;
+const MIN_RESIZE_DURATION_HOURS = 0.25;
 const SHORT_CARD_MAX_HOURS = 0.5;
 const SHORT_CARD_MIN_HEIGHT_PX = 20;
 
@@ -30,7 +30,7 @@ export const computeDragMoveRange = (
 ): { start: number; end: number } => {
   const duration = origEnd - origStart;
   const snapped = snapHour(origStart + deltaHours, fine);
-  const start = Math.min(Math.max(snapped, axisStart), axisEnd - duration);
+  const start = Math.min(Math.max(snapped, axisStart), Math.max(axisEnd - duration, axisStart));
   return { start, end: start + duration };
 };
 
@@ -78,6 +78,10 @@ export const fmtTime = (hour: number) => {
   const m = totalMinutes % 60;
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 };
+
+// 分钟级相等比较：消除 5 分钟分数（如 1 + 35/60 与 19/12）的 1 ULP 浮点偏差
+export const sameMinute = (a: number, b: number) =>
+  Math.round(a * 60) === Math.round(b * 60);
 
 // 全天/跨天行的覆盖天数：end 为跨整天数×24（后端归一），空 = 单日
 export const allDaySpan = (e: ScheduledTask) =>

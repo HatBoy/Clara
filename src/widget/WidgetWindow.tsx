@@ -76,6 +76,7 @@ import {
   computeTimelineCardHeight,
   fmtTime,
   HOUR_HEIGHT,
+  sameMinute,
   shortDayLabel,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
@@ -782,7 +783,6 @@ function WidgetWindow() {
     mode: "move" | "resize";
     pointerX0: number;
     pointerY0: number;
-    lastPointerX: number;
     lastPointerY: number;
     origStart: number;
     origEnd: number;
@@ -848,7 +848,6 @@ function WidgetWindow() {
       mode: "move",
       pointerX0: e.clientX,
       pointerY0: e.clientY,
-      lastPointerX: e.clientX,
       lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
@@ -868,12 +867,12 @@ function WidgetWindow() {
   ) => {
     if (e.button !== 0) return;
     e.stopPropagation();
+    if (scopeAsk) setScopeAsk(null);
     const origEnd = event.end ?? event.start + 1;
     dragBaseRef.current = {
       mode: "resize",
       pointerX0: e.clientX,
       pointerY0: e.clientY,
-      lastPointerX: e.clientX,
       lastPointerY: e.clientY,
       origStart: event.start,
       origEnd,
@@ -918,7 +917,6 @@ function WidgetWindow() {
   const onCardPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
     const base = dragBaseRef.current;
     if (!base) return;
-    base.lastPointerX = e.clientX;
     base.lastPointerY = e.clientY;
     applyPointerDrag(e.clientY, e.altKey);
   };
@@ -934,20 +932,18 @@ function WidgetWindow() {
     if (!base) return;
     const current = drag;
     dragBaseRef.current = null;
-    if (!current) {
+    if (!current || e.type === "pointercancel") {
       setDrag(null);
       return;
     }
-    if (e.type === "pointerup") {
-      const moved = Math.hypot(
-        e.clientX - base.pointerX0,
-        e.clientY - base.pointerY0,
-      );
-      if (moved < 4) {
-        setDrag(null);
-        openDetail(current.eventId, e.currentTarget.getBoundingClientRect());
-        return;
-      }
+    const moved = Math.hypot(
+      e.clientX - base.pointerX0,
+      e.clientY - base.pointerY0,
+    );
+    if (moved < 4) {
+      setDrag(null);
+      openDetail(current.eventId, e.currentTarget.getBoundingClientRect());
+      return;
     }
     const src = tasks.find((t) => t.id === current.eventId);
     if (!src || !isScheduled(src)) {
@@ -956,8 +952,8 @@ function WidgetWindow() {
     }
     const changed =
       base.mode === "move"
-        ? current.start !== src.start
-        : current.end !== (src.end ?? src.start + 1);
+        ? !sameMinute(current.start, src.start)
+        : !sameMinute(current.end, src.end ?? src.start + 1);
     if (!changed) {
       setDrag(null);
       return;

@@ -5,6 +5,7 @@ import {
   computeDropStartHour,
   computeTimelineCardHeight,
   fmtTime,
+  sameMinute,
   shortDayLabel,
 } from "./scheduleTime";
 
@@ -100,6 +101,20 @@ describe("computeDragMoveRange", () => {
     const bottomDefault = computeDragMoveRange(21, 22, 1, 8, 22, false);
     expect(bottomDefault.start).toBe(21);
     expect(bottomDefault.end).toBe(22);
+
+    // 日程时长超过时间轴总跨度时仍钳在 axisStart，不倒挂越过起点
+    const oversize = computeDragMoveRange(8, 24, 1, 8, 22, true);
+    expect(oversize.start).toBe(8);
+    expect(oversize.end).toBe(24);
+  });
+});
+
+describe("sameMinute", () => {
+  it("忽略 5 分钟小数表示的 1 ULP 浮点偏差", () => {
+    // 1 + 35/60 与 19/12 在 IEEE 754 下差 1 ULP，但代表同一分钟 01:35
+    expect(1 + 35 / 60).not.toBe(19 / 12);
+    expect(sameMinute(1 + 35 / 60, 19 / 12)).toBe(true);
+    expect(sameMinute(8 + 5 / 60, 8 + 10 / 60)).toBe(false);
   });
 });
 

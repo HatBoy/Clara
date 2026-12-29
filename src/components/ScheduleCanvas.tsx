@@ -46,6 +46,7 @@ import {
   computeTimelineCardHeight,
   fmtTime,
   HOUR_HEIGHT,
+  sameMinute,
   WEEKDAY_NAMES,
 } from "../lib/scheduleTime";
 import { useTimelineAltKey } from "../lib/useTimelineAltKey";
@@ -946,7 +947,7 @@ function ScheduleCanvas({
   }, [viewMode, viewedDate, todayEpochDay]);
 
   // 日程拖动/拉伸：pointer capture 后 move/up 都路由回原卡片；
-  // 拖动=临时时刻垂直移动（15 分钟吸附，时长不变），周视图内还叠加水平位移 dayShift（跨天），
+  // 拖动=临时时刻垂直移动（默认 15 分钟 / 按住 Alt 5 分钟吸附，时长不变），周视图内还叠加水平位移 dayShift（跨天），
   // 月视图拖动=水平+垂直位移换算跨格天数（无时间轴，不改时刻）；拉伸=下边框把手调结束时间（仅垂直）；
   // 泳道列仍按原时刻，松手写回新时刻/新天序才触发整体重排
   const [drag, setDrag] = useState<{
@@ -1051,6 +1052,7 @@ function ScheduleCanvas({
   ) => {
     if (e.button !== 0) return; // 仅主键
     e.stopPropagation(); // 不触发卡片整体拖动
+    if (scopeAsk) setScopeAsk(null);
     const origEnd = event.end ?? event.start + 1;
     dragBaseRef.current = {
       mode: "resize",
@@ -1213,10 +1215,15 @@ function ScheduleCanvas({
     if (!base) return;
     const current = drag;
     dragBaseRef.current = null;
-    // 纯点击（真实 pointerup 且总位移 <4px；pointercancel 触摸打断不算）→ 打开详情浮层。
+    // 触摸打断或失焦取消（含按下后未拖动误触 Alt+Tab）：直接放弃本次拖拽，绝不误写回
+    if (e.type === "pointercancel") {
+      setDrag(null);
+      return;
+    }
+    // 纯点击（真实 pointerup 且总位移 <4px）→ 打开详情浮层。
     // 位移阈值远小于 15 分钟吸附粒度（20px/刻度），点击必然无写回，直接返回；
     // rect 在 DOM 更新前同步读取，卡片仍在一格未动的原位
-    if (current && e.type === "pointerup") {
+    if (current) {
       const moved = Math.hypot(
         e.clientX - base.pointerX0,
         e.clientY - base.pointerY0,
@@ -1238,8 +1245,8 @@ function ScheduleCanvas({
       current !== null &&
       src !== undefined &&
       (base.mode === "move"
-        ? current.start !== src.start || current.dayShift !== 0
-        : current.end !== (src.end ?? src.start + 1));
+        ? !sameMinute(current.start, src.start) || current.dayShift !== 0
+        : !sameMinute(current.end, src.end ?? src.start + 1));
     // 未变化松手（拖了但未过吸附粒度）/源任务已删：拖动态结束回原位
     if (!(current && src && changed)) {
       setDrag(null);
